@@ -789,6 +789,15 @@ describe("loans", () => {
 });
 
 describe("income events", () => {
+  // A fixed day, not the real one (Б59): adding an income makes the events of the clock's month and the
+  // next, and these tests name November and December 2026. With the real clock in another month the
+  // income would bring that month's events too.
+  beforeEach(() => {
+    app.get(Clock).fixed = new Date("2026-11-02T10:00:00Z");
+  });
+  afterEach(() => {
+    app.get(Clock).fixed = null;
+  });
   const usdc = () =>
     api.post("/plan/expected-incomes", { source: "usdc", amount: 270_000, currency: "USD", window_start_day: 15, window_end_day: 25 });
   const fopIncome = () =>
@@ -1112,6 +1121,12 @@ describe("income events", () => {
     });
     afterAll(async () => {
       await after.close();
+    });
+    // These run on the real clock: `after` is a second server with a clock of its own, and the tests
+    // plant and re-read the real day's snapshot through both servers. Their events are picked by period,
+    // so the real month's extra events do not reach any check.
+    beforeEach(() => {
+      app.get(Clock).fixed = null;
     });
     const event = async (period: string) =>
       (await row(
