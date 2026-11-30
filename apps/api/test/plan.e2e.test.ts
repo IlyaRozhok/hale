@@ -510,7 +510,13 @@ describe("repaying and reviewing loans", () => {
 });
 
 describe("editing the plan from the phone", () => {
-  const today = () => kyivDate(new Date());
+  // A fixed mid-month day, not the real one (Б58): a series starts on the day it is set up (Б29), so on
+  // the 29th–31st the server rightly makes no row for the 28th of the current month. The server and the
+  // tests read the same moment.
+  const moment = new Date("2026-11-16T10:00:00Z");
+  const today = () => kyivDate(moment);
+  /** Marks the row paid at the fixed moment: Postgres `now()` would be the real day, not the clock's. */
+  const pay = (dueOn: string) => ds.query(`UPDATE scheduled_payments SET paid_at=$2 WHERE due_on=$1`, [dueOn, moment]);
   const monthsAhead = (n: number, day: number) => {
     const t = today();
     const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 + n, 1));
@@ -524,7 +530,13 @@ describe("editing the plan from the phone", () => {
   const snapshot = () => plantSnapshot(today());
   const refixed = () => fixedAfresh(today());
 
-  beforeEach(() => ds.query(`DELETE FROM daily_snapshots`));
+  beforeEach(async () => {
+    app.get(Clock).fixed = moment;
+    await ds.query(`DELETE FROM daily_snapshots`);
+  });
+  afterEach(() => {
+    app.get(Clock).fixed = null;
+  });
 
   describe("a monthly payment", () => {
     it("appears in the plan at once", async () => {
@@ -534,7 +546,7 @@ describe("editing the plan from the phone", () => {
 
     it("a new amount and name reach the unpaid rows, not the paid ones", async () => {
       const id = await series();
-      await ds.query(`UPDATE scheduled_payments SET paid_at=now() WHERE due_on=$1`, [monthsAhead(0, 28)]);
+      await pay(monthsAhead(0, 28));
       await snapshot();
       await api.patch(`/plan/recurring/${id}`, { amount: 120_000, name: "Аренда" }).expect(200);
       expect(await rows()).toEqual([
@@ -552,7 +564,7 @@ describe("editing the plan from the phone", () => {
 
     it("deleting it takes away what is unpaid and keeps what was paid", async () => {
       const id = await series();
-      await ds.query(`UPDATE scheduled_payments SET paid_at=now() WHERE due_on=$1`, [monthsAhead(0, 28)]);
+      await pay(monthsAhead(0, 28));
       await snapshot();
       await api.del(`/plan/recurring/${id}`).expect(200);
       expect(await rows()).toEqual([expect.objectContaining({ due_on: monthsAhead(0, 28), paid: true, recurring_id: null })]);
@@ -595,7 +607,7 @@ describe("editing the plan from the phone", () => {
 
     it("a change reaches the payments still to make", async () => {
       await add().expect(201);
-      await ds.query(`UPDATE scheduled_payments SET paid_at=now() WHERE due_on=$1`, [monthsAhead(1, 31)]);
+      await pay(monthsAhead(1, 31));
       await snapshot();
       await api.patch(`/plan/installments/${encodeURIComponent("Телефон")}`, { amount: 150_000, name: "iPhone" }).expect(200);
       expect((await rows()).map((r: { name: string; amount: number }) => [r.name, r.amount])).toEqual([["Телефон", 200_000], ["iPhone", 150_000], ["iPhone", 150_000]]);
@@ -604,7 +616,7 @@ describe("editing the plan from the phone", () => {
 
     it("deleting takes away the payments still to make and leaves the paid ones", async () => {
       await add().expect(201);
-      await ds.query(`UPDATE scheduled_payments SET paid_at=now() WHERE due_on=$1`, [monthsAhead(1, 31)]);
+      await pay(monthsAhead(1, 31));
       await api.del(`/plan/installments/${encodeURIComponent("Телефон")}`).expect(200);
       expect(await rows()).toEqual([expect.objectContaining({ paid: true })]);
     });
@@ -1331,6 +1343,15 @@ describe("manual mark-paid", () => {
 describe("recurring payments", () => {
   const rent = { name: "Rent", amount: 1_700_000, currency: "UAH", day_of_month: 31 };
 
+  // A series starts on the day it is set up (Б29). The runs below are for January 2027 and later, so
+  // with the real clock they would create nothing once the real day passed them (Б58).
+  beforeEach(() => {
+    app.get(Clock).fixed = new Date("2026-11-16T10:00:00Z");
+  });
+  afterEach(() => {
+    app.get(Clock).fixed = null;
+  });
+
   it("has CRUD", async () => {
     const c = await api.post("/plan/recurring", rent).expect(201);
     expect(c.body).toMatchObject({ name: "Rent", active: true, match_hint: null, kind: "obligation" });
@@ -1343,7 +1364,7 @@ describe("recurring payments", () => {
 
   it("creates this and next month's payment each run, once, across months and February", async () => {
     const id = (await api.post("/plan/recurring", { ...rent, match_hint: "rent" }).expect(201)).body.id as number;
-    await ds.query(`DELETE FROM scheduled_payments`); // the rows for today's real date, made on creation
+    await ds.query(`DELETE FROM scheduled_payments`); // the rows for the clock's date, made on creation
     const plan = app.get(PlanService);
     const dues = async () =>
       (await ds.query(`SELECT due_on::text AS d FROM scheduled_payments WHERE recurring_id=$1 ORDER BY due_on`, [id])).map(
@@ -1363,7 +1384,7 @@ describe("recurring payments", () => {
 
   it("does not create a current-month payment whose day is already past when the series is first created", async () => {
     const id = (await api.post("/plan/recurring", { ...rent, day_of_month: 10 }).expect(201)).body.id as number;
-    await ds.query(`DELETE FROM scheduled_payments`); // the rows for today's real date, made on creation
+    await ds.query(`DELETE FROM scheduled_payments`); // the rows for the clock's date, made on creation
     const plan = app.get(PlanService);
     const dues = async () =>
       (await ds.query(`SELECT due_on::text AS d FROM scheduled_payments WHERE recurring_id=$1 ORDER BY due_on`, [id])).map(
