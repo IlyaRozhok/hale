@@ -471,6 +471,16 @@ describe("«нужное» и «желаемое» of one operation (В6)", () =
 });
 
 describe("POST /recipients/label", () => {
+  // «Кто это?» is asked only about transfers of the last 30 days (QUESTION_WINDOW_DAYS in today.service.ts),
+  // and the transfers here are dated November 2026: on the real clock the question is gone from 5 December.
+  // The pinned day is after every row of this describe (the latest is 25 November) and has 5 November in the window.
+  beforeEach(() => {
+    app.get(Clock).fixed = new Date("2026-11-30T10:00:00Z");
+  });
+  afterEach(() => {
+    app.get(Clock).fixed = null;
+  });
+
   async function recipient() {
     const a = await account();
     const t1 = await tx(a, { name: "Olena K", description: "Переказ", type: "person_transfer", needsLabel: true, amount: -80_000, at: "2026-11-05T10:00:00.000Z" });
