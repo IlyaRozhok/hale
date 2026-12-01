@@ -35,3 +35,29 @@ describe("TxRow, soft graphite (variant «Б»)", () => {
     expect(flat(second!)).toMatchObject({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.card.edge });
   });
 });
+
+describe("TxRow, the type under the title (ЯВ4)", () => {
+  // As the server writes «Получил» from «+»: type person_in on the cash wallet, entered by hand.
+  const received = { type: "person_in" as const, category: null, amount: 50_000, amountUah: 50_000 };
+
+  it("names cash received by hand as the «+» menu does, «Получил»", async () => {
+    await render(
+      <TxRow
+        tx={txFixture({ ...received, accountKind: "cash", manual: true, description: "Получил наличные" })}
+        onPress={() => {}}
+        first
+        last
+      />,
+    );
+    expect(screen.getByText("Получил")).toBeTruthy();
+    expect(screen.queryByText("От человека")).toBeNull();
+  });
+
+  it("keeps «От человека» on a bank row of the same type", async () => {
+    await render(
+      <TxRow tx={txFixture({ ...received, counterName: "Олена К.", manual: false })} onPress={() => {}} first last />,
+    );
+    expect(screen.getByText("От человека")).toBeTruthy();
+    expect(screen.queryByText("Получил")).toBeNull();
+  });
+});
