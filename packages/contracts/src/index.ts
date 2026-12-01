@@ -788,6 +788,11 @@ export interface TransactionDto {
    * out as cash there (0 when none or not answered yet). null on every other row.
    */
   cashOut: number | null;
+  /**
+   * Whether the owner has answered about such a transfer (an amount set for it, or the card's answer that covers
+   * it): tells «not answered yet» from «no» when cashOut is 0. null where cashOut is null; absent from an older server.
+   */
+  cashOutAnswered?: boolean | null;
   /** The planned payment this operation paid, if any: the list shows its name. */
   paymentName: string | null;
   /**

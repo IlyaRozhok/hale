@@ -27,7 +27,7 @@ import { LimitService } from "../today/limit.service";
 import { requireLiveCategory } from "../categories/live";
 import { type CashAnswerRow, binanceEvent, cashAnswerColumnsSql, cashAnswerFacts, undoAnswer } from "../cash/cash-answer";
 import { exchangeUsdcSql } from "../cash/cash-exchange";
-import { cardCashSql, cardTransferSql } from "../cash/wallet";
+import { cardCashAnsweredSql, cardCashSql, cardTransferSql } from "../cash/wallet";
 import { counterKeySql } from "./counter-key";
 import { IN_LIMIT, SPEND_TAB, dayTotalsSql } from "./day-totals";
 import { PLAN_TYPES, ReclassifyService } from "./reclassify.service";
@@ -41,6 +41,7 @@ const COLUMNS = `
   t.balance_after::float8 AS balance_after, t.credit_limit_at::float8 AS credit_limit_at,
   ${KEY} AS counter_key, t.counter_iban, t.counter_name, a.kind AS account_kind, (a.kind = 'cash') AS manual,
   CASE WHEN ${cardTransferSql()} THEN ${cardCashSql()}::float8 END AS card_cash,
+  CASE WHEN ${cardTransferSql()} THEN ${cardCashAnsweredSql()} END AS card_cash_answered,
   ${cashAnswerColumnsSql("t")},
   ${exchangeUsdcSql("t")},
   t.want_override, ${categoryWantSql("t")} AS category_want,
@@ -70,6 +71,7 @@ interface Row extends CashAnswerRow {
   account_kind: string;
   manual: boolean;
   card_cash: number | null;
+  card_cash_answered: boolean | null;
   payment_name: string | null;
   balance_after: number | null;
   credit_limit_at: number | null;
@@ -119,6 +121,7 @@ const view = (r: Row, rules: readonly AnswerRule[], binanceOpen: boolean): Trans
   manual: r.manual,
   recipientLabel: answerFor(rules, r),
   cashOut: r.card_cash,
+  cashOutAnswered: r.card_cash_answered,
   paymentName: r.payment_name,
   creditPart: creditPart({ amount: r.amount, balanceAfter: r.balance_after, creditLimit: r.credit_limit_at, currency: r.currency }),
   inLimit: r.in_limit,

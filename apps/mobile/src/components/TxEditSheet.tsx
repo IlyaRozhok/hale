@@ -236,6 +236,8 @@ function CardCash({ tx, cashOut }: { tx: TransactionDto; cashOut: number }) {
   const [failed, setFailed] = useState(false);
   // The sheet was opened with a snapshot of the row: what was saved shows here at once.
   const [shown, setShown] = useState(cashOut);
+  // Not answered yet, 0 is no answer rather than «no» (ЯВ2); an older server does not say, and reads as answered.
+  const [answered, setAnswered] = useState(tx.cashOutAnswered !== false);
   const full = Math.abs(tx.amountUah ?? tx.amount);
   const save = (amount: number) => {
     setFailed(false);
@@ -244,6 +246,7 @@ function CardCash({ tx, cashOut }: { tx: TransactionDto; cashOut: number }) {
       {
         onSuccess: () => {
           setShown(amount);
+          setAnswered(true);
           setEditing(false);
         },
         onError: () => setFailed(true),
@@ -252,7 +255,11 @@ function CardCash({ tx, cashOut }: { tx: TransactionDto; cashOut: number }) {
   };
   return (
     <View style={styles.stack}>
-      <Text style={styles.text}>{shown > 0 ? `Снял наличными: ${formatMoney(shown)}` : "Наличными не снимал"}</Text>
+      {shown > 0 ? (
+        <Text style={styles.text}>{`Снял наличными: ${formatMoney(shown)}`}</Text>
+      ) : (
+        answered && <Text style={styles.text}>Наличными не снимал</Text>
+      )}
       {editing ? (
         <AmountForm label="Сколько снял" max={full} disabled={set.isPending} onSave={save} />
       ) : (
