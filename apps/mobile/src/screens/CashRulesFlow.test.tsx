@@ -6,7 +6,7 @@ import { Today } from "./Today";
 import { TxEditSheet } from "../components/TxEditSheet";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
 import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
-import type { RuleDto } from "@hale/contracts";
+import type { RuleDto, TransactionDto } from "@hale/contracts";
 
 jest.mock("../metal", () => {
   const { View } = require("react-native");
@@ -218,6 +218,40 @@ describe("cash taken from the owner's card at another bank", () => {
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, api);
     await press("Не снимал");
     await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 0));
+  });
+
+  describe("says «Наличными не снимал» only when that was the answer (ЯВ2)", () => {
+    const transfer = (over: Partial<TransactionDto>) =>
+      txFixture({ id: 42, description: "545708****4563", type: "own_transfer", amount: -1_560_000, amountUah: -1_560_000, ...over });
+
+    it("not answered yet: no line about cash, the amount can still be given", async () => {
+      const api = fakeApi();
+      await renderWith(<TxEditSheet tx={transfer({ cashOut: 0, cashOutAnswered: false })} onClose={noop} />, api);
+      expect(await screen.findByRole("button", { name: "Изменить сумму" })).toBeTruthy();
+      expect(screen.queryByText("Наличными не снимал")).toBeNull();
+      expect(screen.queryByText(/^Снял наличными/)).toBeNull();
+      await press("Изменить сумму");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "5000");
+      await press("Сохранить");
+      await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 500_000));
+      expect(await screen.findByText("Снял наличными: ₴5,000")).toBeTruthy();
+    });
+
+    it("answered no", async () => {
+      await renderWith(<TxEditSheet tx={transfer({ cashOut: 0, cashOutAnswered: true })} onClose={noop} />, fakeApi());
+      expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    });
+
+    it("answered yes", async () => {
+      await renderWith(<TxEditSheet tx={transfer({ cashOut: 1_560_000, cashOutAnswered: true })} onClose={noop} />, fakeApi());
+      expect(await screen.findByText("Снял наличными: ₴15,600")).toBeTruthy();
+      expect(screen.queryByText("Наличными не снимал")).toBeNull();
+    });
+
+    it("an older server without the field: as before", async () => {
+      await renderWith(<TxEditSheet tx={transfer({ cashOut: 0 })} onClose={noop} />, fakeApi());
+      expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    });
   });
 
   it("an ordinary row says nothing about cash", async () => {

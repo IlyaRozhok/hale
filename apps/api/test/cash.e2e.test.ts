@@ -1169,10 +1169,40 @@ describe("the owner's card at another bank", () => {
     await answer(99999, { answer: "yes" }).expect(404);
   });
 
+  it("tells a transfer with no answer from one answered no and one answered yes (ЯВ2)", async () => {
+    const c = await card();
+    await start(0, "2026-11-09").expect(201);
+    const unanswered = await send(c, 100_000, "2026-11-09", "537541****1111");
+    const no = await send(c, 200_000, "2026-11-09", "545708****4563", "11:00:00");
+    const earlier = await send(c, 400_000, "2026-11-09", "444111****2222", "09:00:00");
+    const yes = await send(c, 300_000, "2026-11-09", "444111****2222", "12:00:00");
+    await answer(no, { answer: "no" }).expect(201);
+    await answer(yes, { answer: "yes" }).expect(201);
+    const listed = async () =>
+      Object.fromEntries(
+        ((await api.get(`/transactions`).expect(200)).body.items as { id: number; cashOut: number | null; cashOutAnswered: boolean | null }[]).map((i) => [
+          i.id,
+          [i.cashOut, i.cashOutAnswered],
+        ]),
+      );
+    // The card's first answer covers its earlier transfers too.
+    expect(await listed()).toEqual({
+      [unanswered]: [0, false],
+      [no]: [0, true],
+      [yes]: [300_000, true],
+      [earlier]: [400_000, true],
+    });
+    // An amount set for one transfer is an answer by itself.
+    await api.patch(`/cash/cards/${unanswered}`, { amount: 0 }).expect(200);
+    expect((await listed())[unanswered]).toEqual([0, true]);
+  });
+
   it("other rows say nothing about cash taken", async () => {
     const c = await card();
     await bankTx(c, -100, "spend", "2026-11-09", { description: "Shop" });
-    expect((await api.get(`/transactions`).expect(200)).body.items[0].cashOut).toBeNull();
+    const [item] = (await api.get(`/transactions`).expect(200)).body.items;
+    expect(item.cashOut).toBeNull();
+    expect(item.cashOutAnswered).toBeNull();
   });
 });
 

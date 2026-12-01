@@ -50,6 +50,14 @@ export const cardCashSql = (t = "t"): string =>
                                    THEN -${t}.amount_uah END, 0)`;
 
 /**
+ * SQL condition: the owner has answered about such a transfer, that is cardCashSql reads an answer rather than
+ * falling back to 0. An amount set for the transfer, or a card's answer that covers it (the same from_at rule).
+ */
+export const cardCashAnsweredSql = (t = "t"): string =>
+  `(${t}.cash_amount IS NOT NULL OR EXISTS (SELECT 1 FROM cash_cards c
+                                             WHERE c.counter_key = ${counterKeySql(t)} AND c.from_at <= ${t}.occurred_at))`;
+
+/**
  * SQL for every change to the wallet, one row (d date, x bigint kopecks) each, dated by the operation's Kyiv day:
  * rows on the wallet (opening balance, operations entered by hand, counts), plus cash withdrawn at ATMs since the
  * start (sinceWalletStartSql) and cash taken from the owner's card at another bank, less deposits the owner said came from the wallet.
