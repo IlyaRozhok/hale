@@ -252,6 +252,44 @@ describe("an operation entered by hand, in Activity", () => {
     await waitFor(() => expect(api.patchCashOperation).toHaveBeenCalledWith(11, { amount: 2_950_000, date: surplus.localDate, note: "Нашёл в куртке" }));
   });
 
+  // A count that found less writes «Не записано»: a purchase on the server, but out of the day's limit (ЯВ1).
+  const shortfall = txFixture({
+    id: 13, manual: true, accountKind: "cash", type: "spend", category: "uncategorized", description: "Не записано",
+    amount: -50_000, amountUah: -50_000, localDate: kyivDate(), inLimit: false,
+  });
+  const openShortfall = async (tx = shortfall) => {
+    const alert = jest.spyOn(Alert, "alert");
+    await renderWith(<Activity />, fakeApi({ transactions: jest.fn(async () => ({ items: [tx], nextCursor: null, dayTotals: {} })), ...started() }));
+    await fireEvent.press(await screen.findByText("Не записано"));
+    await screen.findByLabelText("Сумма");
+    return alert;
+  };
+  const deleteText = async (alert: jest.SpyInstance) => {
+    await press("Удалить");
+    return alert.mock.calls.at(-1)![1];
+  };
+
+  it("«Не записано» says it corrects the balance and leaves the day's limit alone (ЯВ1)", async () => {
+    const alert = await openShortfall();
+    expect(screen.getByText("Поправка остатка после пересчёта, лимит дня не меняется.")).toBeTruthy();
+    expect(screen.queryByText("Тратит лимит дня.")).toBeNull();
+    expect(await deleteText(alert)).toBe("Остаток наличных пересчитается.");
+  });
+
+  it("a cash purchase in the limit still spends it", async () => {
+    const alert = await openShortfall({ ...shortfall, inLimit: true });
+    expect(screen.getByText("Тратит лимит дня.")).toBeTruthy();
+    expect(await deleteText(alert)).toBe("Остаток наличных и лимит пересчитаются.");
+  });
+
+  it("an older server, which sends no `inLimit`, keeps the old words", async () => {
+    const old: Partial<typeof shortfall> = { ...shortfall };
+    delete old.inLimit;
+    const alert = await openShortfall(old as typeof shortfall);
+    expect(screen.getByText("Тратит лимит дня.")).toBeTruthy();
+    expect(await deleteText(alert)).toBe("Остаток наличных и лимит пересчитаются.");
+  });
+
   it("«Перевёл в свои» still opens with its kinds", async () => {
     const own = txFixture({ id: 12, manual: true, accountKind: "cash", type: "own_transfer", category: "own", description: "Купил USDC", amount: -50_000, amountUah: -50_000, localDate: kyivDate(), exchange: null });
     const api = fakeApi({ transactions: jest.fn(async () => ({ items: [own], nextCursor: null, dayTotals: {} })), ...started() });

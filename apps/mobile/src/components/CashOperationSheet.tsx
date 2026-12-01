@@ -31,6 +31,12 @@ const KIND_OF_TYPE: Record<string, CashOperationKind> = { spend: "spend", person
  * the balance and is no operation of any kind; read as «Перевёл в свои» it would be saved as a minus.
  */
 const isCorrection = (tx: TransactionDto) => tx.type === "own_transfer" && tx.amount > 0 && !tx.exchange;
+/**
+ * A count that found less («Не записано», ЯВ1): the server keeps it a purchase marked out of the day's limit, and the
+ * mark is not in the answer; `inLimit === false` on a purchase tells it. An older server sends no `inLimit`: then it
+ * reads as a purchase, as before.
+ */
+const isShortfall = (tx: TransactionDto) => tx.type === "spend" && tx.inLimit === false;
 
 /** Which action of «Добавить» a new operation comes from (task Д5): each has its own title and kinds. */
 export type CashMode = "spend" | "received" | "transfer";
@@ -85,7 +91,12 @@ export function CashOperationSheet({ tx, mode, onClose }: Props) {
   const kopecks = parseHryvnias(amount);
   const cents = parseHryvnias(usdc);
   const correction = tx !== undefined && isCorrection(tx);
-  const effect = correction ? "Поправка остатка наличных." : KINDS.find((k) => k.kind === kind)!.effect;
+  const shortfall = tx !== undefined && isShortfall(tx);
+  const effect = correction
+    ? "Поправка остатка наличных."
+    : shortfall && kind === "spend"
+      ? "Поправка остатка после пересчёта, лимит дня не меняется."
+      : KINDS.find((k) => k.kind === kind)!.effect;
 
   const save = () => {
     if (kind === "exchange" && (kopecks === null || cents === null)) {
@@ -131,7 +142,7 @@ export function CashOperationSheet({ tx, mode, onClose }: Props) {
   };
 
   const confirmDelete = () =>
-    Alert.alert("Удалить операцию?", "Остаток наличных и лимит пересчитаются.", [
+    Alert.alert("Удалить операцию?", shortfall ? "Остаток наличных пересчитается." : "Остаток наличных и лимит пересчитаются.", [
       { text: "Отмена", style: "cancel" },
       { text: "Удалить", style: "destructive", onPress: () => remove.mutate(tx!.id, { onSuccess: onClose, onError: () => setMessage("Не удалось удалить. Попробуйте ещё раз.") }) },
     ]);
