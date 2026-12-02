@@ -1251,7 +1251,7 @@ describe("Activity: the card after a change shows the saved row (ЯВ3)", () => 
     expect(screen.getByRole("button", { name: "Что это за перевод: Оплата услуги или покупка" })).toBeTruthy();
   });
 
-  it("a change does not throw the person out of the card opened from the question;back by «Изменить тип» it shows the saved type", async () => {
+  it("a change does not throw the person out of the card opened from the question; back by «Изменить тип» it shows the saved type", async () => {
     await renderWith(<Activity />, fakeApi(opened({ ...transfer, needsLabel: true })));
     await fireEvent.press(await screen.findByText("Иван"));
     await press("Изменить тип");

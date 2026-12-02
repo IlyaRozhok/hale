@@ -63,7 +63,9 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   const edit = useEditTransaction();
   const always = useEditTransaction();
   const side = useEditTransaction();
+  // Held here, not in their blocks: a new type can take a block away, and what it was saving must not go with it.
   const cash = useSetCardCash();
+  const source = useChangeDepositAnswer();
   const list = useCategoryList();
   // The sheet opens with a snapshot of the row; what was saved shows here at once.
   const [row, setRow] = useState(tx);
@@ -79,7 +81,7 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   const [creating, setCreating] = useState(false);
   const [failed, setFailed] = useState(false);
   const count = useSimilarCount(tx.id, asked?.type, asked !== null);
-  const busy = edit.isPending || always.isPending || side.isPending || cash.isPending;
+  const busy = edit.isPending || always.isPending || side.isPending || cash.isPending || source.isPending;
 
   // A rule needs a type: an operation without one is only ever changed alone.
   const ask = (change: Change, type: TransactionDto["type"]) => setAsked(type ? change : null);
@@ -151,7 +153,7 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
       {/* Like the chips, it waits for a change being saved: leaving the sheet then would miss the row it makes. */}
       {onAnswer && <ActionRow label={`Что это за перевод: ${answerText(row.recipientLabel)}`} onPress={() => !busy && onAnswer()} />}
       {row.cashOut !== null && <CardCash row={row} cashOut={row.cashOut} set={cash} busy={busy} onSaved={saved} />}
-      {row.cashAnswer != null && <CashSource id={row.id} answer={row.cashAnswer} onChanged={onClose} />}
+      {row.cashAnswer != null && <CashSource id={row.id} answer={row.cashAnswer} change={source} busy={busy} onChanged={onClose} />}
       <View style={styles.header}>
         <Text style={styles.heading}>Категория</Text>
         {choosing && row.category !== null && <Link label="Свернуть" onPress={() => setChoosing(false)} />}
@@ -302,8 +304,19 @@ const BINANCE_NOTE: Record<"returns" | "untouched", string> = {
 };
 
 /** A cash deposit: the same choice as «Откуда наличные?», already answered and changeable (task Б21). */
-function CashSource({ id, answer, onChanged }: { id: number; answer: CashAnswerDto; onChanged: () => void }) {
-  const change = useChangeDepositAnswer();
+function CashSource({
+  id,
+  answer,
+  change,
+  busy,
+  onChanged,
+}: {
+  id: number;
+  answer: CashAnswerDto;
+  change: ReturnType<typeof useChangeDepositAnswer>;
+  busy: boolean;
+  onChanged: () => void;
+}) {
   const [failed, setFailed] = useState(false);
   const choose = (next: CashDepositAnswerName) => {
     if (next === answer.answer) return;
@@ -320,7 +333,7 @@ function CashSource({ id, answer, onChanged }: { id: number; answer: CashAnswerD
       <Text style={styles.heading}>Откуда наличные</Text>
       <View style={styles.chips}>
         {choices.map((c) => (
-          <Chip key={c.value} label={c.label} selected={answer.answer === c.value} disabled={change.isPending} onPress={() => choose(c.value)} />
+          <Chip key={c.value} label={c.label} selected={answer.answer === c.value} disabled={busy} onPress={() => choose(c.value)} />
         ))}
       </View>
       {answer.binanceOnChange !== null && <Text style={styles.note}>{BINANCE_NOTE[answer.binanceOnChange]}</Text>}
