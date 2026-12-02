@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
-import type { AccountFilterKind, TransactionFilterName } from "@hale/contracts";
+import type { AccountFilterKind, CategoryDto, TransactionDto, TransactionFilterName, TransactionPatch } from "@hale/contracts";
 import { tokens } from "@hale/tokens";
 import { Activity } from "./Activity";
 import { fakeApi, pickDate, renderWith, txFixture } from "../testing";
-import { NetworkError } from "../api/client";
+import { NetworkError, type TransactionEdit } from "../api/client";
 
 const page = (items = [txFixture()], nextCursor: string | null = null, dayTotals: Record<string, number> = {}) =>
   jest.fn(async () => ({ items, nextCursor, dayTotals }));
@@ -1186,6 +1186,132 @@ describe("Activity recipient label", () => {
   it("marks rows that need an answer", async () => {
     await renderWith(<Activity />, fakeApi({ transactions: page([person]) }));
     expect(await screen.findByText("Ждёт ответа")).toBeTruthy();
+  });
+});
+
+describe("Activity: the card after a change shows the saved row (ЯВ3)", () => {
+  const LINE = /^Что это за перевод: /;
+  const NOT_SAID = "Что это за перевод: не указано";
+  /** The list keeps the row it opened with; the server answers an edit with the row as it is now, a new type or category ending the question. */
+  const opened = (tx: TransactionDto, after: (patch: TransactionEdit) => Partial<TransactionDto> = () => ({})) => {
+    let now = tx;
+    const editTransaction = jest.fn(async (_id: number, patch: TransactionEdit) => {
+      const { type, category }: Partial<TransactionPatch> = patch;
+      now = { ...now, ...(type ? { type } : {}), ...(category ? { category } : {}), ...(type || category ? { needsLabel: false } : {}), ...after(patch) };
+      return { transaction: now, updated: 1 };
+    });
+    return { transactions: page([tx]), editTransaction };
+  };
+  const press = async (name: string | RegExp) => fireEvent.press(await screen.findByRole("button", { name }));
+  const openTypes = () => press("Ещё: тип операции");
+  const typeNow = () => screen.getByRole("button", { name: "Ещё: тип операции" }).props.accessibilityValue.text;
+  const transfer = txFixture({ id: 5, description: "Перевод на карту", counterName: "Иван", type: "person_transfer", category: "transfer" });
+
+  it("a purchase made a transfer to a person gets the line, and loses it when it is a purchase again", async () => {
+    await renderWith(<Activity />, fakeApi(opened(txFixture())));
+    await fireEvent.press(await screen.findByText("Кофейня"));
+    await openTypes();
+    expect(screen.queryByRole("button", { name: LINE })).toBeNull();
+    await press("Перевод человеку");
+    expect(await screen.findByRole("button", { name: NOT_SAID })).toBeTruthy();
+    await press("Трата");
+    await waitFor(() => expect(screen.queryByRole("button", { name: LINE })).toBeNull());
+    expect(typeNow()).toBe("Трата");
+  });
+
+  it("a transfer to a person made a purchase loses the line; a new category alone keeps it", async () => {
+    await renderWith(<Activity />, fakeApi(opened(transfer)));
+    await fireEvent.press(await screen.findByText("Иван"));
+    expect(await screen.findByRole("button", { name: NOT_SAID })).toBeTruthy();
+    await press("Изменить");
+    await press("Продукты");
+    expect(await screen.findByText("Всегда так для «Иван»?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: NOT_SAID })).toBeTruthy();
+    await openTypes();
+    await press("Трата");
+    await waitFor(() => expect(screen.queryByRole("button", { name: LINE })).toBeNull());
+  });
+
+  it("an answer about the recipient stays with any type: it is about the person, not this row", async () => {
+    await renderWith(<Activity />, fakeApi(opened({ ...transfer, type: "loan_out", recipientLabel: "lend" })));
+    await fireEvent.press(await screen.findByText("Иван"));
+    await openTypes();
+    await press("Трата");
+    await waitFor(() => expect(typeNow()).toBe("Трата"));
+    expect(screen.getByRole("button", { name: "Что это за перевод: Даю в долг" })).toBeTruthy();
+  });
+
+  it("the side of a purchase saved alone keeps the line", async () => {
+    const paid = { ...transfer, type: "spend" as const, category: "cafe", recipientLabel: "service" as const, want: true, wantOverride: null };
+    const categories = jest.fn(async (): Promise<CategoryDto[]> => [{ key: "cafe", name: "Кафе", icon: "coffee", system: false, want: true }]);
+    await renderWith(<Activity />, fakeApi({ ...opened(paid, () => ({ want: false, wantOverride: false })), categories }));
+    await fireEvent.press(await screen.findByText("Иван"));
+    await press("Нужное");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Нужное" }).props.accessibilityState.selected).toBe(true));
+    expect(screen.getByRole("button", { name: "Что это за перевод: Оплата услуги или покупка" })).toBeTruthy();
+  });
+
+  it("a change does not throw the person out of the card opened from the question;back by «Изменить тип» it shows the saved type", async () => {
+    await renderWith(<Activity />, fakeApi(opened({ ...transfer, needsLabel: true })));
+    await fireEvent.press(await screen.findByText("Иван"));
+    await press("Изменить тип");
+    await openTypes();
+    await press("Трата");
+    await waitFor(() => expect(screen.queryByRole("button", { name: LINE })).toBeNull());
+    expect(typeNow()).toBe("Трата");
+    expect(screen.queryByText("Что это за перевод?")).toBeNull();
+    await press("Перевод человеку");
+    await press(NOT_SAID);
+    expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
+    await press("Изменить тип");
+    await screen.findByText("Ещё: тип операции");
+    expect(typeNow()).toBe("Перевод человеку");
+  });
+
+  it("through the question and back the card keeps the cash amount and the type saved in it", async () => {
+    const own = { ...transfer, type: "own_transfer" as const, category: "own", recipientLabel: "own_account" as const, cashOut: 8500, cashOutAnswered: true };
+    await renderWith(<Activity />, fakeApi(opened(own, (p) => ("type" in p && p.type ? { cashOut: null, cashOutAnswered: null } : {}))));
+    await fireEvent.press(await screen.findByText("Иван"));
+    expect(await screen.findByText("Снял наличными: ₴85")).toBeTruthy();
+    await press("Не снимал");
+    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    await press(LINE);
+    await press("Изменить тип");
+    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    await openTypes();
+    await press("Трата");
+    await waitFor(() => expect(typeNow()).toBe("Трата"));
+    await press(LINE);
+    await press("Изменить тип");
+    await screen.findByText("Ещё: тип операции");
+    expect(typeNow()).toBe("Трата");
+    expect(screen.queryByText("Наличными не снимал")).toBeNull();
+  });
+
+  it("a saved row that waits for an answer by now leaves the person in the card", async () => {
+    await renderWith(<Activity />, fakeApi(opened(txFixture(), () => ({ needsLabel: true }))));
+    await fireEvent.press(await screen.findByText("Кофейня"));
+    await openTypes();
+    await press("Перевод человеку");
+    expect(await screen.findByRole("button", { name: NOT_SAID })).toBeTruthy();
+    expect(typeNow()).toBe("Перевод человеку");
+    expect(screen.queryByText("Что это за перевод?")).toBeNull();
+  });
+
+  it("while a change is being saved the line does not lead away, so what was saved is not missed", async () => {
+    let finish: () => void = () => undefined;
+    const saved = { transaction: { ...transfer, type: "spend" as const }, updated: 1 };
+    const editTransaction = jest.fn(() => new Promise<typeof saved>((resolve) => (finish = () => resolve(saved))));
+    await renderWith(<Activity />, fakeApi({ transactions: page([transfer]), editTransaction }));
+    await fireEvent.press(await screen.findByText("Иван"));
+    await openTypes();
+    await press("Трата");
+    await waitFor(() => expect(editTransaction).toHaveBeenCalled());
+    await press(NOT_SAID);
+    expect(screen.queryByText("Что это за перевод?")).toBeNull();
+    await act(async () => finish());
+    await waitFor(() => expect(typeNow()).toBe("Трата"));
+    expect(screen.queryByRole("button", { name: LINE })).toBeNull();
   });
 });
 
