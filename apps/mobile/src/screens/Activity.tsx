@@ -100,12 +100,17 @@ export function Activity({ now = () => new Date(), route }: Props) {
   const [watchObservation, setWatchObservation] = useState(false);
   // A row waiting for an answer opens the label sheet; "Изменить тип" there switches to the full editor,
   // and the editor of an answered transfer leads back to the label sheet, to change the answer.
+  // Chosen once, by the row as it was tapped: `open` then follows what is saved, and that never switches the sheet.
   const [sheet, setSheet] = useState<"edit" | "answer" | null>(null);
+  const openRow = (tx: TransactionDto) => {
+    setOpen(tx);
+    setSheet(tx.needsLabel ? "answer" : "edit");
+  };
   const close = () => {
     setOpen(null);
     setSheet(null);
   };
-  const showAnswer = open !== null && !open.manual && (sheet === "answer" || (sheet === null && open.needsLabel));
+  const showAnswer = open !== null && !open.manual && sheet === "answer";
 
   useEffect(() => {
     const id = setTimeout(() => setSearch(text.trim()), SEARCH_DELAY_MS);
@@ -328,7 +333,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
           renderItem={({ item, index, section }) => (
             <TxRow
               tx={item}
-              onPress={() => setOpen(item)}
+              onPress={() => openRow(item)}
               first={index === 0}
               last={index === section.data.length - 1}
               // Under «Траты» the day total is what the limit counted (the server's figure, see dayTotals in
@@ -387,7 +392,12 @@ export function Activity({ now = () => new Date(), route }: Props) {
         />
       )}
       {open && !open.manual && !showAnswer && (
-        <TxEditSheet tx={open} onClose={close} onAnswer={isTransferToSomeone(open) ? () => setSheet("answer") : undefined} />
+        <TxEditSheet
+          tx={open}
+          onClose={close}
+          onSaved={(row) => setOpen((shown) => (shown?.id === row.id ? row : shown))}
+          onAnswer={isTransferToSomeone(open) ? () => setSheet("answer") : undefined}
+        />
       )}
     </View>
   );

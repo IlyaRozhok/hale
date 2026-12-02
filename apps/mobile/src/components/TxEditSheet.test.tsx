@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { StyleSheet, TextInput } from "react-native";
 import { tokens } from "@hale/tokens";
 import { TxEditSheet } from "./TxEditSheet";
-import type { CategoryDto, TransactionDto } from "@hale/contracts";
+import type { CategoryDto, TransactionDto, TransactionPatch } from "@hale/contracts";
 import { fakeApi, holdSheetOpenings, renderWith, txFixture } from "../testing";
 import type { TransactionEdit } from "../api/client";
 
@@ -695,5 +695,145 @@ describe("TxEditSheet: the answer to «Откуда наличные?» can be c
     await renderWith(<TxEditSheet tx={old} onClose={noop} />, fakeApi());
     expect(screen.queryByText("Откуда наличные")).toBeNull();
     expect(chip("Из моих наличных")).toBeNull();
+  });
+});
+
+describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
+  type Type = NonNullable<TransactionDto["type"]>;
+  /** The server's answer to an edit: the row as it is now, `after` saying what a new type did to it. */
+  const server = (tx: TransactionDto, after: (type: Type) => Partial<TransactionDto>) => {
+    let now = tx;
+    return jest.fn(async (_id: number, patch: TransactionEdit) => {
+      const { type, category }: Partial<TransactionPatch> = patch;
+      now = { ...now, ...(category ? { category } : {}), ...(type ? { type, ...after(type) } : {}) };
+      return { transaction: now, updated: 1 };
+    });
+  };
+  const deposit = txFixture({
+    id: 12, type: "own_transfer", category: "own", amount: 2_950_000, amountUah: 2_950_000, description: "Термінал City24",
+    cashAnswer: { answer: "wallet", canBinance: true, binanceOnChange: null },
+  });
+  const transfer = txFixture({
+    id: 42, type: "own_transfer", category: "own", amount: -1_560_000, amountUah: -1_560_000, description: "545708****4563",
+    cashOut: 1_560_000, cashOutAnswered: true,
+  });
+  /** Only an own transfer out has cash taken from it; the amount given for it outlives other types. */
+  const cashAs = (cashOut: number) => (type: Type) =>
+    type === "own_transfer" ? { cashOut, cashOutAnswered: true } : { cashOut: null, cashOutAnswered: null };
+  const TAKEN = /^Снял наличными/;
+
+  it("a new type undoes the answer to «Откуда наличные?»: the block goes, and does not come back with the type", async () => {
+    const editTransaction = server(deposit, () => ({ cashAnswer: null }));
+    await renderWith(<TxEditSheet tx={deposit} onClose={noop} />, fakeApi({ editTransaction }));
+    expect(await screen.findByText("Откуда наличные")).toBeTruthy();
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    await waitFor(() => expect(screen.queryByText("Откуда наличные")).toBeNull());
+    expect(chip("Из моих наличных")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    await waitFor(() => expect(selected("Между своими")).toBe(true));
+    expect(screen.queryByText("Откуда наличные")).toBeNull();
+  });
+
+  it("a new category alone keeps both blocks", async () => {
+    for (const [tx, text] of [[deposit, "Откуда наличные"], [transfer, "Снял наличными: ₴15,600"]] as const) {
+      const editTransaction = server(tx, () => ({}));
+      const { unmount } = await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi({ editTransaction }));
+      expect(await screen.findByText(text)).toBeTruthy();
+      await openCategories();
+      await fireEvent.press(await screen.findByRole("button", { name: "Продукты" }));
+      expect(await screen.findByText(/^Всегда так для/)).toBeTruthy();
+      expect(screen.getByText(text)).toBeTruthy();
+      await unmount();
+    }
+  });
+
+  it("«Снял наличными» goes with the type, and comes back with the amount saved in the card, not the one it was opened with", async () => {
+    const api = fakeApi({ editTransaction: server(transfer, cashAs(1_000_000)) });
+    await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, api);
+    expect(await screen.findByText("Снял наличными: ₴15,600")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Изменить сумму" }));
+    await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "10000");
+    await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Снял наличными: ₴10,000")).toBeTruthy();
+    expect(api.setCardCash).toHaveBeenCalledWith(42, 1_000_000);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
+    await waitFor(() => expect(screen.queryByText(TAKEN)).toBeNull());
+    expect(chip("Изменить сумму")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    expect(await screen.findByText("Снял наличными: ₴10,000")).toBeTruthy();
+  });
+
+  it("a transfer that becomes an own one gets the block, not answered yet", async () => {
+    const tx = { ...transfer, type: "person_transfer" as const, category: "transfer", cashOut: null, cashOutAnswered: null };
+    const editTransaction = server(tx, () => ({ cashOut: 0, cashOutAnswered: false }));
+    await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi({ editTransaction }));
+    await openTypes();
+    expect(chip("Изменить сумму")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    expect(await screen.findByRole("button", { name: "Изменить сумму" })).toBeTruthy();
+    expect(screen.queryByText("Наличными не снимал")).toBeNull();
+  });
+
+  it("while the amount is being saved nothing else is, so an older row cannot replace it", async () => {
+    let finish: () => void = noop;
+    const wallet = { started: true, start: "2026-11-01", balance: 0 };
+    const setCardCash = jest.fn(() => new Promise<typeof wallet>((resolve) => (finish = () => resolve(wallet))));
+    const editTransaction = server(transfer, cashAs(1_560_000));
+    await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, fakeApi({ editTransaction, setCardCash }));
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Не снимал" }));
+    await waitFor(() => expect(setCardCash).toHaveBeenCalledWith(42, 0));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Трата" }).props.accessibilityState.disabled).toBe(true));
+    await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
+    expect(editTransaction).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+  });
+
+  it("while a type is being saved «Откуда наличные» waits: an answer given then would be lost with its block", async () => {
+    let finish: () => void = noop;
+    const result = { transaction: { ...deposit, type: "income" as const, cashAnswer: null }, updated: 1 };
+    const editTransaction = jest.fn(() => new Promise<typeof result>((resolve) => (finish = () => resolve(result))));
+    const api = fakeApi({ editTransaction });
+    await renderWith(<TxEditSheet tx={deposit} onClose={noop} />, api);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    await waitFor(() => expect(editTransaction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Доход" }).props.accessibilityState.disabled).toBe(true));
+    for (const name of ["Вывод с Binance", "Другое"]) await fireEvent.press(screen.getByRole("button", { name }));
+    expect(api.changeDepositAnswer).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByText("Откуда наличные")).toBeNull());
+  });
+
+  it("while the answer to «Откуда наличные» is being saved neither a type nor a category is; then the card closes", async () => {
+    let finish: () => void = noop;
+    const changeDepositAnswer = jest.fn(() => new Promise<TransactionDto>((resolve) => (finish = () => resolve(deposit))));
+    const api = fakeApi({ changeDepositAnswer });
+    const onClose = jest.fn();
+    await renderWith(<TxEditSheet tx={deposit} onClose={onClose} />, api);
+    await openTypes();
+    await openCategories();
+    await fireEvent.press(screen.getByRole("button", { name: "Вывод с Binance" }));
+    await waitFor(() => expect(changeDepositAnswer).toHaveBeenCalledWith(12, "binance"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Вывод с Binance" }).props.accessibilityState.disabled).toBe(true));
+    for (const name of ["Доход", "Продукты"]) {
+      await fireEvent.press(screen.getByRole("button", { name }));
+      expect(api.editTransaction).not.toHaveBeenCalled();
+    }
+    await act(async () => finish());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("an older server that says nothing about the answers: a new type draws no block and no error", async () => {
+    const old = txFixture({ id: 13, type: "cash_in", category: "cash", amount: 100_000, amountUah: 100_000 });
+    await renderWith(<TxEditSheet tx={old} onClose={noop} />, fakeApi({ editTransaction: server(old, () => ({})) }));
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    await waitFor(() => expect(selected("Доход")).toBe(true));
+    expect(screen.queryByText("Откуда наличные")).toBeNull();
+    expect(screen.queryByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeNull();
   });
 });
