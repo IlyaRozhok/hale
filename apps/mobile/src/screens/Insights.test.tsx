@@ -3,7 +3,7 @@ import { Pressable, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CategoryDto, InsightsMonthDto } from "@hale/contracts";
 import { Insights } from "./Insights";
-import { fakeApi, insightsFixture, makeClient, renderWith } from "../testing";
+import { fakeApi, insightsFixture, makeClient, passTime, renderWith } from "../testing";
 import { ApiError } from "../api/client";
 import { OBSERVATION_KEY, TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
 import { visitsText } from "../components/PlacesCard";
@@ -835,6 +835,98 @@ describe("Insights", () => {
       await waitFor(() => expect(api.patchCategory).toHaveBeenCalledWith("groceries", { name: "Супермаркет" }));
       expect(await screen.findByRole("button", { name: "Супермаркет: ₴8,800" })).toBeTruthy();
       expect(insights.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    describe("when the list did not load (ЯВ9)", () => {
+      const edit = () => screen.queryByRole("button", { name: "Править" });
+      const control = () => screen.getByTestId("insights-scroll").props.refreshControl.props as { refreshing: boolean; onRefresh: () => void };
+      const pull = () => act(async () => control().onRefresh());
+      /** An answer the test gives when it chooses. */
+      const held = <T,>() => {
+        let resolve!: (v: T) => void;
+        let reject!: (e: Error) => void;
+        const promise = new Promise<T>((yes, no) => {
+          resolve = yes;
+          reject = no;
+        });
+        return { promise, answer: (v: T) => act(async () => resolve(v)), fail: () => act(async () => reject(new ApiError(500))) };
+      };
+
+      it("«Править» stays, and a press on it loads the list again", async () => {
+        const again = held<CategoryDto[]>();
+        const categories = jest.fn().mockRejectedValueOnce(new ApiError(500)).mockReturnValue(again.promise);
+        await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories }));
+        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await waitFor(() => expect(edit()).toBeTruthy());
+        expect(categories).toHaveBeenCalledTimes(1);
+        await fireEvent.press(edit()!);
+        await screen.findByText("Порядок — как в карточке операции");
+        await passTime(1);
+        expect(categories).toHaveBeenCalledTimes(2);
+        await again.answer(LIST);
+        expect(await screen.findByRole("button", { name: "Новая категория" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+      });
+
+      it("a pull loads it again: «Править» does not blink away meanwhile, the spinner waits for both answers", async () => {
+        const again = held<CategoryDto[]>();
+        const categories = jest.fn().mockRejectedValueOnce(new ApiError(500)).mockReturnValue(again.promise);
+        const insights = jest.fn(async () => month());
+        await renderWith(<Insights now={now} />, fakeApi({ insights, categories }));
+        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await waitFor(() => expect(edit()).toBeTruthy());
+        await pull();
+        await passTime(1);
+        expect(insights).toHaveBeenCalledTimes(2);
+        expect(categories).toHaveBeenCalledTimes(2);
+        expect(edit()).toBeTruthy();
+        expect(control().refreshing).toBe(true);
+        await again.answer(LIST);
+        expect(await screen.findByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+        await waitFor(() => expect(control().refreshing).toBe(false));
+        expect(edit()).toBeTruthy();
+      });
+
+      it("the list failing on a pull does not stop «Итоги»: they refresh, and the spinner waits for them and ends", async () => {
+        const fresh = held<InsightsMonthDto>();
+        const insights = jest.fn().mockResolvedValueOnce(month()).mockReturnValue(fresh.promise);
+        const categories = jest.fn().mockRejectedValue(new ApiError(500));
+        await renderWith(<Insights now={now} />, fakeApi({ insights, categories }));
+        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await waitFor(() => expect(edit()).toBeTruthy());
+        await pull();
+        await passTime(1);
+        expect(categories).toHaveBeenCalledTimes(2);
+        expect(control().refreshing).toBe(true);
+        await fresh.answer(insightsFixture({ categories: [{ category: "groceries", spent: 900_000, previousSpent: 900_000, count: 13 }] }));
+        expect(await screen.findByRole("button", { name: "Продукты: ₴9,000" })).toBeTruthy();
+        await waitFor(() => expect(control().refreshing).toBe(false));
+        expect(edit()).toBeTruthy();
+      });
+
+      it("a list loaded before stays when a pull fails to refresh it", async () => {
+        const again = held<CategoryDto[]>();
+        const categories = jest.fn().mockResolvedValueOnce(LIST).mockReturnValue(again.promise);
+        await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories }));
+        await screen.findByRole("button", { name: "Еда: ₴8,800" });
+        await pull();
+        await passTime(1);
+        expect(categories).toHaveBeenCalledTimes(2);
+        await again.fail();
+        await waitFor(() => expect(control().refreshing).toBe(false));
+        expect(screen.getByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+        expect(edit()).toBeTruthy();
+      });
+
+      it("no «Править» before the first answer, so it does not flash on an older server", async () => {
+        const first = held<CategoryDto[] | null>();
+        await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories: jest.fn(() => first.promise) }));
+        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        expect(edit()).toBeNull();
+        await first.answer(null);
+        await passTime(1);
+        expect(edit()).toBeNull();
+      });
     });
   });
 

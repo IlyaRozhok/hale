@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { InsightsMonthDto } from "@hale/contracts";
-import { useCategoryList, useInsights, useNotSubscription, useTransactionFilters } from "../api/queries";
+import { useCategories, useInsights, useNotSubscription, useTransactionFilters } from "../api/queries";
 import { usePullRefresh } from "../usePullRefresh";
 import { formatMoney, inMonth, kyivDate, monthTitle } from "../format";
 import { categoryName, type CategoryList, wantLabel } from "../labels";
@@ -77,11 +77,20 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   const [editing, setEditing] = useState(false);
   const asked = back === 0 ? undefined : shiftMonth(thisMonth, -back);
   const query = useInsights(asked);
-  const list = useCategoryList();
+  const categories = useCategories();
+  const list = categories.data;
+  // Task ЯВ9: «Править» stays when the list did not load; its sheet asks for it again. `isFetched` rather than
+  // `isError`: a retry of a list never loaded is "pending" again, and the button would blink away. Before the first
+  // answer there is no button, so it does not flash on an older server (null), which has no list to change.
+  const canEdit = list !== null && categories.isFetched;
   // Task Я8: a way to these filters of «Операции» only once a page of them has said the server takes them; an older
   // server refuses them. «Операции» are mounted at launch, so their first page has usually said it by now.
   const filters = useTransactionFilters();
-  const pull = usePullRefresh(query.refetch);
+  // A pull asks for the categories as well (ЯВ9); the spinner waits for both, and neither failing stops the other.
+  const refetchMonth = query.refetch;
+  const refetchCategories = categories.refetch;
+  const refetchAll = useCallback(() => Promise.allSettled([refetchMonth(), refetchCategories()]), [refetchMonth, refetchCategories]);
+  const pull = usePullRefresh(refetchAll);
   const data = query.data;
   const thisYear = today.slice(0, 4);
   const go = (by: number) => setBack(Math.max(0, back - by));
@@ -129,13 +138,14 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   return (
     <View style={[styles.root, { marginTop: insets.top }]}>
       <ScrollView
+        testID="insights-scroll"
         style={styles.root}
         contentContainerStyle={[styles.content, { paddingBottom: LAYOUT.tabBar + insets.bottom }]}
         refreshControl={<RefreshControl {...pull} />}
       >
         {/* Task В5: the list of categories is changed from the corner, as in any iOS list; an older server keeps the built-in one. */}
         <View style={styles.top}>
-          {list && data !== null && (
+          {canEdit && data !== null && (
             <Pressable accessibilityRole="button" accessibilityLabel="Править" onPress={() => setEditing(true)} style={styles.edit}>
               <Text style={styles.editText}>Править</Text>
             </Pressable>
