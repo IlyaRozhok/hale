@@ -5,6 +5,7 @@ import { useCategoryList, useDeleteRule, useRules } from "../api/queries";
 import { firstCapital, operationsText, pluralIndex } from "../format";
 import { answerText, categoryName, type CategoryList, typeLabel } from "../labels";
 import { ErrorText } from "./ErrorText";
+import { LoadRetry } from "./LoadRetry";
 import { Sheet } from "./Sheet";
 
 const { color, space, touchMin, type } = tokens;
@@ -34,7 +35,7 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Мои правила" subtitle="Как приложение распознаёт похожие операции" onClose={onClose}>
-      {rules.isError && <ErrorText>Не получилось загрузить правила.</ErrorText>}
+      <LoadRetry text="Не получилось загрузить правила." of={[rules]} />
       {remove.isError && <ErrorText>Не удалось удалить. Попробуйте ещё раз.</ErrorText>}
       {rules.data?.length === 0 && (
         <Text style={styles.muted}>Правил пока нет. Они появляются, когда после смены категории или типа вы выбираете «Да, всегда» или отвечаете, что это за перевод.</Text>

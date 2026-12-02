@@ -5,14 +5,14 @@ import type { LoanRowDto } from "@hale/contracts";
 import { useDeleteLoan, useLoanHistory, usePatchLoan, useRepayOldLoans } from "../api/queries";
 import { formatMoney, shortDate } from "../format";
 import { DateField } from "./DateField";
-import { ErrorText } from "./ErrorText";
 import { Icon } from "./Icon";
+import { LoadRetry } from "./LoadRetry";
 import { ManualLoanSheet } from "./ManualLoan";
 import { PrimaryButton } from "./PrimaryButton";
 import { RepayLoanSheet } from "./RepayLoanSheet";
 import { Sheet } from "./Sheet";
 
-const { color, radius, space, touchMin, type } = tokens;
+const { color, space, touchMin, type } = tokens;
 
 const nameOf = (l: LoanRowDto) => l.title ?? "Займ";
 
@@ -101,14 +101,7 @@ export function LoansSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Займы" onClose={onClose}>
-      {history.isError && !data && (
-        <>
-          <ErrorText>Не получилось загрузить займы.</ErrorText>
-          <Pressable accessibilityRole="button" onPress={() => void history.refetch()} style={styles.retry}>
-            <Text style={styles.retryText}>Повторить</Text>
-          </Pressable>
-        </>
-      )}
+      {!data && <LoadRetry main text="Не получилось загрузить займы." of={[history]} />}
       {data && total === 0 && <Text style={styles.name}>Займов пока нет.</Text>}
       {data && total > 0 && (
         <>
@@ -228,12 +221,4 @@ const styles = StyleSheet.create({
   fold: { flexDirection: "row", alignItems: "center", gap: space.xs },
   down: { transform: [{ rotate: "90deg" }] },
   more: { ...type.caption, color: color.fg.subtle },
-  retry: {
-    minHeight: touchMin,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.full,
-    backgroundColor: color.accent.default,
-  },
-  retryText: { ...type.label, color: color.accent.fgOnAccent },
 });

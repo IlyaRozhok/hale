@@ -7,6 +7,7 @@ import { ErrorText } from "../components/ErrorText";
 import { dayMonth, formatMoney, formatOriginal, formatStamp, kyivDate, pluralIndex } from "../format";
 import { useCapPreview, useLedgerCheck, useSaveSettings, useSettings, useToday } from "../api/queries";
 import { Glass } from "../components/Glass";
+import { LoadRetry } from "../components/LoadRetry";
 import { CloseButton } from "../components/CloseButton";
 import { ActionRow } from "../components/ActionRow";
 import { RulesSheet } from "../components/RulesSheet";
@@ -122,7 +123,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         <CloseButton onPress={onClose} />
       </View>
       {error && <ErrorText>{error}</ErrorText>}
-      {settings.isError && !saved && <ErrorText>Не получилось загрузить настройки.</ErrorText>}
+      {!saved && <LoadRetry text="Не получилось загрузить настройки." of={[settings]} />}
 
       {saved && cap !== null && (
         <>

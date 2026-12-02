@@ -7,6 +7,7 @@ import { categoryIconOf } from "../categoryIcon";
 import { CategoryFormSheet } from "./CategoryFormSheet";
 import { ErrorText } from "./ErrorText";
 import { Icon, type IconName } from "./Icon";
+import { LoadRetry, loadFailed } from "./LoadRetry";
 import { Sheet } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
@@ -56,8 +57,8 @@ export function CategoriesSheet({ onClose }: { onClose: () => void }) {
           {reorder.isError && <ErrorText>Не удалось сохранить порядок. Попробуйте ещё раз.</ErrorText>}
           <Text style={styles.note}>Нажмите на категорию, чтобы переименовать или удалить. «Возвраты» и «Без категории» служебные — их не удалить.</Text>
         </>
-      ) : categories.isError ? (
-        <ErrorText>Не получилось загрузить категории. Проверьте связь и попробуйте ещё раз.</ErrorText>
+      ) : loadFailed(categories) ? (
+        <LoadRetry text="Не получилось загрузить категории. Проверьте связь и попробуйте ещё раз." of={[categories]} />
       ) : (
         <ActivityIndicator color={color.fg.muted} />
       )}

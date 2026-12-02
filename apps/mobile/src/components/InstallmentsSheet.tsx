@@ -9,6 +9,7 @@ import { DateField } from "./DateField";
 import { DeleteAction, EntryRow, askDelete } from "./EntryRow";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Sheet } from "./Sheet";
 
@@ -22,7 +23,7 @@ export function InstallmentsSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Рассрочки" onClose={onClose}>
-      {payments.isError && !payments.data && <ErrorText>Не получилось загрузить рассрочки.</ErrorText>}
+      {!payments.data && <LoadRetry text="Не получилось загрузить рассрочки." of={[payments]} />}
       {payments.data && groups.length === 0 && <Text style={styles.muted}>Рассрочек нет.</Text>}
       {groups.map((g) => (
         <EntryRow

@@ -11,6 +11,7 @@ import { DateField } from "./DateField";
 import { askDelete } from "./EntryRow";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
 import { Sheet } from "./Sheet";
@@ -56,7 +57,7 @@ export function IncomesSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Доходы" onClose={onClose}>
-      {incomes.isError && !incomes.data && <ErrorText>Не получилось загрузить доходы.</ErrorText>}
+      {!incomes.data && <LoadRetry text="Не получилось загрузить доходы." of={[incomes]} />}
       {incomes.data?.length === 0 && <Text style={styles.muted}>Доходы не указаны.</Text>}
       {incomes.data && incomes.data.length > 0 && (
         <View style={styles.list}>
