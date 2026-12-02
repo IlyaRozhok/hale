@@ -7,6 +7,7 @@ import { TODAY_KEY, useManualBalances, useSaveBinanceBalance } from "../api/quer
 import { formatMoney, formatOriginal, parseBalance } from "../format";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Sheet } from "./Sheet";
 
@@ -45,7 +46,7 @@ export function BinanceSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Баланс Binance" onClose={onClose}>
-      {balances.isError && <ErrorText>Не получилось загрузить баланс.</ErrorText>}
+      <LoadRetry text="Не получилось загрузить баланс." of={[balances]} />
       {balances.data && (
         <Text style={styles.text}>
           {current ? formatOriginal(current.amount, current.currency) : "Баланс не задан"}

@@ -10,6 +10,7 @@ import { DateField } from "./DateField";
 import { DeleteAction, EntryRow, askDelete } from "./EntryRow";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Sheet } from "./Sheet";
 
@@ -30,7 +31,7 @@ export function PaymentsSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Платежи" onClose={onClose}>
-      {(recurring.isError || payments.isError) && <ErrorText>Не получилось загрузить платежи.</ErrorText>}
+      <LoadRetry text="Не получилось загрузить платежи." of={[recurring, payments]} />
       {recurring.data && payments.data && monthly.length + once.length === 0 && <Text style={styles.muted}>Обязательных платежей нет.</Text>}
       {monthly.map((r) => (
         <EntryRow

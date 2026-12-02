@@ -6,6 +6,7 @@ import { formatMoney, parseBalance, shortDate } from "../format";
 import { CashStartForm } from "./CashStartForm";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Sheet } from "./Sheet";
 
@@ -50,7 +51,7 @@ export function CashSheet({ onClose }: { onClose: () => void }) {
           <PrimaryButton label="Пересчитал" disabled={count.isPending} onPress={save} />
         </>
       )}
-      {cash.isError && <ErrorText>Не получилось загрузить. Проверьте связь и попробуйте ещё раз.</ErrorText>}
+      <LoadRetry text="Не получилось загрузить. Проверьте связь и попробуйте ещё раз." of={[cash]} />
     </Sheet>
   );
 }

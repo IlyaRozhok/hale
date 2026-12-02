@@ -4,8 +4,7 @@ import { tokens } from "@hale/tokens";
 import type { CalendarDayDto } from "@hale/contracts";
 import { useCalendar } from "../api/queries";
 import { dayMonthLong, formatMoney, monthGrid, monthTitle, shortDate, streakLabel } from "../format";
-import { ErrorText } from "./ErrorText";
-import { PrimaryButton } from "./PrimaryButton";
+import { RetryBlock } from "./LoadRetry";
 import { Sheet } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
@@ -85,10 +84,7 @@ export function LimitCalendar({ today, streak, onClose, onOpenDay }: Props) {
         <Arrow label="Следующий месяц" text="›" disabled={month >= thisMonth} onPress={() => go(1)} />
       </View>
       {calendar.isError && !calendar.data ? (
-        <>
-          <ErrorText>Не получилось загрузить месяц.</ErrorText>
-          <PrimaryButton label="Повторить" onPress={() => void calendar.refetch()} />
-        </>
+        <RetryBlock main text="Не получилось загрузить месяц." onRetry={() => void calendar.refetch()} />
       ) : (
         <>
           <View style={styles.row}>

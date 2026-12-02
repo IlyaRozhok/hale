@@ -10,6 +10,7 @@ import { NewAccountSheet } from "./AccountSheet";
 import { DeleteAction, EntryRow } from "./EntryRow";
 import { Field } from "./Field";
 import { Icon } from "./Icon";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { ProgressBar } from "./ProgressBar";
 import { Sheet } from "./Sheet";
@@ -210,7 +211,7 @@ export function GoalsSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Цели" onClose={onClose}>
-      {goals.isError && !goals.data ? <ErrorText>Не получилось загрузить цели.</ErrorText> : null}
+      {goals.data ? null : <LoadRetry text="Не получилось загрузить цели." of={[goals]} />}
       {goals.data?.map((g) => <GoalItem key={g.id} goal={g} />)}
       <PrimaryButton label="Новая цель" onPress={() => setAdding(true)} />
       {adding && <GoalForm withPlaces={newer} onClose={() => setAdding(false)} />}
@@ -224,7 +225,7 @@ export function GoalSheet({ goalId, onClose }: { goalId: number; onClose: () => 
   const goal = goals.data?.find((g) => g.id === goalId);
   return (
     <Sheet title={goal?.name ?? "Цель"} onClose={onClose}>
-      {goals.isError && !goals.data ? <ErrorText>Не получилось загрузить цель.</ErrorText> : null}
+      {goals.data ? null : <LoadRetry text="Не получилось загрузить цель." of={[goals]} />}
       {goal ? <GoalItem goal={goal} /> : null}
     </Sheet>
   );

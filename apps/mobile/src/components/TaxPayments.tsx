@@ -8,6 +8,7 @@ import { unpaidTaxCount } from "../planSummary";
 import { Chip } from "./Chip";
 import { DateField } from "./DateField";
 import { Field } from "./Field";
+import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Sheet } from "./Sheet";
 
@@ -21,7 +22,7 @@ export function TaxSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Налоги" onClose={onClose}>
-      {payments.isError && <ErrorText>Не получилось загрузить платежи.</ErrorText>}
+      <LoadRetry text="Не получилось загрузить платежи." of={[payments]} />
       {payments.data?.map((p) => (
         <View key={p.id} style={styles.row}>
           <View style={styles.left}>
