@@ -1,4 +1,5 @@
-// «Итоги» (task В1): a month's spending by category against the same days of the month before.
+// «Итоги» (task В1): a month's spending by category against the month before — the same days of it while the month
+// runs, the whole of it once the month is finished (task Н4а, the owner's decision of 2 December 2026).
 // Pure: the stretches of dates and the answer built from rows the service has already summed in the database.
 // What counts as spending is not decided here: the rows come from the limit's one definition (domain/ledger.ts),
 // so the categories of a stretch add up to exactly what «Сегодня» calls spent over the same days.
@@ -13,7 +14,10 @@ export interface InsightsWindow {
   /** Today for the current month, the last day for a past one. */
   to: string;
   previousFrom: string;
-  /** The same day number in the month before, or its last day when that month is shorter. */
+  /**
+   * While the month runs (its last day included): the same day number in the month before, or its last day when
+   * that month is shorter. For a finished month: the last day of the month before, so the whole of it (Н4а).
+   */
   previousTo: string;
 }
 
@@ -63,14 +67,15 @@ export function previousMonth(month: string): string {
 export function insightsWindow(month: string, today: string): InsightsWindow | null {
   const current = today.slice(0, 7);
   if (month > current) return null;
-  const lastDay = month === current ? Number(today.slice(8, 10)) : daysIn(month);
+  const running = month === current;
+  const lastDay = running ? Number(today.slice(8, 10)) : daysIn(month);
   const prev = previousMonth(month);
   return {
     month,
     from: `${month}-01`,
     to: `${month}-${pad(lastDay)}`,
     previousFrom: `${prev}-01`,
-    previousTo: `${prev}-${pad(Math.min(lastDay, daysIn(prev)))}`,
+    previousTo: `${prev}-${pad(running ? Math.min(lastDay, daysIn(prev)) : daysIn(prev))}`,
   };
 }
 

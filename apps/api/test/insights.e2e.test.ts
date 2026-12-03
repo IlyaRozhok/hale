@@ -510,6 +510,21 @@ describe("GET /insights/month", () => {
     expect(body.previousSpent).toBe(8_000);
   });
 
+  it("compares a finished month with the whole of a longer month before it (Н4а)", async () => {
+    // September is over and has 30 days; August has 31, and what was spent on the 31st counts too.
+    const black = (await ds.query(`SELECT id FROM accounts WHERE kind='black'`))[0].id as number;
+    await tx(black, "2026-08-10T10:00:00Z", -3_300, "spend", "cafe");
+    const through30 = await limitSpent("2026-08-01", "2026-08-30");
+    expect(through30).toBe(3_300);
+    await tx(black, "2026-08-31T10:00:00Z", -7_700, "spend", "groceries");
+    const { body } = await get("/insights/month?month=2026-09").expect(200);
+    expect(body).toMatchObject({ month: "2026-09", through: "2026-09-30", previous: { from: "2026-08-01", to: "2026-08-31" } });
+    expect(body.previousSpent).toBe(through30 + 7_700);
+    expect(body.previousSpent).toBe(await limitSpent("2026-08-01", "2026-08-31"));
+    const sum = (body.categories as { previousSpent: number }[]).reduce((a, c) => a + c.previousSpent, 0);
+    expect(sum).toBe(body.previousSpent);
+  });
+
   it("answers a month with nothing in it with zeros", async () => {
     const { body } = await get("/insights/month?month=2025-01").expect(200);
     expect(body).toEqual({ month: "2025-01", through: "2025-01-31", previous: { from: "2024-12-01", to: "2024-12-31" }, spent: 0, previousSpent: 0, categories: [], places: [], otherPayments: 0, previousOtherPayments: 0, subscriptions: { monthly: 0, items: [] }, wanted: 0, previousWanted: 0, canMarkNotSubscription: true });

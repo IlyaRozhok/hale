@@ -49,7 +49,8 @@ export async function subscriptionsAsOf(m: DataSource | EntityManager, asOf: str
 }
 
 /**
- * Task В1: a month's spending by category against the same days of the month before. Spending is the limit's one
+ * Task В1: a month's spending by category against the month before: its same days while the month runs, the whole
+ * of it once the month is finished (Н4а; the stretches come from insightsWindow). Spending is the limit's one
  * definition (IN_LIMIT, from domain/ledger.ts), signed as spentSql signs it: refunds lower their category's sum.
  * Task В3: the month's largest places over the same stretch, by the counterparty key the rest of the app uses.
  * Task В2а: what the payments outside the limit (outOfLimitPaymentSql) took over the same two stretches.
