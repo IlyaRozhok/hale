@@ -27,7 +27,25 @@ describe("insightsWindow", () => {
 
   it("takes 29 February in a leap year", () => {
     expect(insightsWindow("2028-03", "2028-03-31")).toMatchObject({ previousTo: "2028-02-29" });
-    expect(insightsWindow("2028-02", "2028-03-05")).toMatchObject({ from: "2028-02-01", to: "2028-02-29", previousTo: "2028-01-29" });
+    expect(insightsWindow("2028-02", "2028-03-05")).toMatchObject({ from: "2028-02-01", to: "2028-02-29", previousTo: "2028-01-31" });
+  });
+
+  // Task Н4а, the owner's decision of 2 December 2026: a finished month is compared with the whole month before it.
+  it("compares a finished month with the whole of a longer month before it", () => {
+    expect(insightsWindow("2026-11", "2026-12-01")).toEqual({
+      month: "2026-11",
+      from: "2026-11-01",
+      to: "2026-11-30",
+      previousFrom: "2026-10-01",
+      previousTo: "2026-10-31",
+    });
+    expect(insightsWindow("2027-02", "2027-06-10")).toMatchObject({ to: "2027-02-28", previousFrom: "2027-01-01", previousTo: "2027-01-31" });
+    expect(insightsWindow("2026-12", "2027-01-01")).toMatchObject({ to: "2026-12-31", previousTo: "2026-11-30" });
+  });
+
+  it("keeps the current month on the same days, its last day included", () => {
+    expect(insightsWindow("2026-11", "2026-11-30")).toMatchObject({ to: "2026-11-30", previousFrom: "2026-10-01", previousTo: "2026-10-30" });
+    expect(insightsWindow("2027-02", "2027-02-28")).toMatchObject({ previousTo: "2027-01-28" });
   });
 
   it("on the 1st compares one day with one day", () => {

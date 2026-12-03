@@ -1063,7 +1063,8 @@ const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 export const insightsMonthQuery = z.object({ month: yearMonth.optional() }).strict();
 
 /**
- * A month's spending by category against the same days of the month before. Spending is the limit's (what
+ * A month's spending by category against the month before: its same days while the month runs, the whole of it
+ * once the month is finished (`previous` names the stretch). Spending is the limit's (what
  * «Сегодня» calls spent): kopecks, refunds negative, so `spent` is the sum of the categories. Categories are the
  * stored keys (groceries, cafe, refund, uncategorized, …), the month's largest sum first; a category spent on only
  * in the earlier stretch comes with `spent` 0 and `count` 0.
