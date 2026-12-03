@@ -1074,7 +1074,10 @@ export const insightsMonthDto = z
     month: yearMonth,
     /** The last day counted: today for the current month, the last day for a past one. */
     through: isoDate,
-    /** The stretch of the month before: from its 1st to the same day number, or to its last day when shorter. */
+    /**
+     * The stretch of the month before, from its 1st. While the month runs: to the same day number, or to its last
+     * day when it is shorter. For a finished month: to its last day, the whole of it.
+     */
     previous: z.object({ from: isoDate, to: isoDate }).strict(),
     spent: money,
     previousSpent: money,
