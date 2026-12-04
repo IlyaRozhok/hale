@@ -19,14 +19,16 @@ export interface PaymentRow {
   dueOn: string;
   /** «сегодня», «завтра», «через 4 дня», «ждёт с 6 ноя». */
   due: string;
-  /** Due today or tomorrow, or already waiting: the words are sand. */
+  /** Due today or tomorrow, or already waiting: the words are sand, and only then are they written (Н1б). */
   soon: boolean;
   /** `upcoming` lists it, so «Оплачено» can be opened for it. */
   payable: boolean;
 }
 
 export interface PaymentsSection {
-  /** «3 до дохода · ₴21,800», over every payment of the stretch, not only the rows. */
+  /** The sum of every payment of the stretch, not only the rows, in kopecks: the figure of the «Платежи» tab (Н1б). */
+  total: number;
+  /** «3 до дохода · ₴21,800», over every payment of the stretch, not only the rows: what VoiceOver is told. */
   caption: string;
   rows: PaymentRow[];
   /** «Ещё 2 · ₴3,500»: the payments that are not rows; null when all of them are. */
@@ -55,8 +57,10 @@ export function paymentsSection(runway: RunwayDto | null | undefined, upcoming: 
     // ISO dates compare as text; the sort is stable.
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const rest = all.slice(SHOWN);
+  const total = sum(all);
   return {
-    caption: CAPTION.replace("{n}", String(all.length)).replace("{sum}", formatMoney(sum(all))),
+    total,
+    caption: CAPTION.replace("{n}", String(all.length)).replace("{sum}", formatMoney(total)),
     rows: all.slice(0, SHOWN),
     more: rest.length > 0 ? { text: MORE.replace("{n}", String(rest.length)).replace("{sum}", formatMoney(sum(rest))) } : null,
   };
