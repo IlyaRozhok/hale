@@ -22,7 +22,9 @@ function TodayTab({ navigation }: { navigation: NavigationProp<ParamListBase> })
   // `at` changes with every arrival, so the same day opened twice in a row is applied twice.
   return (
     <Today
-      onOpenActivity={(day) => navigation.navigate("Activity", day ? { day, at: Date.now() } : undefined)}
+      // With a day, from the limit calendar. Without one, from a question the app cannot ask (ЯВ6): it names no row,
+      // so every operation is shown, with nothing left of last time.
+      onOpenActivity={(day) => navigation.navigate("Activity", day ? { day, at: Date.now() } : { all: true, at: Date.now() })}
       // The observation's category over its days, and that it came from the observation (В7).
       onOpenObservation={(category, from, to) => navigation.navigate("Activity", { category, from, to, observation: true, at: Date.now() })}
       // «Ещё N» under the payments (ЧЛ6): the tab opens as it was left, with no scroll to its «До дохода».
