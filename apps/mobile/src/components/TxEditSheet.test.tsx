@@ -7,8 +7,8 @@ import { fakeApi, holdSheetOpenings, renderWith, txFixture } from "../testing";
 import type { TransactionEdit } from "../api/client";
 
 const noop = () => undefined;
-/** 10 November, 14:32 on the device's own clock, whatever zone the tests run in. */
-const at = new Date(2026, 10, 10, 14, 32).toISOString();
+/** 10 November, 14:32 in Kyiv (UTC+2): an exact moment, the same whatever zone the tests run in. */
+const at = "2026-11-10T12:32:00Z";
 const chip = (name: string) => screen.queryByRole("button", { name });
 const selected = (name: string) => screen.getByRole("button", { name }).props.accessibilityState.selected;
 /** The type waits behind one row (ЯМ3); the category list behind «Изменить». */
@@ -24,6 +24,17 @@ const ALL = [
 ];
 
 describe("TxEditSheet header: the operation itself", () => {
+  it("dates an operation near Kyiv midnight by the Kyiv day, as the list does (ЯВ5)", async () => {
+    // 23:30 and 00:30 in Kyiv: the server files them under 10 and 11 November, whatever the phone's clock says.
+    const late = txFixture({ amount: -42000, amountUah: -42000, occurredAt: "2026-11-10T21:30:00Z", localDate: "2026-11-10", accountKind: "black" });
+    const first = await renderWith(<TxEditSheet tx={late} onClose={noop} />, fakeApi());
+    expect(await screen.findByText("−₴420 · 10 ноя, 23:30 · Чёрная карта")).toBeTruthy();
+    await first.unmount();
+    const early = txFixture({ amount: -42000, amountUah: -42000, occurredAt: "2026-11-10T22:30:00Z", localDate: "2026-11-11", accountKind: "black" });
+    await renderWith(<TxEditSheet tx={early} onClose={noop} />, fakeApi());
+    expect(await screen.findByText("−₴420 · 11 ноя, 00:30 · Чёрная карта")).toBeTruthy();
+  });
+
   it("says the amount, the date with the time and the account under the name", async () => {
     const tx = txFixture({ description: "SILPO KYIV UA", counterName: "Сільпо", amount: -42000, amountUah: -42000, occurredAt: at, accountKind: "black" });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());

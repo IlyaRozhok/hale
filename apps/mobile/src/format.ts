@@ -93,6 +93,20 @@ export function kyivDate(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+const KYIV_PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+/**
+ * A moment on the Kyiv calendar and clock, whatever the device's own zone: "10 ноя, 14:32". The day is the one the
+ * server files the moment under, so it agrees with the day headers of a list (ЯВ5).
+ */
+export function kyivDateTime(iso: string): string {
+  const part: Record<string, string> = {};
+  for (const { type, value } of KYIV_PARTS.formatToParts(new Date(iso))) part[type] = value;
+  return `${shortDate(`${part.year}-${part.month}-${part.day}`)}, ${part.hour}:${part.minute}`;
+}
+
 /** A typed balance ("1 500,50", "12.5", "0") as minor units; null for empty, negative or malformed text. */
 export function parseBalance(text: string): number | null {
   const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text.replace(/\s/g, ""));

@@ -4,7 +4,7 @@ import { tokens } from "@hale/tokens";
 import type { CashAnswerDto, CashDepositAnswerName, TransactionDto, TransactionPatch } from "@hale/contracts";
 import { useCategoryList, useChangeDepositAnswer, useEditTransaction, useSetCardCash, useSimilarCount } from "../api/queries";
 import { categoryIconOf } from "../categoryIcon";
-import { cardTransferTitle, dayMonth, formatMoney, formatSignedMoney, formatSignedOriginal, two } from "../format";
+import { cardTransferTitle, formatMoney, formatSignedMoney, formatSignedOriginal, kyivDateTime } from "../format";
 import { AmountForm } from "./AmountForm";
 import { accountLabel, alwaysCountText, answerText, categoryChoices, categoryName, limitFact, typeChips, typeLabel, usualWantText } from "../labels";
 import { CategoryFormSheet, WantSwitch } from "./CategoryFormSheet";
@@ -26,17 +26,10 @@ type Props = {
   onSaved?: (row: TransactionDto) => void;
 };
 
-/** A moment in the device's local time: "10 ноя, 14:32". */
-function dateTime(iso: string): string {
-  const d = new Date(iso);
-  const { day, month } = dayMonth(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`);
-  return `${day} ${month}, ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-
-/** Which operation this is: the figure its list row shows, when it happened and on which account. */
+/** Which operation this is: the figure its list row shows, when it happened by the Kyiv clock and on which account. */
 function facts(tx: TransactionDto): string {
   const amount = tx.amountUah !== null ? formatSignedMoney(tx.amountUah) : formatSignedOriginal(tx.amount, tx.currency);
-  return [amount, dateTime(tx.occurredAt), accountLabel(tx.accountKind)].filter((part) => part !== null).join(" · ");
+  return [amount, kyivDateTime(tx.occurredAt), accountLabel(tx.accountKind)].filter((part) => part !== null).join(" · ");
 }
 
 /** How much of a spend came from the credit limit: a reference line, not a warning. Null when none. */

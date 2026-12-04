@@ -17,7 +17,7 @@ import {
   toMonth,
   dueWords,
   inDaysText,
-  dueLabel, formatMoney, formatOriginal, kyivDate, formatStamp, formatUsd, isIsoDate, parseBalance, parseHryvnias, shiftDate, shortDate, taxQuarterOfDue,
+  dueLabel, formatMoney, formatOriginal, kyivDate, kyivDateTime, formatStamp, formatUsd, isIsoDate, parseBalance, parseHryvnias, shiftDate, shortDate, taxQuarterOfDue,
 } from "./format";
 
 describe("formatMoney", () => {
@@ -51,6 +51,58 @@ describe("kyivDate", () => {
     expect(kyivDate(new Date("2026-11-01T22:30:00Z"))).toBe("2026-11-02");
     expect(kyivDate(new Date("2026-07-01T20:30:00Z"))).toBe("2026-07-01"); // UTC+3
     expect(kyivDate(new Date("2026-07-01T21:30:00Z"))).toBe("2026-07-02");
+  });
+});
+
+describe("kyivDateTime", () => {
+  it("writes a moment as the Kyiv day and the Kyiv clock", () => {
+    expect(kyivDateTime("2026-11-10T12:32:00Z")).toBe("10 ноя, 14:32"); // UTC+2
+    expect(kyivDateTime("2026-07-01T06:05:00Z")).toBe("1 июл, 09:05"); // UTC+3
+    expect(kyivDateTime("2026-11-10T14:32:00+02:00")).toBe("10 ноя, 14:32");
+  });
+
+  it("names the same day as kyivDate on both sides of Kyiv midnight (ЯВ5)", () => {
+    expect(kyivDateTime("2026-11-10T21:59:00Z")).toBe("10 ноя, 23:59");
+    expect(kyivDateTime("2026-11-10T22:00:00Z")).toBe("11 ноя, 00:00");
+    expect(kyivDateTime("2026-07-01T20:59:00Z")).toBe("1 июл, 23:59");
+    expect(kyivDateTime("2026-07-01T21:00:00Z")).toBe("2 июл, 00:00");
+    expect(kyivDateTime("2026-12-31T22:30:00Z")).toBe("1 янв, 00:30");
+    for (const iso of ["2026-11-10T21:59:00Z", "2026-11-10T22:00:00Z", "2026-07-01T20:59:00Z", "2026-07-01T21:00:00Z", "2026-12-31T22:30:00Z"]) {
+      expect(kyivDateTime(iso).split(",")[0]).toBe(shortDate(kyivDate(new Date(iso))));
+    }
+  });
+
+  it("follows Kyiv across the clock changes", () => {
+    // 29 March 2026, 03:00 becomes 04:00.
+    expect(kyivDateTime("2026-03-28T21:59:00Z")).toBe("28 мар, 23:59");
+    expect(kyivDateTime("2026-03-28T22:00:00Z")).toBe("29 мар, 00:00");
+    expect(kyivDateTime("2026-03-29T00:59:00Z")).toBe("29 мар, 02:59");
+    expect(kyivDateTime("2026-03-29T01:00:00Z")).toBe("29 мар, 04:00");
+    expect(kyivDateTime("2026-03-29T20:59:00Z")).toBe("29 мар, 23:59");
+    expect(kyivDateTime("2026-03-29T21:00:00Z")).toBe("30 мар, 00:00");
+    // 25 October 2026, 04:00 becomes 03:00.
+    expect(kyivDateTime("2026-10-24T20:59:00Z")).toBe("24 окт, 23:59");
+    expect(kyivDateTime("2026-10-24T21:00:00Z")).toBe("25 окт, 00:00");
+    expect(kyivDateTime("2026-10-25T00:59:00Z")).toBe("25 окт, 03:59");
+    expect(kyivDateTime("2026-10-25T01:00:00Z")).toBe("25 окт, 03:00");
+    expect(kyivDateTime("2026-10-25T21:59:00Z")).toBe("25 окт, 23:59");
+    expect(kyivDateTime("2026-10-25T22:00:00Z")).toBe("26 окт, 00:00");
+  });
+
+  it("does not depend on the phone's own time zone", () => {
+    const before = process.env.TZ;
+    try {
+      for (const zone of ["America/Los_Angeles", "UTC", "Europe/Kyiv", "Asia/Tokyo", "Pacific/Kiritimati"]) {
+        process.env.TZ = zone;
+        // The device clock really moved: the same moment is another local hour in each zone.
+        expect(new Date("2026-11-10T22:30:00Z").getTimezoneOffset()).toBe({ "America/Los_Angeles": 480, UTC: 0, "Europe/Kyiv": -120, "Asia/Tokyo": -540, "Pacific/Kiritimati": -840 }[zone]);
+        expect(kyivDateTime("2026-11-10T21:30:00Z")).toBe("10 ноя, 23:30");
+        expect(kyivDateTime("2026-11-10T22:30:00Z")).toBe("11 ноя, 00:30");
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
   });
 });
 
