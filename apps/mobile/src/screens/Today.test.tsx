@@ -1017,6 +1017,16 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       await waitFor(() => expect(screen.queryByText("Темп трат")).toBeNull());
     });
 
+    it("on the day the shortage came on «Темп трат» names the limit the runway is drawn for: tomorrow's new one, not the morning's (А23)", async () => {
+      // The day still runs on the morning's ₴1,000; the reserve is counted at the new ₴450 that starts tomorrow.
+      const state = { ...bridgeState(), dailyLimit: 100_000, leftToday: 60_000, level: 0.6, shortageStart: { nextLimit: 45_000 } };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin({ state })) }));
+      await fireEvent.press(await screen.findByText(line));
+      expect(await screen.findByText("Темп трат")).toBeTruthy();
+      expect(screen.getByText("Если держаться лимита ₴450 в день, хватит до дохода и останется ₴13,280.")).toBeTruthy();
+      expect(screen.queryByText(/₴1,000 в день/)).toBeNull();
+    });
+
     it("the pace line tells assistive tech what it says and what it opens; the figure's line carries the days", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()) }));
       const button = await screen.findByRole("button", { name: line });
@@ -1156,6 +1166,36 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       expect(await screen.findByText("к доходу, 7 ноя")).toBeTruthy();
       expect(StyleSheet.flatten(within(screen.getByTestId("panel-figure")).getByText("₴0").props.style).color).toBe(tokens.color.fg.default);
       expect(screen.queryByText("не хватает")).toBeNull();
+    });
+
+    it("a few kopecks under zero is not a shortage of nothing: the figure follows the money's own rounding", async () => {
+      const short = () => screen.queryByText("не хватает") !== null;
+      const ink = (figure: string) => StyleSheet.flatten(within(screen.getByTestId("panel-figure")).getByText(figure).props.style).color;
+      // −30 kopecks is «₴0» to the formatter, with no minus: calm, with the income's day.
+      const under = { ...todayFixture().runway!, reserve: -30 };
+      const first = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway: under })) }));
+      expect(await screen.findByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(short()).toBe(false);
+      expect(ink("₴0")).toBe(tokens.color.fg.default);
+      expect(screen.getByLabelText("До дохода 18 дней. ₴0 к доходу, 7 ноя.")).toBeTruthy();
+      expect(screen.queryByLabelText(/Не хватает/)).toBeNull();
+      await first.unmount();
+      // −49 is the last of that band; −50 is «−₴1» to the formatter, and so a shortage of ₴1.
+      for (const [reserve, missing] of [[-49, null], [-50, "₴1"], [-149, "₴1"], [-150, "₴2"]] as const) {
+        const runway = { ...todayFixture().runway!, reserve };
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
+        await screen.findByTestId("panel-figure");
+        expect(short()).toBe(missing !== null);
+        if (missing === null) {
+          expect(ink("₴0")).toBe(tokens.color.fg.default);
+        } else {
+          expect(ink(missing)).toBe(tokens.color.limit.low);
+          expect(screen.getByLabelText(`До дохода 18 дней. Не хватает ${missing}.`)).toBeTruthy();
+        }
+        // Never a sand or a spoken shortage of ₴0.
+        expect(screen.queryByLabelText(/Не хватает ₴0/)).toBeNull();
+        await unmount();
+      }
     });
 
     it("with no limit to hold, the figure is still the server's reserve", async () => {

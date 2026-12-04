@@ -36,7 +36,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
     // The tab above names the section; the count of payments is not written, VoiceOver is told it.
     expect(screen.queryByText("Платежи")).toBeNull();
     expect(screen.queryByText(/\d до дохода/)).toBeNull();
-    expect(screen.getByLabelText("Платежи, 3 до дохода · ₴21,800")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Платежи, 3 до дохода · ₴21,800" })).toBe(screen.getByTestId("panel-figure"));
     // It follows the tab row at the screen's own gap.
     const section = flat(screen.getByTestId("payments-section"));
     expect(section.marginTop).toBeUndefined();

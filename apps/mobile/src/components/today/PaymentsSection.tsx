@@ -50,7 +50,7 @@ export function PaymentsSection({
   const appear = (i: number) => ({ play: entrance, ms: ENTRANCE.rowMs, delay: i * ENTRANCE.rowStepMs });
   return (
     <View testID="payments-section" style={styles.section}>
-      <PanelFigure amount={section.total} caption={CAPTION} label={`Платежи, ${section.caption}`} />
+      <PanelFigure amount={section.total} caption={CAPTION} label={`Платежи, ${section.caption}`} header />
       <View>
         {section.rows.map((row, i) => (
           <Appear key={row.id} testID={`payment-appear-${row.id}`} {...appear(i)}>

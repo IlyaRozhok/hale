@@ -23,7 +23,7 @@ const SHORT_LABEL = "Не хватает {sum}.";
  * Contract:
  * - With an income date the first line is `runway.reserve`, what is left by the income at the limit, with the
  *   caption «к доходу, 10 дек». Below zero it is the amount that is missing, in sand, with «не хватает»; only the
- *   figure is sand and nothing is red. The count of days to the income (`daysLeft`, the server's own number the
+ *   figure is sand and nothing is red. "Below zero" is by the rounded figure: less than half a hryvnia under is «₴0». The count of days to the income (`daysLeft`, the server's own number the
  *   limit is spread over; left out when absent or not positive) is not written: VoiceOver is told it with the line.
  * - With no income date there is no line of ours and `Runway` draws its own head.
  * - `plan` is the confirmed plan of the shortage mode, when the screen has one: «План до дохода» stands right under
@@ -57,7 +57,9 @@ export function UntilIncomeCard({
   entrance?: number;
 }) {
   const incomeOn = runway.incomeOn ?? null;
-  const short = runway.reserve < 0;
+  // A shortage is what the figure itself would show with a minus: `formatMoney` rounds to whole hryvnias and writes
+  // no minus at «₴0», so a reserve a few kopecks below zero is the calm «₴0», not a sand «₴0» that «не хватает».
+  const short = formatMoney(runway.reserve).startsWith("−");
   const sum = formatMoney(Math.abs(runway.reserve));
   const days = daysLeft !== undefined && Number.isInteger(daysLeft) && daysLeft > 0 ? daysLeft : null;
   const headLabel = days !== null ? daysToIncomeLabel(days) : "До дохода.";

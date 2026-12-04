@@ -15,7 +15,8 @@ const THREE = [
 describe("TodayTabs (Н1б)", () => {
   it("plain words in the order given, each a tab that says whether it is chosen", async () => {
     await render(<TodayTabs tabs={THREE} chosen="payments" onChoose={jest.fn()} />);
-    expect(row().props.accessibilityRole).toBe("tablist");
+    // `tabbar` is the role iOS has a trait for: with it VoiceOver names a tab as a tab and its place in the row.
+    expect(row().props.accessibilityRole).toBe("tabbar");
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.props.accessibilityLabel)).toEqual(["До дохода", "Платежи", "Декабрь"]);
     expect(tabs.map((t) => t.props.accessibilityState)).toEqual([{ selected: false }, { selected: true }, { selected: false }]);
@@ -44,6 +45,18 @@ describe("TodayTabs (Н1б)", () => {
       expect(style.borderRadius).toBeUndefined();
     }
     for (const tab of screen.getAllByRole("tab")) expect(flat(tab).minHeight).toBeGreaterThanOrEqual(touchMin);
+  });
+
+  it("a short word is still wide enough to press: each tab's touch reaches half the gap to either side, no further", async () => {
+    await render(<TodayTabs tabs={[THREE[0], { key: "month", title: "Май" }]} chosen="until" onChoose={jest.fn()} />);
+    const gap = flat(row()).columnGap as number;
+    for (const tab of screen.getAllByRole("tab")) {
+      const slop = tab.props.hitSlop as { left: number; right: number };
+      // «Май» at 15 pt is about 30 pt wide: with the reach on both sides it is past 44.
+      expect(30 + slop.left + slop.right).toBeGreaterThanOrEqual(touchMin);
+      // Two neighbours' areas meet in the middle of the gap and do not overlap.
+      expect(slop.right + slop.left).toBeLessThanOrEqual(gap);
+    }
   });
 
   it("a pressed tab asks for its key", async () => {

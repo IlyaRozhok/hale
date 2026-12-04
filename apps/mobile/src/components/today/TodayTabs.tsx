@@ -14,13 +14,18 @@ const SECTION_GAP = 26;
  * - The screen decides which tabs exist and which is chosen; the row only shows them, in the order given, and calls
  *   `onChoose` with the key of a pressed one (the chosen one too).
  * - With one tab the row is still drawn, so the screen keeps its shape; with none nothing is drawn.
- * - Each tab is at least `touchMin` tall, has the role of a tab and says whether it is chosen. A word keeps its
- *   weight when chosen, so the others do not move. At a large text size the words wrap to a second line.
+ * - Each tab is at least `touchMin` tall, has the role of a tab and says whether it is chosen. The row's role is
+ *   `tabbar`: in React Native 0.88 it is the only tab role iOS gets a trait for (`RCTViewManager.m` maps `tab` and
+ *   `tablist` to none), and with it VoiceOver says a tab is a tab and which of how many.
+ * - A tab is as wide as its word, and takes a touch half the gap further on each side: a short month («Май») is
+ *   still a full target, and neighbours' areas meet without overlapping.
+ * - A word keeps its weight when chosen, so the others do not move. At a large text size the words wrap to a
+ *   second line.
  */
 export function TodayTabs<K extends string>({ tabs, chosen, onChoose }: { tabs: readonly { key: K; title: string }[]; chosen: K; onChoose: (key: K) => void }) {
   if (tabs.length === 0) return null;
   return (
-    <View testID="today-tabs" accessibilityRole="tablist" style={styles.row}>
+    <View testID="today-tabs" accessibilityRole="tabbar" style={styles.row}>
       {tabs.map((tab) => {
         const selected = tab.key === chosen;
         return (
@@ -31,6 +36,7 @@ export function TodayTabs<K extends string>({ tabs, chosen, onChoose }: { tabs: 
             accessibilityLabel={tab.title}
             accessibilityState={{ selected }}
             onPress={() => onChoose(tab.key)}
+            hitSlop={SLOP}
             style={styles.tab}
           >
             <View style={styles.word}>
@@ -44,9 +50,13 @@ export function TodayTabs<K extends string>({ tabs, chosen, onChoose }: { tabs: 
   );
 }
 
+/** The words stand this far apart; each tab's touch reaches half of it to either side. */
+const WORD_GAP = space.xl;
+const SLOP = { left: WORD_GAP / 2, right: WORD_GAP / 2 };
+
 const styles = StyleSheet.create({
   // With the screen's own gap, `SECTION_GAP` stands above the row.
-  row: { marginTop: SECTION_GAP - space.md, flexDirection: "row", flexWrap: "wrap", columnGap: space.xl },
+  row: { marginTop: SECTION_GAP - space.md, flexDirection: "row", flexWrap: "wrap", columnGap: WORD_GAP },
   tab: { minHeight: touchMin, justifyContent: "center" },
   // As wide as the word, so the line under it is too.
   word: { gap: 6 },

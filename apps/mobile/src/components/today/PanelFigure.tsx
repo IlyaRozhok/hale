@@ -14,6 +14,7 @@ const { color, space, type } = tokens;
  * - `amount` is kopecks, shown as it is: the panel decides what it means and gives the caption as a whole phrase.
  * - `sand` paints the figure sand (a shortage); the caption stays quiet. Nothing here is red.
  * - With `label` the line is one thing for VoiceOver, read as that label; without it the panel around reads it.
+ *   `header` gives that one thing the role of a header.
  * - `play` is an entrance key (task ЧЛ8; 0 or absent — no motion): with a new one the figure counts up to its
  *   amount. The amount itself is laid out and read aloud from the first frame — the counting figure is drawn over
  *   it, out of the flow, under `countTestID`. The count sets state on every frame for 0.9 s, and only this line is
@@ -25,6 +26,7 @@ export function PanelFigure({
   caption,
   sand = false,
   label,
+  header = false,
   play = 0,
   countTestID,
 }: {
@@ -32,6 +34,7 @@ export function PanelFigure({
   caption: string;
   sand?: boolean;
   label?: string;
+  header?: boolean;
   play?: number;
   countTestID?: string;
 }) {
@@ -39,7 +42,7 @@ export function PanelFigure({
   const sum = formatMoney(amount);
   const counting = counted === null ? null : formatMoney(counted);
   return (
-    <View testID="panel-figure" accessible={label !== undefined} accessibilityLabel={label} style={styles.row}>
+    <View testID="panel-figure" accessible={label !== undefined} accessibilityRole={header ? "header" : undefined} accessibilityLabel={label} style={styles.row}>
       <Text style={[styles.sum, sand && styles.sand, counting !== null && styles.clear]}>
         <Text style={[styles.sign, sand && styles.sand, counting !== null && styles.clear]}>₴</Text>
         {sum.slice(1)}
