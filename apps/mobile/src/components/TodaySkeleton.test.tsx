@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
+import { ARC, ARC_HEIGHT, ARC_WIDTH } from "../metal/arc";
 import { TodaySkeleton } from "./TodaySkeleton";
 import { LAYOUT } from "./layout";
 
@@ -12,15 +13,8 @@ const { color, space, touchMin, type } = tokens;
  */
 /** `SECTION_GAP` in `components/today/LimitCard.tsx` and in `components/today/SectionHead.tsx`. */
 const SECTION_GAP = 26;
-/** `FIGURE_TO_BAR`, `BAR_TO_LINE` and `BAR_GLOW` in `components/today/LimitCard.tsx`. */
-const FIGURE_TO_BAR = 14;
-const BAR_TO_LINE = 10;
-const BAR_GLOW = 6;
-/** `STRIP` and `HEIGHT` (the canvas) in `metal/LimitBar.tsx`. */
-const STRIP = 4;
-const BAR_CANVAS = STRIP + BAR_GLOW * 2;
-/** `LINE_AIR` in `components/today/LimitCard.tsx`. */
-const LINE_AIR = (touchMin - type.caption.lineHeight) / 2;
+/** `ARC_TO_HEADING` in `components/today/LimitCard.tsx`. */
+const ARC_TO_HEADING = 42;
 /** `HEIGHT` in `components/Runway.tsx`. */
 const RUNWAY_HEIGHT = 112;
 
@@ -53,50 +47,58 @@ describe("the loading skeleton of Today", () => {
     expect(limit.borderRadius ?? 0).toBe(0);
   });
 
-  it("the limit has a placeholder for the label, the figure, the strip and the line, in that order", async () => {
+  it("the header has no date: its row only keeps the height of the loaded one (Н1а)", async () => {
+    await render(<TodaySkeleton />);
+    // `TodayHeader`: the row is as tall as its `touchMin` buttons.
+    expect(flat("skeleton-header")).toMatchObject({ minHeight: touchMin });
+    expect((screen.getByTestId("skeleton-header") as unknown as Node).children ?? []).toHaveLength(0);
+  });
+
+  it("the limit has a placeholder for the arc, and inside it for the label and the figure, in that order (Н1а)", async () => {
     await render(<TodaySkeleton />);
     const ids = everyNode(screen.toJSON() as unknown as Node)
       .map((n) => n.props.testID)
       .filter((id): id is string => typeof id === "string" && id.startsWith("skeleton-limit-"));
-    expect(ids).toEqual(["skeleton-limit-label", "skeleton-limit-figure", "skeleton-limit-strip", "skeleton-limit-line"]);
+    expect(ids).toEqual(["skeleton-limit-dial", "skeleton-limit-arc", "skeleton-limit-label", "skeleton-limit-figure"]);
   });
 
   it("each part of the limit stands where the loaded section has it", async () => {
     await render(<TodaySkeleton />);
     // The screen puts `space.md` between its rows (`styles.content` in `screens/Today.tsx`), and so does the skeleton.
     expect(flat("today-skeleton").gap).toBe(space.md);
-    // `styles.section`: `SECTION_GAP` stands above the section, the screen's own gap included.
-    expect(flat("skeleton-limit").marginTop).toBe(SECTION_GAP - space.md);
+    // `styles.section`: `SECTION_GAP` stands above the section and under it, the screen's own gap included; the arc is centred.
+    expect(flat("skeleton-limit")).toMatchObject({ marginTop: SECTION_GAP - space.md, marginBottom: SECTION_GAP - space.md, alignItems: "center" });
+    // `styles.dial` and `styles.inside`: the arc's canvas, the texts centred, the heading `ARC_TO_HEADING` under the arc's top.
+    expect(flat("skeleton-limit-dial")).toMatchObject({ width: ARC_WIDTH, height: ARC_HEIGHT, paddingTop: ARC.pad + ARC_TO_HEADING, alignItems: "center" });
     // `styles.eyebrow`.
     expect(flat("skeleton-limit-label")).toMatchObject({ height: LAYOUT.eyebrow + 4 });
-    // `styles.amount`: `space.xs` under the label, one line of `type.hero`.
+    // `styles.figure`: `space.xs` under the label, one line of `type.hero`.
     expect(flat("skeleton-limit-figure")).toMatchObject({ marginTop: space.xs, height: type.hero.lineHeight });
-    // The strip itself, without its glow: `FIGURE_TO_BAR` under the figure. It is as wide as the section: the box of
-    // `metal/LimitBar.tsx` has `marginHorizontal: -GLOW`, so only the glow hangs over the edges, not the strip.
-    expect(flat("skeleton-limit-strip")).toMatchObject({ marginTop: FIGURE_TO_BAR, height: STRIP });
-    for (const key of ["marginHorizontal", "marginLeft", "marginRight", "marginStart", "marginEnd", "width", "alignSelf"]) {
-      expect(flat("skeleton-limit-strip")[key]).toBeUndefined();
-    }
-    // The line's text: `BAR_TO_LINE` under the strip, one line of `type.caption`.
-    expect(flat("skeleton-limit-line")).toMatchObject({ marginTop: BAR_TO_LINE, height: type.caption.lineHeight });
-    // Under the text the loaded button still has its air (`LINE_AIR`); with it the next row starts at the same place.
-    expect(flat("skeleton-limit").paddingBottom).toBe(LINE_AIR);
   });
 
-  it("the limit is as tall as the loaded section with a limit", async () => {
+  it("the arc is a ring where the loaded one is drawn, cut off under its ends, and takes no room in the column", async () => {
     await render(<TodaySkeleton />);
-    // `LimitCard.tsx` with a limit: the label, the figure, `styles.bar` (its padding and the strip's canvas), then
-    // `styles.lineRow` (its negative margin and the `touchMin` button). The section's bottom margin is zero then.
-    const loaded =
-      LAYOUT.eyebrow + 4 +
-      space.xs + type.hero.lineHeight +
-      (FIGURE_TO_BAR - BAR_GLOW) + BAR_CANVAS +
-      (BAR_TO_LINE - BAR_GLOW - LINE_AIR) + touchMin +
-      Math.max(0, SECTION_GAP - space.md - LINE_AIR);
-    expect(loaded).toBe(150);
-    const skeleton =
-      takes("skeleton-limit-label") + takes("skeleton-limit-figure") + takes("skeleton-limit-strip") + takes("skeleton-limit-line") + num(flat("skeleton-limit").paddingBottom);
-    expect(skeleton).toBe(loaded);
+    const ring = flat("skeleton-limit-arc");
+    // `metal/arc.ts`: the ring stands `ARC.pad` inside its canvas.
+    expect(ring).toMatchObject({ position: "absolute", top: ARC.pad, left: ARC.pad, width: ARC.radius * 2, height: ARC.radius * 2, borderRadius: ARC.radius, borderWidth: ARC.stroke });
+    expect(ring.borderColor).toBe(color.skeleton);
+    expect(ring.backgroundColor).toBeUndefined();
+    const box = StyleSheet.flatten((screen.getByTestId("skeleton-limit-arc").parent as unknown as Node).props.style as never) as Style;
+    // The loaded arc ends 20° under the ring's middle: what is below is not drawn.
+    expect(box).toMatchObject({ position: "absolute", top: 0, left: 0, width: ARC_WIDTH, overflow: "hidden" });
+    expect(box.height).toBe(ARC_HEIGHT - ARC.pad);
+    expect(Math.abs(Number(box.height) - (ARC.pad + ARC.radius + ARC.radius * Math.sin((20 * Math.PI) / 180)))).toBeLessThan(1);
+  });
+
+  it("the limit is as tall as the loaded section with a limit, and its texts fit inside the arc", async () => {
+    await render(<TodaySkeleton />);
+    // `LimitCard.tsx` with a limit: the dial is the arc's canvas, whatever stands inside it.
+    const loaded = ARC_HEIGHT;
+    expect(loaded).toBe(190);
+    expect(flat("skeleton-limit-dial").height).toBe(loaded);
+    const inside = num(flat("skeleton-limit-dial").paddingTop) + takes("skeleton-limit-label") + takes("skeleton-limit-figure");
+    expect(inside).toBe(148);
+    expect(inside).toBeLessThanOrEqual(loaded);
   });
 
   it("the phrase is one row as tall as the loaded one", async () => {

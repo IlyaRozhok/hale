@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { tokens } from "@hale/tokens";
+import { streakLabel } from "../../format";
 import { LIMIT_SHEET_TITLE, type LimitSheet as Model, type LimitSheetTerm } from "../../limitSheet";
 import { Icon } from "../Icon";
 import { Sheet } from "../Sheet";
@@ -8,6 +9,7 @@ import { Sheet } from "../Sheet";
 const { color, space, touchMin, type } = tokens;
 
 const PLAN_HINT = "Открывает план до дохода";
+const CALENDAR_HINT = "Открывает календарь";
 
 /**
  * What each share of the bar is drawn with: what is taken off the own money is grey, from the darkest; the free money
@@ -27,6 +29,10 @@ type Props = {
   onClose: () => void;
   /** Opens «План до дохода» from the line about the plan; without it that line is plain. */
   onOpenPlan?: () => void;
+  /** Opens the limit calendar from the last row (task Н1а); without it there is no such row. */
+  onOpenCalendar?: () => void;
+  /** Days in a row within the limit, for the words of that row. */
+  streak?: number;
 };
 
 /**
@@ -39,8 +45,11 @@ type Props = {
  * - The bar and the dots are drawn only when the model says the terms are shares of a whole (`sheet.bar`); the day
  *   cells only when it counts them (`days.cells`).
  * - One accent, the sage: the free money and today's cell. What is missing is sand. Nothing here is red.
+ * - The last row is the way to the limit calendar (task Н1а: the screen's limit section opens this sheet, so the
+ *   calendar is reached from here). It says the streak, or the calendar's name while there is none (`streakLabel`).
+ *   The screen closes this sheet and opens the calendar in its place.
  */
-export function LimitSheet({ sheet, onClose, onOpenPlan }: Props) {
+export function LimitSheet({ sheet, onClose, onOpenPlan, onOpenCalendar, streak = 0 }: Props) {
   const { own, terms, free, days, rule } = sheet;
   const dot = (key: keyof typeof SHARE) => (sheet.bar ? <View testID={`limit-sheet-dot-${key}`} style={[styles.dot, { backgroundColor: SHARE[key] }]} /> : null);
   const last = terms.length;
@@ -112,6 +121,13 @@ export function LimitSheet({ sheet, onClose, onOpenPlan }: Props) {
             ))}
           </View>
         )}
+
+        {onOpenCalendar && (
+          <Pressable accessibilityRole="button" accessibilityLabel={streakLabel(streak)} accessibilityHint={CALENDAR_HINT} onPress={onOpenCalendar} style={[styles.link, styles.calendar]}>
+            <Text style={[styles.label, styles.strong]}>{streakLabel(streak)}</Text>
+            <Icon name="chevron" color={color.list.chevron} size={14} />
+          </Pressable>
+        )}
       </View>
     </Sheet>
   );
@@ -173,4 +189,5 @@ const styles = StyleSheet.create({
   total: { marginTop: space.xs, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.data.grid },
   totalText: { fontSize: 15, fontWeight: "600", color: color.fg.default },
   notes: { marginTop: space.xs, gap: space.xs },
+  calendar: { marginTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.data.grid },
 });

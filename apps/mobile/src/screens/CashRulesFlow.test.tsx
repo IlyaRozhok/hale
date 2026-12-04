@@ -10,7 +10,7 @@ import type { RuleDto, TransactionDto } from "@hale/contracts";
 
 jest.mock("../metal", () => {
   const { View } = require("react-native");
-  return { LimitBar: () => <View testID="limit-visual" /> };
+  return { LimitArc: () => <View testID="limit-visual" /> };
 });
 jest.mock("@react-native-community/slider", () => {
   const React = require("react");

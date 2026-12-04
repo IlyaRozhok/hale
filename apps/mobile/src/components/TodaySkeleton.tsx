@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { tokens } from "@hale/tokens";
+import { ARC, ARC_HEIGHT, ARC_WIDTH } from "../metal/arc";
 import { LAYOUT } from "./layout";
 
 const { color, radius, space, touchMin, type } = tokens;
@@ -10,20 +11,15 @@ const { color, radius, space, touchMin, type } = tokens;
  */
 /** `SECTION_GAP` in `components/today/LimitCard.tsx` and `components/today/SectionHead.tsx`: one section to the next. */
 const SECTION_GAP = 26;
-/** `FIGURE_TO_BAR` in `components/today/LimitCard.tsx`: the figure to the strip. */
-const FIGURE_TO_BAR = 14;
-/** `BAR_TO_LINE` in `components/today/LimitCard.tsx`: the strip to the text of the line. */
-const BAR_TO_LINE = 10;
-/** `STRIP` in `metal/LimitBar.tsx`: how thick the strip is. */
-const STRIP = 4;
-/** `LINE_AIR` in `components/today/LimitCard.tsx`: the air of the line's `touchMin` button above and below its text. */
-const LINE_AIR = (touchMin - type.caption.lineHeight) / 2;
+/** `ARC_TO_HEADING` in `components/today/LimitCard.tsx`: the arc's top to the heading inside it. */
+const ARC_TO_HEADING = 42;
 /** `HEIGHT` in `components/Runway.tsx`: the chart. */
 const RUNWAY_HEIGHT = 112;
 
 /**
  * Today while it loads for the first time. Same geometry as the loaded screen, so nothing jumps when data arrives:
- * the date, the limit (label, figure, strip, line), the phrase, «До дохода» (header, two lines, chart, axis).
+ * the header's row, the limit (the arc with the label and the figure inside it), the phrase, «До дохода» (header, two
+ * lines, chart, axis).
  *
  * Contract: no card and no fill but the bars themselves — the loaded sections stand on the screen with none. Each
  * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. «До дохода» is sized
@@ -33,19 +29,20 @@ const RUNWAY_HEIGHT = 112;
 export function TodaySkeleton() {
   return (
     <View testID="today-skeleton" style={styles.root} accessibilityLabel="Загрузка">
-      <View style={styles.date}>
-        <Bar width={160} height={14} />
-      </View>
+      {/* The header shows no date (Н1а) and its buttons come with the data: the row only keeps its height. */}
+      <View testID="skeleton-header" style={styles.header} />
       <View testID="skeleton-limit" style={styles.limit}>
-        <View testID="skeleton-limit-label" style={styles.limitLabel}>
-          <Bar width={120} height={14} />
-        </View>
-        <View testID="skeleton-limit-figure" style={styles.limitFigure}>
-          <Bar width={200} height={44} />
-        </View>
-        <View testID="skeleton-limit-strip" style={[styles.bar, styles.limitStrip]} />
-        <View testID="skeleton-limit-line" style={styles.limitLine}>
-          <Bar width={170} height={10} />
+        <View testID="skeleton-limit-dial" style={styles.limitDial}>
+          {/* The arc with no canvas: a ring cut off under its two ends. */}
+          <View style={styles.limitArcBox}>
+            <View testID="skeleton-limit-arc" style={styles.limitArc} />
+          </View>
+          <View testID="skeleton-limit-label" style={styles.limitLabel}>
+            <Bar width={120} height={14} />
+          </View>
+          <View testID="skeleton-limit-figure" style={styles.limitFigure}>
+            <Bar width={160} height={44} />
+          </View>
         </View>
       </View>
       <View testID="skeleton-phrase" style={styles.phrase}>
@@ -79,22 +76,29 @@ function Bar({ width, height }: { width: number; height: number }) {
 const styles = StyleSheet.create({
   // `styles.content` in `screens/Today.tsx`: the screen puts `space.md` between its rows.
   root: { gap: space.md },
-  // `TodayHeader`: the row is as tall as its `touchMin` profile button.
-  date: { minHeight: touchMin, justifyContent: "center" },
+  // `TodayHeader`: the row is as tall as its `touchMin` buttons.
+  header: { minHeight: touchMin },
   bar: { backgroundColor: color.skeleton, borderRadius: radius.md },
-  // `styles.section` in `LimitCard.tsx`. Under the line's text is the lower air of its button; with a limit the
-  // loaded section has no bottom margin beyond it.
-  limit: { marginTop: SECTION_GAP - space.md, paddingBottom: LINE_AIR },
+  // `styles.section` in `LimitCard.tsx`.
+  limit: { marginTop: SECTION_GAP - space.md, marginBottom: SECTION_GAP - space.md, alignItems: "center" },
+  // `styles.dial` and `styles.inside` in `LimitCard.tsx`: the arc's canvas, the texts centred in it.
+  limitDial: { width: ARC_WIDTH, height: ARC_HEIGHT, paddingTop: ARC.pad + ARC_TO_HEADING, alignItems: "center" },
+  // The canvas of `metal/LimitArc.tsx` without the room under the arc's ends: what is below them is cut off.
+  limitArcBox: { position: "absolute", top: 0, left: 0, width: ARC_WIDTH, height: ARC_HEIGHT - ARC.pad, overflow: "hidden" },
+  limitArc: {
+    position: "absolute",
+    top: ARC.pad,
+    left: ARC.pad,
+    width: ARC.radius * 2,
+    height: ARC.radius * 2,
+    borderRadius: ARC.radius,
+    borderWidth: ARC.stroke,
+    borderColor: color.skeleton,
+  },
   // `styles.eyebrow` in `LimitCard.tsx`.
   limitLabel: { height: LAYOUT.eyebrow + 4, justifyContent: "center" },
-  // `styles.amount` in `LimitCard.tsx`: one line of `type.hero`.
+  // `styles.figure` and `styles.amount` in `LimitCard.tsx`: one line of `type.hero`.
   limitFigure: { marginTop: space.xs, height: type.hero.lineHeight, justifyContent: "center" },
-  // The strip without its glow (`BAR_GLOW` in `LimitCard.tsx`, `GLOW` in `metal/LimitBar.tsx`): the glow is already
-  // taken out of the distances above and below, and the strip is as wide as the section — the canvas there has
-  // `marginHorizontal: -GLOW`, so only the glow hangs over the edges.
-  limitStrip: { marginTop: FIGURE_TO_BAR, height: STRIP, borderRadius: STRIP / 2 },
-  // `styles.subtle` in `LimitCard.tsx`: one line of `type.caption`.
-  limitLine: { marginTop: BAR_TO_LINE, height: type.caption.lineHeight, justifyContent: "center" },
   // `styles.phraseRow` in `components/today/DayPhraseRow.tsx`.
   phrase: { minHeight: touchMin, justifyContent: "center", paddingHorizontal: space.xs },
   // `SECTION_MARGIN` in `components/today/SectionHead.tsx`, `styles.section` in `UntilIncomeCard.tsx`.

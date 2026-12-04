@@ -11,7 +11,7 @@ import { MANUAL_BALANCES_KEY } from "../api/queries";
 
 jest.mock("../metal", () => {
   const { View } = require("react-native");
-  return { LimitBar: () => <View testID="limit-visual" /> };
+  return { LimitArc: () => <View testID="limit-visual" /> };
 });
 
 const noop = () => undefined;
