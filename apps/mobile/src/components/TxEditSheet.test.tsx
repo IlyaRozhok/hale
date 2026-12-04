@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
-import { StyleSheet, TextInput } from "react-native";
+import { Alert, StyleSheet, TextInput } from "react-native";
 import { tokens } from "@hale/tokens";
 import { TxEditSheet } from "./TxEditSheet";
 import type { CategoryDto, TransactionDto, TransactionPatch } from "@hale/contracts";
@@ -15,6 +15,11 @@ const selected = (name: string) => screen.getByRole("button", { name }).props.ac
 const TYPE_ROW = "Ещё: тип операции";
 const openTypes = async () => fireEvent.press(await screen.findByRole("button", { name: TYPE_ROW }));
 const openCategories = async () => fireEvent.press(await screen.findByRole("button", { name: "Изменить" }));
+type AlertButton = { text: string; style?: string; onPress?: () => void };
+/** The system question stays unanswered until a test presses one of its buttons. */
+const holdAlerts = () => jest.spyOn(Alert, "alert").mockImplementation(noop);
+const alertButtons = (alert: jest.SpyInstance) => alert.mock.calls.at(-1)![2] as AlertButton[];
+const pressAlert = (alert: jest.SpyInstance, label: string) => alertButtons(alert).find((b) => b.text === label)!.onPress?.();
 
 const OUT_FREQUENT = ["Трата", "Обязательный платёж", "Между своими", "Перевод человеку"];
 const IN_FREQUENT = ["Доход", "От человека", "Между своими"];
@@ -732,18 +737,24 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
   const cashAs = (cashOut: number) => (type: Type) =>
     type === "own_transfer" ? { cashOut, cashOutAnswered: true } : { cashOut: null, cashOutAnswered: null };
   const TAKEN = /^Снял наличными/;
+  afterEach(() => jest.restoreAllMocks());
 
   it("a new type undoes the answer to «Откуда наличные?»: the block goes, and does not come back with the type", async () => {
+    const alert = holdAlerts();
     const editTransaction = server(deposit, () => ({ cashAnswer: null }));
     await renderWith(<TxEditSheet tx={deposit} onClose={noop} />, fakeApi({ editTransaction }));
     expect(await screen.findByText("Откуда наличные")).toBeTruthy();
     await openTypes();
     await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => pressAlert(alert, "Сменить"));
     await waitFor(() => expect(screen.queryByText("Откуда наличные")).toBeNull());
     expect(chip("Из моих наличных")).toBeNull();
+    // The answer is gone: the type back is saved with no question.
     await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
     await waitFor(() => expect(selected("Между своими")).toBe(true));
     expect(screen.queryByText("Откуда наличные")).toBeNull();
+    expect(alert).toHaveBeenCalledTimes(1);
   });
 
   it("a new category alone keeps both blocks", async () => {
@@ -808,9 +819,12 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
     const result = { transaction: { ...deposit, type: "income" as const, cashAnswer: null }, updated: 1 };
     const editTransaction = jest.fn(() => new Promise<typeof result>((resolve) => (finish = () => resolve(result))));
     const api = fakeApi({ editTransaction });
+    const alert = holdAlerts();
     await renderWith(<TxEditSheet tx={deposit} onClose={noop} />, api);
     await openTypes();
     await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    expect(editTransaction).not.toHaveBeenCalled();
+    await act(async () => pressAlert(alert, "Сменить"));
     await waitFor(() => expect(editTransaction).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole("button", { name: "Доход" }).props.accessibilityState.disabled).toBe(true));
     for (const name of ["Вывод с Binance", "Другое"]) await fireEvent.press(screen.getByRole("button", { name }));
@@ -846,5 +860,111 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
     await waitFor(() => expect(selected("Доход")).toBe(true));
     expect(screen.queryByText("Откуда наличные")).toBeNull();
     expect(screen.queryByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeNull();
+  });
+});
+
+describe("TxEditSheet: a new type on a row with an answer to «Откуда наличные» asks first (ЯВ7)", () => {
+  const answered = txFixture({
+    id: 12, type: "own_transfer", category: "own", amount: 2_950_000, amountUah: 2_950_000, description: "Термінал City24",
+    cashAnswer: { answer: "wallet", canBinance: true, binanceOnChange: null },
+  });
+  /** The server's answer to a new type: the answer undone with it. */
+  const retyped = () =>
+    jest.fn(async (_id: number, patch: TransactionEdit) => {
+      const { type, category }: Partial<TransactionPatch> = patch;
+      return { transaction: { ...answered, ...(type ? { type, cashAnswer: null } : {}), ...(category ? { category } : {}) }, updated: 1 };
+    });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("asks before saving, in the app's words, and «Сменить» is not painted as a danger", async () => {
+    const alert = holdAlerts();
+    const api = fakeApi({ editTransaction: retyped() });
+    await renderWith(<TxEditSheet tx={answered} onClose={noop} />, api);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(["Сменить тип?", "Ответ «Откуда наличные» будет снят."]);
+    expect(alertButtons(alert).map((b) => [b.text, b.style])).toEqual([["Оставить", "cancel"], ["Сменить", undefined]]);
+    expect(api.editTransaction).not.toHaveBeenCalled();
+    expect(selected("Между своими")).toBe(true);
+    expect(selected("Доход")).toBe(false);
+  });
+
+  it("«Оставить» saves nothing: the type, the answer and the card stay as they were", async () => {
+    const alert = holdAlerts();
+    const api = fakeApi({ editTransaction: retyped() });
+    const onClose = jest.fn();
+    const onSaved = jest.fn();
+    await renderWith(<TxEditSheet tx={answered} onClose={onClose} onSaved={onSaved} />, api);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    await act(async () => pressAlert(alert, "Оставить"));
+    expect(api.editTransaction).not.toHaveBeenCalled();
+    expect(api.changeDepositAnswer).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(selected("Между своими")).toBe(true);
+    expect(selected("Доход")).toBe(false);
+    expect(screen.getByText("Откуда наличные")).toBeTruthy();
+    expect(selected("Из моих наличных")).toBe(true);
+    expect(screen.queryByText(/^Всегда так для/)).toBeNull();
+    expect(screen.queryByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeNull();
+    // Nothing is left half-chosen: the same tap asks again.
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(api.editTransaction).not.toHaveBeenCalled();
+  });
+
+  it("«Сменить» saves the type for this operation alone, as a tap did before", async () => {
+    const alert = holdAlerts();
+    const api = fakeApi({ editTransaction: retyped() });
+    await renderWith(<TxEditSheet tx={answered} onClose={noop} />, api);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+    await act(async () => pressAlert(alert, "Сменить"));
+    await waitFor(() => expect(api.editTransaction).toHaveBeenCalledWith(12, { type: "income", applyToSimilar: false }));
+    expect(api.editTransaction).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(selected("Доход")).toBe(true));
+    expect(screen.queryByText("Откуда наличные")).toBeNull();
+    expect(await screen.findByText(/^Всегда так для/)).toBeTruthy();
+  });
+
+  it("the type it already has is no change: no question about the answer", async () => {
+    const alert = holdAlerts();
+    const api = fakeApi({ editTransaction: retyped() });
+    await renderWith(<TxEditSheet tx={answered} onClose={noop} />, api);
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    expect(await screen.findByText(/^Всегда так для/)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+    expect(api.editTransaction).not.toHaveBeenCalled();
+  });
+
+  it("a new category keeps the type and the answer: saved with no question", async () => {
+    const alert = holdAlerts();
+    const api = fakeApi({ editTransaction: retyped() });
+    await renderWith(<TxEditSheet tx={answered} onClose={noop} />, api);
+    await openCategories();
+    await fireEvent.press(await screen.findByRole("button", { name: "Продукты" }));
+    await waitFor(() => expect(api.editTransaction).toHaveBeenCalledWith(12, { category: "groceries", applyToSimilar: false }));
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText("Откуда наличные")).toBeTruthy();
+  });
+
+  it("a row with no answer, or from an older server that does not say: a new type is saved at once", async () => {
+    const alert = holdAlerts();
+    const none = txFixture({ id: 13, type: "cash_in", category: "cash", amount: 100_000, amountUah: 100_000, cashAnswer: null });
+    const old = { ...none };
+    delete old.cashAnswer;
+    for (const tx of [none, old]) {
+      const api = fakeApi({ editTransaction: jest.fn(async () => ({ transaction: { ...tx, type: "income" as const }, updated: 1 })) });
+      const { unmount } = await renderWith(<TxEditSheet tx={tx} onClose={noop} />, api);
+      await openTypes();
+      await fireEvent.press(screen.getByRole("button", { name: "Доход" }));
+      await waitFor(() => expect(api.editTransaction).toHaveBeenCalledWith(13, { type: "income", applyToSimilar: false }));
+      await waitFor(() => expect(selected("Доход")).toBe(true));
+      await unmount();
+    }
+    expect(alert).not.toHaveBeenCalled();
   });
 });
