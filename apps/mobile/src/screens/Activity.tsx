@@ -45,8 +45,9 @@ const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientL
  * they came from the phrase of the day's observation (task В7), which is said again above the list; `want` with
  * `from`..`to` for the purchases of «желаемое» over those days (the row «Желаемое» of «Итоги», task В6); `other` with
  * `from`..`to` for the payments outside the limit over those days, `place` (with its name, `placeName`) for every
- * operation of one place (the row «Платежи вне лимита» and a subscription of «Итоги», task Я8). `at`
- * differs on every arrival, so the same one twice in a row is applied twice.
+ * operation of one place (the row «Платежи вне лимита» and a subscription of «Итоги», task Я8); `all` for every
+ * operation, with nothing left of last time (a question the app cannot ask names neither a row nor a day, task ЯВ6).
+ * `at` differs on every arrival, so the same one twice in a row is applied twice.
  */
 export type ActivityParams =
   | {
@@ -60,6 +61,7 @@ export type ActivityParams =
       to?: string;
       at?: number;
       observation?: boolean;
+      all?: boolean;
     }
   | undefined;
 
@@ -132,27 +134,32 @@ export function Activity({ now = () => new Date(), route }: Props) {
           : params?.place
             ? { ...nothingElse, place: { key: params.place, name: params.placeName ?? "" }, period: null }
             : null;
+  // Arriving from a question the app cannot ask (ЯВ6): the row may be of any kind, so «Все» and nothing chosen.
+  const everything = target === null && params?.all === true;
   const arrival = target
     ? `${target.category ?? ""}:${target.want ? "want" : ""}:${target.other ? "other" : ""}:${target.place?.key ?? ""}:${target.period?.from}..${target.period?.to}@${params?.at ?? 0}`
-    : null;
+    : everything
+      ? `all@${params?.at ?? 0}`
+      : null;
   const [applied, setApplied] = useState<string | null>(null);
-  if (target && arrival !== applied) {
+  if (arrival !== null && arrival !== applied) {
+    const chosen = target ?? { ...nothingElse, period: null };
     setApplied(arrival);
-    setTab("spend");
-    setCategory(target.category);
-    setWant(target.want);
-    setOther(target.other);
-    setPlace(target.place);
+    setTab(target ? "spend" : "all");
+    setCategory(chosen.category);
+    setWant(chosen.want);
+    setOther(chosen.other);
+    setPlace(chosen.place);
     setAccount(null);
-    setPeriod(target.period);
+    setPeriod(chosen.period);
     setSearching(false);
     setText("");
     setSearch("");
     setFiltering(false);
     setOpen(null);
     setSheet(null);
-    setFromObservation(params?.observation === true && target.category !== null);
-    if (params?.observation === true) setWatchObservation(true);
+    setFromObservation(target !== null && params?.observation === true && target.category !== null);
+    if (target !== null && params?.observation === true) setWatchObservation(true);
   }
 
   const applyFilters = (f: Filters) => {

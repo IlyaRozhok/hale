@@ -1370,3 +1370,103 @@ describe("Activity: own categories (В5)", () => {
     expect(screen.getByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
   });
 });
+
+describe("Activity: arriving from a question the app cannot ask (ЯВ6)", () => {
+  const now = () => new Date("2026-11-09T10:00:00Z");
+  const accountsPage = (summary: { total: number; count: number } | null = { total: -342000, count: 11 }) =>
+    jest.fn(async () => ({ items: [txFixture()], nextCursor: null, dayTotals: {}, summary, accountKinds: ["black", "white"] as AccountFilterKind[] }));
+  const windowGone = () => waitFor(() => expect(screen.queryByRole("button", { name: "Показать" })).toBeNull());
+  const everything = { cursor: undefined, group: "all" };
+
+  /** The tab screen as the navigator gives it: each arrival is a new `at`. */
+  type Params = { all?: boolean; day?: string; want?: boolean; from?: string; to?: string; at: number };
+  let arrive: (p: Omit<Params, "at">) => Promise<void>;
+  function Arriving() {
+    const [params, setParams] = useState<Params>();
+    arrive = (next) => act(async () => setParams((p) => ({ ...next, at: (p?.at ?? 0) + 1 })));
+    return <Activity now={now} route={{ params }} />;
+  }
+  const allChosen = () => expect(screen.getByRole("button", { name: "Все" }).props.accessibilityState.selected).toBe(true);
+
+  it("opens «Все» with nothing left of last time: the kind, the account, the category and the search", async () => {
+    const transactions = accountsPage();
+    await renderWith(<Arriving />, fakeApi({ transactions }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Фильтры" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Белая карта" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Кафе и рестораны" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
+    await windowGone();
+    await fireEvent.press(screen.getByRole("button", { name: "Поиск" }));
+    await fireEvent.changeText(screen.getByLabelText("Поиск по операциям"), "кофе");
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", account: "white", category: "cafe", q: "кофе" }));
+    expect(screen.getByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
+
+    await arrive({ all: true });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(everything));
+    allChosen();
+    expect(screen.queryByLabelText("Поиск по операциям")).toBeNull();
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Сбросить фильтры" })).toBeNull();
+    // The search that was typed does not come back later.
+    await act(async () => new Promise<void>((r) => void setTimeout(r, 400)));
+    expect(transactions).toHaveBeenLastCalledWith(everything);
+    // Nothing is left chosen in the window either.
+    await fireEvent.press(screen.getByRole("button", { name: "Фильтры" }));
+    expect(await screen.findByRole("button", { name: "С: не выбрана" })).toBeTruthy();
+  });
+
+  it("puts aside what another arrival chose: a day of the calendar, «желаемое» of «Итоги»", async () => {
+    const transactions = accountsPage();
+    await renderWith(<Arriving />, fakeApi({ transactions }));
+    await screen.findByRole("button", { name: "Фильтры" });
+    await arrive({ day: "2026-11-02" });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-11-02", to: "2026-11-02" }));
+    await arrive({ all: true });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(everything));
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeTruthy();
+
+    await arrive({ want: true, from: "2026-11-01", to: "2026-11-09" });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", want: true, from: "2026-11-01", to: "2026-11-09" }));
+    await arrive({ all: true });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(everything));
+    allChosen();
+    expect(screen.getByRole("button", { name: "Фильтры" })).toBeTruthy();
+  });
+
+  it("the same arrival again, after something was chosen since, is applied again", async () => {
+    const transactions = accountsPage();
+    await renderWith(<Arriving />, fakeApi({ transactions }));
+    await screen.findByRole("button", { name: "Фильтры" });
+    await arrive({ all: true });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(everything));
+    await fireEvent.press(screen.getByRole("button", { name: "Доходы" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Поиск" }));
+    await fireEvent.changeText(screen.getByLabelText("Поиск по операциям"), "кофе");
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income", q: "кофе" }));
+
+    await arrive({ all: true });
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(everything));
+    allChosen();
+    expect(screen.queryByLabelText("Поиск по операциям")).toBeNull();
+  });
+
+  it("a filters window left open does not stay over the list", async () => {
+    const transactions = accountsPage();
+    await renderWith(<Arriving />, fakeApi({ transactions }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Фильтры" }));
+    await screen.findByRole("button", { name: "Показать" });
+    await arrive({ all: true });
+    await windowGone();
+    allChosen();
+  });
+
+  it("the tab opened with nothing asked keeps what was left", async () => {
+    const transactions = accountsPage();
+    await renderWith(<Arriving />, fakeApi({ transactions }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Доходы" }));
+    await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income" }));
+    await arrive({});
+    expect(screen.getByRole("button", { name: "Доходы" }).props.accessibilityState.selected).toBe(true);
+    expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income" });
+  });
+});

@@ -12,6 +12,7 @@ jest.mock("./screens/Today", () => {
         <Pressable accessibilityRole="button" onPress={() => onOpenActivity("2026-11-20")}>
           <Text>экран Сегодня</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="неизвестный вопрос" onPress={() => onOpenActivity()} />
         <Pressable accessibilityRole="button" accessibilityLabel="ещё платежи" onPress={() => onOpenPlan?.()} />
         <Pressable accessibilityRole="button" accessibilityLabel="месяц" onPress={() => onOpenInsights?.()} />
       </>
@@ -20,7 +21,10 @@ jest.mock("./screens/Today", () => {
 });
 jest.mock("./screens/Activity", () => {
   const { Text } = jest.requireActual("react-native");
-  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string } } }) => <Text>{`экран Операции ${route?.params?.day ?? route?.params?.category ?? ""}`}</Text> };
+  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string; all?: boolean; at?: number } } }) => (
+      <Text>{`экран Операции ${route?.params?.day ?? route?.params?.category ?? (route?.params?.all ? `все ${typeof route.params.at}` : "")}`}</Text>
+    ),
+  };
 });
 jest.mock("./screens/Plan", () => {
   const { Text } = jest.requireActual("react-native");
@@ -130,5 +134,12 @@ describe("MainTabs: the native tab bar", () => {
     await fireEvent.press(tab("Итоги"));
     await fireEvent.press(await screen.findByRole("button", { name: "экран Итоги" }));
     await waitFor(() => expect(screen.getByText("экран Операции cafe")).toBeTruthy());
+  });
+
+  it("from a question the app cannot ask, opens «Операции» on everything, as a new arrival each time (ЯВ6)", async () => {
+    await renderWith(<MainTabs />, cash());
+    await fireEvent.press(screen.getByRole("button", { name: "неизвестный вопрос" }));
+    expect(await screen.findByText("экран Операции все number")).toBeTruthy();
+    expect(tab("Операции").props.accessibilityState.selected).toBe(true);
   });
 });
