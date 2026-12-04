@@ -12,10 +12,12 @@ export const ARC = {
   radius: 120,
   /** How thick the line is. */
   stroke: 3,
-  /** The spark at the end of the filled part, and how far its glow reaches beyond it. */
+  /** The spark at the end of the filled part. */
   spark: 4,
-  glow: 9,
-  /** Room around the ring in its canvas, so the spark's glow is not clipped. */
+  /** Its glow: a blurred circle of this radius, blurred by this much. */
+  halo: 7,
+  blur: 6,
+  /** Room around the ring in its canvas: the glow's circle and its blur fit in it at every point of the arc. */
   pad: 14,
   startDeg: 160,
   sweepDeg: 220,
@@ -38,6 +40,31 @@ export function arcPoint(share: number): { x: number; y: number } {
 export function arcShare(level: number, grownSeconds: number): number {
   "worklet";
   return clampLevel(level) * growLevel(grownSeconds);
+}
+
+/**
+ * The shortest filled part that is drawn at all, as a share of the arc (under half a point of its length).
+ *
+ * The filled part is the track's path trimmed from its start to the filled share. A trim of no length (0 to 0) is
+ * never asked of Skia: nobody has seen what the native side does with it, and it would be asked the moment the
+ * screen opens. Below this share the filled part is not shown and its trim is held at this share.
+ */
+export const ARC_MIN_SHARE = 0.001;
+
+/** Whether a filled part of this share is drawn. Anything that is not a share above the least one is not. */
+export function arcFillShown(share: number): boolean {
+  "worklet";
+  return share >= ARC_MIN_SHARE;
+}
+
+/**
+ * Where the trim of the filled part ends, for Skia: always a finite number from `ARC_MIN_SHARE` to 1, so it is never
+ * where the trim starts (0), whatever the share — zero, below zero, above one or not a number.
+ */
+export function arcTrimEnd(share: number): number {
+  "worklet";
+  if (!(share >= ARC_MIN_SHARE)) return ARC_MIN_SHARE;
+  return share >= 1 ? 1 : share;
 }
 
 /**

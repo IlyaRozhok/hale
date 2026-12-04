@@ -3,7 +3,7 @@ import { BlurMask, Canvas, Circle, Group, Path, Skia, rect, type SkPath } from "
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { tokens } from "@hale/tokens";
 import type { LimitState } from "../limitState";
-import { ARC, ARC_HEIGHT, ARC_WIDTH, arcEntrance, arcLevel, arcPoint, arcShare } from "./arc";
+import { ARC, ARC_HEIGHT, ARC_WIDTH, arcEntrance, arcFillShown, arcLevel, arcPoint, arcShare, arcTrimEnd } from "./arc";
 import { useMetalClock } from "./useMetalClock";
 import { useAppActive, useReduceMotion } from "./useMetalActive";
 
@@ -32,11 +32,16 @@ type Props = {
  *
  * With an entrance key the silver part grows from nothing to its length over a second, the spark at its end, and then
  * stands. A day over the limit grows nothing (`arcEntrance`).
+ *
+ * The silver part is the track's path trimmed to the filled share. With nothing to fill (a day with nothing left) it
+ * is not rendered at all; while it grows from nothing it is hidden and its trim is held at a least share
+ * (`arcTrimEnd`), so Skia is never asked for a trim of no length.
  */
 export function LimitArc({ level, state, entrance = 0 }: Props) {
   const reduced = useReduceMotion();
   const active = useAppActive();
-  const { time, shown, grown } = useMetalClock(arcLevel(level, state), active && !reduced && state !== null, reduced, arcEntrance(entrance, state));
+  const drawnLevel = arcLevel(level, state);
+  const { time, shown, grown } = useMetalClock(drawnLevel, active && !reduced && state !== null, reduced, arcEntrance(entrance, state));
   const track = useMemo(
     () => Skia.PathBuilder.Make().addArc(rect(ARC.pad, ARC.pad, ARC.radius * 2, ARC.radius * 2), ARC.startDeg, ARC.sweepDeg).build(),
     [],
@@ -44,22 +49,39 @@ export function LimitArc({ level, state, entrance = 0 }: Props) {
   return (
     <Canvas style={{ width: ARC_WIDTH, height: ARC_HEIGHT }} pointerEvents="none">
       <Path path={track} style="stroke" strokeWidth={ARC.stroke} strokeCap="round" color={color.data.track} />
-      {state !== null && <Filled track={track} spark={SPARK_COLOR[state]} time={time} level={shown} grown={grown} />}
+      {state !== null && <Filled track={track} filled={arcFillShown(drawnLevel)} spark={SPARK_COLOR[state]} time={time} level={shown} grown={grown} />}
     </Canvas>
   );
 }
 
-function Filled({ track, spark, time, level, grown }: { track: SkPath; spark: string; time: SharedValue<number>; level: SharedValue<number>; grown: SharedValue<number> }) {
+function Filled({
+  track,
+  filled,
+  spark,
+  time,
+  level,
+  grown,
+}: {
+  track: SkPath;
+  /** The level the arc is drawn for is above nothing: there is a silver part to draw. */
+  filled: boolean;
+  spark: string;
+  time: SharedValue<number>;
+  level: SharedValue<number>;
+  grown: SharedValue<number>;
+}) {
   const share = useDerivedValue(() => arcShare(level.value, grown.value));
+  const end = useDerivedValue(() => arcTrimEnd(share.value));
+  const fillOpacity = useDerivedValue(() => (arcFillShown(share.value) ? 1 : 0));
   const tipX = useDerivedValue(() => arcPoint(share.value).x);
   const tipY = useDerivedValue(() => arcPoint(share.value).y);
   const glow = useDerivedValue(() => 0.45 + 0.25 * Math.sin((time.value * 2 * Math.PI) / BREATH));
   return (
     <Group>
-      <Path path={track} style="stroke" strokeWidth={ARC.stroke} strokeCap="round" color={color.limit.strip} start={0} end={share} />
+      {filled && <Path path={track} style="stroke" strokeWidth={ARC.stroke} strokeCap="round" color={color.limit.strip} start={0} end={end} opacity={fillOpacity} />}
       <Group opacity={glow}>
-        <Circle cx={tipX} cy={tipY} r={ARC.spark + 3} color={spark}>
-          <BlurMask blur={ARC.glow - 3} style="normal" />
+        <Circle cx={tipX} cy={tipY} r={ARC.halo} color={spark}>
+          <BlurMask blur={ARC.blur} style="normal" />
         </Circle>
       </Group>
       <Circle cx={tipX} cy={tipY} r={ARC.spark} color={spark} />

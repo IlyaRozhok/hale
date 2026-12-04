@@ -440,7 +440,7 @@ describe("Today, normal mode", () => {
     expect(screen.queryByText(/превыш|перерасход|красн/i)).toBeNull();
   });
 
-  it("always shows the metal bar, even if the server still has the ring saved", async () => {
+  it("always shows the limit's arc, whatever look the server still has saved", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ limitVisual: "ring" })) }));
     await screen.findByText("Сегодня можно");
     expect(levelOf()).toBe("arc:ok:0.72");
@@ -465,7 +465,7 @@ describe("Today, normal mode", () => {
       const heading = await screen.findByText("Сегодня можно");
       expect(StyleSheet.flatten(heading.props.style).color).not.toBe(tokens.color.status.danger);
       expect(screen.getByText("₴0")).toBeTruthy();
-      // Owner, 9 and 22 November: no red words on an overspent day, only the strip's spark; no overspend amount.
+      // Owner, 9 and 22 November: no red words on an overspent day, only the spark (of the strip then, of the arc now); no overspend amount.
       // ЯМ1: on a ₴0 day only tomorrow's limit; what was spent is left out.
       const line = screen.getByText("завтра снова ₴950");
       expect(screen.queryByText(/потрачено/)).toBeNull();
@@ -488,14 +488,14 @@ describe("Today, normal mode", () => {
       expect(screen.getByLabelText("Сегодня можно ₴0, завтра снова ₴950")).toBeTruthy();
     });
 
-    it("the metal bar is empty when nothing is left, and absent with no limit", async () => {
+    it("the arc is empty when nothing is left, whatever level the server sends", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 95000, leftToday: -100, level: 0.4 }));
       await screen.findByText("Сегодня можно");
-      // Nothing left: the strip fills and turns red; the words stay calm.
+      // Nothing left: the arc is empty and only its spark is red; the words stay calm.
       expect(levelOf()).toBe("arc:over:0");
     });
 
-    it("used up exactly: the strip says nothing is left, the words stay calm and white", async () => {
+    it("used up exactly: the arc says nothing is left, the words stay calm and white", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 95000, leftToday: 0, level: 0 }));
       const heading = await screen.findByText("Сегодня можно");
       expect(levelOf()).toBe("arc:over:0");
@@ -515,7 +515,7 @@ describe("Today, normal mode", () => {
         const morningLimit = (over: Partial<DailyStateDto> = {}) =>
           start({ dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 }, ...over });
 
-        it("has a sand bar and says when the new limit starts, with no comparison of what is already spent", async () => {
+        it("has a sand spark and says when the new limit starts, with no comparison of what is already spent", async () => {
           await renderWith(<Today onOpenActivity={noop} />, morningLimit());
           expect(await screen.findByText("Новый лимит ₴450 действует с завтра")).toBeTruthy();
           expect(levelOf()).toBe("arc:low:0");
@@ -708,7 +708,7 @@ describe("Today, normal mode", () => {
       expect((await screen.findByRole("button", { name: /^Сегодня можно/ })).props.accessibilityHint).toBe("Открывает календарь. Серия: 5 дней в лимите");
     });
 
-    it("says the line under the bar opens the calendar while there is no streak (ЯМ7)", async () => {
+    it("says the limit section opens the calendar while there is no streak (ЯМ7)", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       expect((await screen.findByRole("button", { name: /^Сегодня можно/ })).props.accessibilityHint).toBe("Открывает календарь");
     });
@@ -2352,7 +2352,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
 
 describe("Today, the entrance (ЧЛ8)", () => {
   const control = () => screen.getByTestId("today-scroll").props.refreshControl.props as { refreshing: boolean; onRefresh: () => void };
-  /** The entrance key the limit's strip was last given: 0 when nothing plays. */
+  /** The entrance key the limit's arc was last given: 0 when nothing plays. */
   const key = () => Number((screen.getByTestId("limit-visual", HIDDEN).props.accessibilityValue as { text: string }).text.split(":")[1]);
   const counting = () => screen.queryByTestId("limit-count", HIDDEN) !== null;
   const monthCounting = () => screen.queryByTestId("month-count", HIDDEN) !== null;
@@ -2377,7 +2377,7 @@ describe("Today, the entrance (ЧЛ8)", () => {
       reduceAgain();
     });
 
-    it("plays once when the data first comes: the figure counts, the strip, the line and the rows get the key; then all is still", async () => {
+    it("plays once when the data first comes: the figure counts, the arc, the line and the rows get the key; then all is still", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       await screen.findByText("Сегодня можно");
       expect(key()).toBe(1);
