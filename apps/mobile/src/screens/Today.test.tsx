@@ -36,6 +36,20 @@ const bridgeState = (bridge: Partial<BridgeStateDto> = {}): DailyStateDto => ({
 });
 const openQuestions = async () => fireEvent.press(await screen.findByRole("button", { name: /^Вопросы: / }));
 const openBridge = async () => fireEvent.press(await screen.findByText(/план до дохода/i));
+/** Chooses a tab under the sum (Н1б): «До дохода», «Платежи» or the month's name. */
+const openTab = async (name: string) => fireEvent.press(await screen.findByRole("tab", { name }));
+const tabNames = () => screen.getAllByRole("tab").map((t) => t.props.accessibilityLabel as string);
+/** Everything drawn, in its order on the screen: each node's testID and each text, to compare the places of the two. */
+const drawnOrder = (): string[] => {
+  const walk = (node: unknown): string[] => {
+    if (typeof node === "string") return [node];
+    if (Array.isArray(node)) return node.flatMap(walk);
+    if (!node || typeof node !== "object") return [];
+    const { props, children } = node as { props?: { testID?: string }; children?: unknown[] | null };
+    return [...(props?.testID ? [props.testID] : []), ...(children ?? []).flatMap(walk)];
+  };
+  return walk(screen.toJSON());
+};
 const openCalendar = async () => fireEvent.press(await screen.findByRole("button", { name: /^Сегодня можно/ }));
 const HIDDEN = { includeHiddenElements: true };
 const levelOf = () => screen.getByTestId("limit-visual", HIDDEN).props.accessibilityHint as string;
@@ -50,24 +64,40 @@ describe("Today, normal mode", () => {
     expect(screen.getByText("₴720")).toBeTruthy();
     expect(screen.queryByText(/потрачено/i)).toBeNull();
     expect(screen.queryByText("Как посчитано")).toBeNull();
-    expect(screen.getByText("До дохода")).toBeTruthy();
-    expect(screen.getByText("17 дней")).toBeTruthy();
-    expect(screen.getByText("К доходу останется ₴13,280")).toBeTruthy();
-    expect(screen.queryByText("Запас к доходу")).toBeNull();
-    expect(screen.getByText("7 ноя · доход")).toBeTruthy();
+    // Н1б: three tabs under the sum, «До дохода» open: one figure with its caption, then the chart.
+    expect(await screen.findByRole("tab", { name: "Ноябрь" })).toBeTruthy();
+    expect(tabNames()).toEqual(["До дохода", "Платежи", "Ноябрь"]);
+    expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+    expect(screen.getByText("₴13,280")).toBeTruthy();
+    expect(screen.getByText("к доходу, 7 ноя")).toBeTruthy();
+    // The count of days is not written: VoiceOver is told it with the figure.
+    expect(screen.queryByText("17 дней")).toBeNull();
+    expect(screen.getByLabelText("До дохода 17 дней. ₴13,280 к доходу, 7 ноя.")).toBeTruthy();
+    expect(screen.queryByText(/останется|если держаться|Запас к доходу/i)).toBeNull();
+    expect(screen.queryByText("7 ноя · доход")).toBeNull();
+    expect(screen.getByTestId("runway-chart")).toBeTruthy();
     expect(screen.queryByText(/до зарплаты/)).toBeNull();
     expect(screen.queryByText(/сейчас$/)).toBeNull();
-    // The whole list of payments and the goals live in Plan: Today is the limit, one phrase, the runway
-    // and under it the «Платежи» section with the nearest payments (ЧЛ6).
+    // The whole list of payments and the goals live in Plan: Today is the limit, one phrase and the open tab.
+    // The nearest payments (ЧЛ6) and the month are one touch away, behind their tabs.
     expect(screen.queryByText("Скоро платить")).toBeNull();
     expect(screen.queryByText("Ближайший платёж")).toBeNull();
-    expect(screen.getByText("Платежи")).toBeTruthy();
-    expect(screen.getByText("1 до дохода · ₴17,000")).toBeTruthy();
-    expect(screen.getByText("Квартплата")).toBeTruthy();
-    expect(screen.getByText("через 4 дня")).toBeTruthy();
-    expect(screen.getByText("₴17,000")).toBeTruthy();
+    expect(screen.queryByText("Квартплата")).toBeNull();
+    expect(screen.queryByText("₴17,000")).toBeNull();
+    expect(screen.queryByText("₴18,220")).toBeNull();
     expect(screen.queryByRole("button", { name: "Добавить операцию" })).toBeNull();
     expect(levelOf()).toBe("arc:ok:0.72");
+    await openTab("Платежи");
+    expect(screen.getByRole("tab", { name: "Платежи", selected: true })).toBeTruthy();
+    expect(screen.queryByTestId("until-income")).toBeNull();
+    const payments = within(screen.getByTestId("payments-section"));
+    expect(within(payments.getByTestId("panel-figure")).getByText("₴17,000")).toBeTruthy();
+    expect(payments.getByText("до дохода")).toBeTruthy();
+    expect(payments.getByText("6 ноя")).toBeTruthy();
+    expect(payments.getByText("Квартплата")).toBeTruthy();
+    expect(payments.getAllByText("₴17,000")).toHaveLength(2);
+    // «через 4 дня» and the count of payments are not written.
+    expect(screen.queryByText(/через|\d до дохода/)).toBeNull();
   });
 
   it("an older server sends no runway: the screen is the limit alone", async () => {
@@ -77,10 +107,13 @@ describe("Today, normal mode", () => {
     await screen.findByText("Сегодня можно");
     expect(screen.queryByText(/^Запас/)).toBeNull();
     expect(screen.queryByText("До дохода")).toBeNull();
-    expect(screen.queryByText(/останется/)).toBeNull();
+    expect(screen.queryByText(/останется|к доходу/)).toBeNull();
     // Nor the payments (ЧЛ6): they are the runway's.
     expect(screen.queryByText("Платежи")).toBeNull();
     expect(screen.queryByText("Квартплата")).toBeNull();
+    // Н1б: the only tab left is the month's, and its row is still drawn.
+    expect(await screen.findByRole("tab", { name: "Ноябрь", selected: true })).toBeTruthy();
+    expect(tabNames()).toEqual(["Ноябрь"]);
   });
 
   it("reads the same while no income date is known", async () => {
@@ -138,6 +171,7 @@ describe("Today, normal mode", () => {
       const upcoming = [{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-11-03", kind: "obligation", currency: "UAH" }];
       const runway = { ...todayFixture().runway!, events: [{ id: "1", date: "2026-11-03", name: "Квартплата", amount: 1_700_000 }] };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })) }));
+      await openTab("Платежи");
       await fireEvent.press(await screen.findByRole("button", { name: "Квартплата, завтра, ₴17,000: отметить оплату" }));
       expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
       expect(screen.queryByText(/Завтра платёж/)).toBeNull();
@@ -148,9 +182,9 @@ describe("Today, normal mode", () => {
       const upcoming = [{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-11-02", kind: "obligation", currency: "UAH" }];
       const runway = { ...todayFixture().runway!, events: [{ id: "1", date: "2026-11-02", name: "Квартплата", amount: 1_700_000 }] };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })) }));
-      // «сегодня» is also the left end of the chart's axis: the one meant is the section's.
+      await openTab("Платежи");
       const section = within(await screen.findByTestId("payments-section"));
-      expect(section.getByText("2")).toBeTruthy();
+      expect(section.getByText("2 ноя")).toBeTruthy();
       expect(StyleSheet.flatten(section.getByText("сегодня").props.style).color).toBe(tokens.color.limit.low);
       expect(screen.queryByText(/Сегодня платёж/)).toBeNull();
     });
@@ -173,12 +207,13 @@ describe("Today, normal mode", () => {
         { id: "1", date: "2026-11-02", name: "Квартплата", amount: 1_700_000 },
       ];
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway: { ...todayFixture().runway!, events } })) }));
+      await openTab("Платежи");
       const waits = await screen.findByText("ждёт с 28 окт");
       expect(StyleSheet.flatten(waits.props.style).color).toBe(tokens.color.limit.low);
       const section = within(screen.getByTestId("payments-section"));
-      expect(section.getByText("2 до дохода · ₴17,350")).toBeTruthy();
-      expect(section.getByText("28")).toBeTruthy();
-      expect(section.getByText("окт")).toBeTruthy();
+      expect(within(section.getByTestId("panel-figure")).getByText("₴17,350")).toBeTruthy();
+      expect(section.getByLabelText("Платежи, 2 до дохода · ₴17,350")).toBeTruthy();
+      expect(section.getByText("28 окт")).toBeTruthy();
       const names = section.getAllByText(/^(Квартплата|Интернет)$/).map((t) => t.props.children);
       expect(names).toEqual(["Квартплата", "Интернет"]);
       expect(screen.queryByText(/просроч/i)).toBeNull();
@@ -188,22 +223,24 @@ describe("Today, normal mode", () => {
 
     it("a row of «Платежи» opens how that payment was paid", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+      await openTab("Платежи");
       await fireEvent.press(await screen.findByRole("button", { name: "Квартплата, через 4 дня, ₴17,000: отметить оплату" }));
       expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
       // The sheet is for that payment: its amount and day stand under the name.
       expect(screen.getByText(/^₴17,000 · /)).toBeTruthy();
     });
 
-    it("no payments before the income: no «Платежи» section", async () => {
+    it("no payments before the income: no «Платежи» tab", async () => {
       const runway = { ...todayFixture().runway!, events: [] };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway, upcoming: [] })) }));
-      await screen.findByText("До дохода");
+      await screen.findByRole("tab", { name: "Ноябрь" });
+      expect(tabNames()).toEqual(["До дохода", "Ноябрь"]);
       expect(screen.queryByText("Ближайший платёж")).toBeNull();
       expect(screen.queryByText("Платежи")).toBeNull();
       expect(screen.queryByTestId("payments-section")).toBeNull();
     });
 
-    it("no income date: no «Платежи» section; the payment is still reached through its day on the graph", async () => {
+    it("no income date: no «Платежи» tab; the payment is still reached through its day on the graph", async () => {
       const runway = { ...todayFixture().runway!, incomeOn: null };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
       const chart = await screen.findByTestId("runway-chart");
@@ -213,18 +250,36 @@ describe("Today, normal mode", () => {
       expect(screen.getByRole("button", { name: "Квартплата, ₴17,000: отметить оплату" })).toBeTruthy();
     });
 
-    it("«Платежи» stands right after «До дохода» and before the notes", async () => {
+    it("the notes stand right under the panel, whatever tab is chosen (Н1б)", async () => {
       const badCases = [{ id: "low:1", text: "Заметка о деньгах." }];
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ badCases })) }));
-      await screen.findByText("Платежи");
-      const texts = screen.getAllByText(/./).map((t) => t.props.children);
-      expect(texts.indexOf("7 ноя · доход")).toBeGreaterThan(-1);
-      expect(texts.indexOf("Платежи")).toBeGreaterThan(texts.indexOf("7 ноя · доход"));
-      expect(texts.indexOf("Заметка о деньгах.")).toBeGreaterThan(texts.indexOf("₴17,000"));
+      await screen.findByRole("tab", { name: "Ноябрь" });
+      const order = () => {
+        const texts = screen.getAllByText(/./).map((t) => t.props.children);
+        return (t: string) => {
+          const at = texts.lastIndexOf(t);
+          expect(at).toBeGreaterThan(-1);
+          return at;
+        };
+      };
+      let at = order();
+      expect(at("Ноябрь")).toBeLessThan(at("к доходу, 7 ноя"));
+      expect(at("к доходу, 7 ноя")).toBeLessThan(at("Заметка о деньгах."));
+      await openTab("Платежи");
+      at = order();
+      expect(at("Ноябрь")).toBeLessThan(at("до дохода"));
+      expect(at("₴17,000")).toBeLessThan(at("Заметка о деньгах."));
+      await openTab("Ноябрь");
+      at = order();
+      expect(at("Ноябрь")).toBeLessThan(at("потрачено"));
+      expect(at("₴3,200")).toBeLessThan(at("Заметка о деньгах."));
+      // The note is the last thing on the screen.
+      expect(at("Заметка о деньгах.")).toBe(screen.getAllByText(/./).length - 1);
     });
 
     it("a payment `upcoming` does not list is shown but opens nothing", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming: [] })) }));
+      await openTab("Платежи");
       expect(await screen.findByLabelText("Квартплата, через 4 дня, ₴17,000")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /Квартплата, через 4 дня/ })).toBeNull();
     });
@@ -243,11 +298,13 @@ describe("Today, normal mode", () => {
           upcoming: events.map((e) => ({ id: e.id, name: e.name, amount: e.amount, dueOn: e.date, kind: "obligation", currency: "UAH" })),
         });
 
-      it("three are rows, the header counts them all, and «Ещё N · ₴сумма» opens the plan", async () => {
+      it("three are rows, the figure counts them all, and «Ещё N · ₴сумма» opens the plan", async () => {
         const onOpenPlan = jest.fn();
         await renderWith(<Today onOpenActivity={noop} onOpenPlan={onOpenPlan} />, fakeApi({ today: jest.fn(async () => many()) }));
-        expect(await screen.findByText("5 до дохода · ₴23,050")).toBeTruthy();
+        await openTab("Платежи");
         const section = within(screen.getByTestId("payments-section"));
+        expect(within(section.getByTestId("panel-figure")).getByText("₴23,050")).toBeTruthy();
+        expect(section.getByLabelText("Платежи, 5 до дохода · ₴23,050")).toBeTruthy();
         expect(section.getAllByRole("button", { name: /: отметить оплату$/ })).toHaveLength(3);
         expect(section.queryByText("Телефон")).toBeNull();
         expect(section.queryByText("Спортзал")).toBeNull();
@@ -257,12 +314,14 @@ describe("Today, normal mode", () => {
 
       it("without a way to the plan «Ещё» is plain text", async () => {
         await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => many()) }));
+        await openTab("Платежи");
         expect(await screen.findByText("Ещё 2 · ₴1,250")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /^Ещё/ })).toBeNull();
       });
 
       it("the second row opens «Оплачено» for its own payment", async () => {
         await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => many()) }));
+        await openTab("Платежи");
         await fireEvent.press(await screen.findByRole("button", { name: "Интернет, через 2 дня, ₴350: отметить оплату" }));
         expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
         expect(screen.getByText(/^₴350 · /)).toBeTruthy();
@@ -525,8 +584,8 @@ describe("Today, normal mode", () => {
           expect(screen.queryByText(/₴1,000/)).toBeNull();
           expect(screen.queryByText(/−/)).toBeNull();
           expect(screen.getByLabelText("Сегодня можно ₴0. Новый лимит ₴450 действует с завтра")).toBeTruthy();
-          // «До дохода» names the limit the runway is drawn for: tomorrow's new one (ЯМ1, А23).
-          expect(screen.getByText("если держаться лимита ₴450 в день")).toBeTruthy();
+          // Н1б: the line about holding the limit left the screen; no limit is named under «До дохода».
+          expect(screen.queryByText(/если держаться/i)).toBeNull();
         });
 
         it("with some of the morning limit left, shows it and stays sand", async () => {
@@ -897,11 +956,12 @@ describe("Today, normal mode", () => {
   });
 });
 
-describe("Today, «До дохода»: the pace and the reserve in one card (А24, ЯМ1)", () => {
+describe("Today, «До дохода»: the reserve and the pace in one tab (А24, ЯМ1, Н1б)", () => {
   // The fixture's runway: the income on 7 November, ₴13,280 left at the limit.
   const pace = { avgDaily: 460_000, runOutOn: "2026-11-04", incomeOn: "2026-11-07", hint: { daily: 380_000, lastsUntil: "2026-11-05", untilIncome: 260_000 } };
   const line = "В таком темпе хватит до 4 ноя.";
-  const STEP = "Если держаться лимита — к доходу останется ₴13,280.";
+  /** What the figure's line says aloud on the fixture's day. */
+  const FIGURE = "До дохода 18 дней. ₴13,280 к доходу, 7 ноя.";
   const OPENS = "Открывает темп трат";
   const settle = () =>
     act(async () => {
@@ -916,50 +976,63 @@ describe("Today, «До дохода»: the pace and the reserve in one card (А
   const spike = { kind: "spike" as const, period: "week" as const, category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-10-27", to: "2026-11-02" };
 
   describe("a hard day", () => {
-    it("one card: the sand day by the pace first, then what is left at the limit; no separate reserve", async () => {
+    it("one tab: what is left at the limit as the figure, the sand pace line under it; the limit's line is not repeated", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()) }));
       const first = await screen.findByText(line);
       expect(StyleSheet.flatten(first.props.style).color).toBe(tokens.color.limit.low);
-      expect(screen.getByText("До дохода")).toBeTruthy();
-      // The header counts the days; the income's date stands under the axis (ЧЛ5).
-      expect(screen.getByText("18 дней")).toBeTruthy();
-      expect(screen.queryByText("7 ноя")).toBeNull();
-      const step = screen.getByText(STEP);
-      expect(StyleSheet.flatten(step.props.style).color).toBe(tokens.color.fg.muted);
+      expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+      // The figure is calm: the reserve at the limit, with the income's day in its caption.
+      expect(StyleSheet.flatten(screen.getByText("₴13,280").props.style).color).toBe(tokens.color.fg.default);
+      expect(screen.getByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(screen.queryByText("18 дней")).toBeNull();
+      // «Если держаться лимита — к доходу останется ₴X.» left the screen: the figure above and «Темп трат» say it.
+      expect(screen.queryByText(/Если держаться лимита/i)).toBeNull();
       expect(screen.queryByText("Запас к доходу")).toBeNull();
       expect(screen.queryByText(/— доход/)).toBeNull();
-      expect(screen.queryByText(/^К доходу останется/)).toBeNull();
-      // The chart and the nearest payment stay in the same card.
+      expect(screen.queryByText(/останется/)).toBeNull();
+      // The chart stays in the same tab, with nothing written under it.
       expect(screen.getByTestId("runway-chart")).toBeTruthy();
-      expect(screen.getByText("7 ноя · доход")).toBeTruthy();
+      expect(screen.queryByText("7 ноя · доход")).toBeNull();
     });
 
-    it("the card stands under the limit card, the pace above the step, the chart under both", async () => {
+    it("the tab stands under the limit, the figure above the pace line", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()) }));
       await screen.findByText(line);
       const texts = screen.getAllByText(/./).map((t) => t.props.children);
       const at = (t: string) => texts.findIndex((c) => c === t);
       expect(at("Сегодня можно")).toBeLessThan(at("До дохода"));
-      expect(at("До дохода")).toBeLessThan(at(line));
-      expect(at(line)).toBeLessThan(at("сегодня"));
+      expect(at("До дохода")).toBeLessThan(at("к доходу, 7 ноя"));
+      expect(at("к доходу, 7 ноя")).toBeLessThan(at(line));
     });
 
-    it("«18 дней ›» opens «Темп трат» with the two sentences; «Закрыть» closes it", async () => {
+    it("the pace line opens «Темп трат» with the two sentences; «Закрыть» closes it", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()) }));
-      await fireEvent.press(await screen.findByText("18 дней"));
+      await fireEvent.press(await screen.findByText(line));
       expect(await screen.findByText("Темп трат")).toBeTruthy();
       expect(screen.getByText("Последние 7 дней уходило около ₴4,600 в день. В таком темпе денег хватит до 4 ноя, а доход — 7 ноя.")).toBeTruthy();
+      // What holding the limit gives is said here, so the screen does not repeat it.
       expect(screen.getByText("Если держаться лимита ₴2,300 в день, хватит до дохода и останется ₴13,280.")).toBeTruthy();
       expect(screen.getByText("Лимит от этого не меняется.")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
       await waitFor(() => expect(screen.queryByText("Темп трат")).toBeNull());
     });
 
-    it("the top of the card tells assistive tech what it says and what it opens", async () => {
+    it("on the day the shortage came on «Темп трат» names the limit the runway is drawn for: tomorrow's new one, not the morning's (А23)", async () => {
+      // The day still runs on the morning's ₴1,000; the reserve is counted at the new ₴450 that starts tomorrow.
+      const state = { ...bridgeState(), dailyLimit: 100_000, leftToday: 60_000, level: 0.6, shortageStart: { nextLimit: 45_000 } };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin({ state })) }));
+      await fireEvent.press(await screen.findByText(line));
+      expect(await screen.findByText("Темп трат")).toBeTruthy();
+      expect(screen.getByText("Если держаться лимита ₴450 в день, хватит до дохода и останется ₴13,280.")).toBeTruthy();
+      expect(screen.queryByText(/₴1,000 в день/)).toBeNull();
+    });
+
+    it("the pace line tells assistive tech what it says and what it opens; the figure's line carries the days", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()) }));
-      const head = await screen.findByRole("button", { name: `До дохода 18 дней. ${line} ${STEP}` });
-      expect(head.props.accessibilityHint).toBe(OPENS);
-      expect(StyleSheet.flatten(head.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+      const button = await screen.findByRole("button", { name: line });
+      expect(button.props.accessibilityHint).toBe(OPENS);
+      expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+      expect(screen.getByLabelText(FIGURE)).toBeTruthy();
     });
 
     it("no category observation on a hard day, and it is not marked shown", async () => {
@@ -984,17 +1057,19 @@ describe("Today, «До дохода»: the pace and the reserve in one card (А
       const todayOnly = { ...pace, runOutOn: "2026-11-02", hint: undefined };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin({ pace: todayOnly })) }));
       expect(await screen.findByText("В таком темпе денег хватит только на сегодня.")).toBeTruthy();
-      await fireEvent.press(screen.getByText("18 дней"));
+      await fireEvent.press(screen.getByText("В таком темпе денег хватит только на сегодня."));
       expect(await screen.findByText(/хватит только на сегодня, а доход — 7 ноя\.$/)).toBeTruthy();
     });
 
-    it("money that ends even at the limit: only the pace, no «останется»", async () => {
+    it("money that ends even at the limit: what is missing in sand, then the pace; no «останется»", async () => {
       const runway = { ...todayFixture().runway!, reserve: -240_000, zeroOn: "2026-11-06" };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin({ runway })) }));
       expect(await screen.findByText(line)).toBeTruthy();
       expect(screen.queryByText(/останется/)).toBeNull();
       expect(screen.getByText("До дохода")).toBeTruthy();
-      await fireEvent.press(screen.getByText("18 дней"));
+      expect(StyleSheet.flatten(screen.getByText("₴2,400").props.style).color).toBe(tokens.color.limit.low);
+      expect(screen.getByText("не хватает")).toBeTruthy();
+      await fireEvent.press(screen.getByText(line));
       expect(await screen.findByText("Темп трат")).toBeTruthy();
       expect(screen.queryByText(/останется/)).toBeNull();
     });
@@ -1037,92 +1112,146 @@ describe("Today, «До дохода»: the pace and the reserve in one card (А
   });
 
   describe("a calm day", () => {
-    it("one answer: what is left by the income at the limit, and the limit under it; nothing opens from the date", async () => {
+    it("one answer: what is left by the income at the limit, with the income's day; nothing opens from it", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-      const answer = await screen.findByText("К доходу останется ₴13,280");
+      const answer = await screen.findByText("₴13,280");
       expect(StyleSheet.flatten(answer.props.style).color).toBe(tokens.color.fg.default);
-      const under = screen.getByText("если держаться лимита ₴1,000 в день");
-      expect(StyleSheet.flatten(under.props.style).color).toBe(tokens.color.fg.muted);
+      const caption = screen.getByText("к доходу, 7 ноя");
+      expect(StyleSheet.flatten(caption.props.style).color).toBe(tokens.color.fg.muted);
+      // Figure and caption stand on one line.
+      expect(StyleSheet.flatten(screen.getByTestId("panel-figure").props.style).flexDirection).toBe("row");
       expect(screen.getByText("До дохода")).toBeTruthy();
       expect(screen.queryByText(/В таком темпе/)).toBeNull();
-      expect(screen.queryByText("Запас к доходу")).toBeNull();
-      expect(screen.queryByRole("button", { name: /До дохода/ })).toBeNull();
-      await fireEvent.press(screen.getByText("18 дней"));
+      // The lines the figure replaced (Н1б).
+      expect(screen.queryByText(/К доходу останется|если держаться лимита|Запас к доходу/i)).toBeNull();
+      expect(screen.queryByText("18 дней")).toBeNull();
+      expect(screen.queryByRole("button", { name: /До дохода|В таком темпе/ })).toBeNull();
+      await fireEvent.press(answer);
+      await fireEvent.press(caption);
       await settle();
       expect(screen.queryByText("Темп трат")).toBeNull();
     });
 
-    it("an older server sends no pace: the calm card", async () => {
+    it("an older server sends no pace: the calm tab", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fastDay({ pace: undefined })) }));
-      expect(await screen.findByText("К доходу останется ₴13,280")).toBeTruthy();
+      expect(await screen.findByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(screen.getByText("₴13,280")).toBeTruthy();
       expect(screen.queryByText(/В таком темпе/)).toBeNull();
     });
 
-    it("money that ends even at the limit: no «останется», the reserve is named as before, in sand", async () => {
+    it("money that ends even at the limit: what is missing, in sand, with «не хватает»; nothing else is sand and nothing is red", async () => {
       const runway = { ...todayFixture().runway!, reserve: -240_000, zeroOn: "2026-11-06" };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
-      // One line under the card's own header, in sand; no second heading of the reserve.
-      const reserve = await screen.findByText("Запас к доходу −₴2,400");
-      expect(StyleSheet.flatten(reserve.props.style).color).toBe(tokens.color.limit.low);
+      // The amount itself, with no minus: the caption says what it is.
+      const missing = await screen.findByText("₴2,400");
+      expect(StyleSheet.flatten(missing.props.style).color).toBe(tokens.color.limit.low);
+      const caption = screen.getByText("не хватает");
+      expect(StyleSheet.flatten(caption.props.style).color).toBe(tokens.color.fg.muted);
       expect(screen.getByText("До дохода")).toBeTruthy();
-      expect(screen.queryByText("Запас к доходу")).toBeNull();
-      expect(screen.queryByText("−₴2,400")).toBeNull();
-      expect(screen.queryByText(/останется/)).toBeNull();
-      expect(screen.getByLabelText("До дохода 18 дней. Запас к доходу −₴2,400.")).toBeTruthy();
+      expect(screen.queryByText(/Запас к доходу|останется|к доходу,/)).toBeNull();
+      expect(screen.queryByText(/−/)).toBeNull();
+      expect(screen.getByLabelText("До дохода 18 дней. Не хватает ₴2,400.")).toBeTruthy();
+      const { limit, status } = tokens.color;
+      for (const t of screen.getAllByText(/./)) {
+        const ink = StyleSheet.flatten(t.props.style)?.color;
+        expect([limit.over, limit.overDeep, status.danger]).not.toContain(ink);
+        // Sand is the figure and its own «₴», nothing more.
+        if (ink === limit.low) expect(["₴", missing.props.children]).toContain(t.props.children);
+      }
     });
 
-    it("with no limit to hold, no «останется»: the reserve as it always was", async () => {
-      const state = { ...todayFixture().state, dailyLimit: 0, leftToday: 0, level: 0 };
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
-      const reserve = await screen.findByText("Запас к доходу ₴13,280");
-      expect(StyleSheet.flatten(reserve.props.style).color).toBe(tokens.color.fg.default);
-      expect(screen.queryByText(/останется|если держаться/)).toBeNull();
+    it("nothing left and nothing missing: «₴0» in the calm colour, with the income's day", async () => {
+      const runway = { ...todayFixture().runway!, reserve: 0 };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
+      expect(await screen.findByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(StyleSheet.flatten(within(screen.getByTestId("panel-figure")).getByText("₴0").props.style).color).toBe(tokens.color.fg.default);
+      expect(screen.queryByText("не хватает")).toBeNull();
     });
 
-    it("the top of the card is read as one piece", async () => {
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-      expect(await screen.findByLabelText("До дохода 18 дней. К доходу останется ₴13,280, если держаться лимита ₴1,000 в день.")).toBeTruthy();
-    });
-
-    it("the header counts the days the limit is spread over, in the right form (ЧЛ5)", async () => {
-      for (const [daysLeft, text] of [[1, "1 день"], [4, "4 дня"], [10, "10 дней"]] as const) {
-        const state = { ...todayFixture().state, daysLeft };
-        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
-        const days = await screen.findByText(text);
-        expect(StyleSheet.flatten(days.props.style).color).toBe(tokens.color.fg.muted);
+    it("a few kopecks under zero is not a shortage of nothing: the figure follows the money's own rounding", async () => {
+      const short = () => screen.queryByText("не хватает") !== null;
+      const ink = (figure: string) => StyleSheet.flatten(within(screen.getByTestId("panel-figure")).getByText(figure).props.style).color;
+      // −30 kopecks is «₴0» to the formatter, with no minus: calm, with the income's day.
+      const under = { ...todayFixture().runway!, reserve: -30 };
+      const first = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway: under })) }));
+      expect(await screen.findByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(short()).toBe(false);
+      expect(ink("₴0")).toBe(tokens.color.fg.default);
+      expect(screen.getByLabelText("До дохода 18 дней. ₴0 к доходу, 7 ноя.")).toBeTruthy();
+      expect(screen.queryByLabelText(/Не хватает/)).toBeNull();
+      await first.unmount();
+      // −49 is the last of that band; −50 is «−₴1» to the formatter, and so a shortage of ₴1.
+      for (const [reserve, missing] of [[-49, null], [-50, "₴1"], [-149, "₴1"], [-150, "₴2"]] as const) {
+        const runway = { ...todayFixture().runway!, reserve };
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
+        await screen.findByTestId("panel-figure");
+        expect(short()).toBe(missing !== null);
+        if (missing === null) {
+          expect(ink("₴0")).toBe(tokens.color.fg.default);
+        } else {
+          expect(ink(missing)).toBe(tokens.color.limit.low);
+          expect(screen.getByLabelText(`До дохода 18 дней. Не хватает ${missing}.`)).toBeTruthy();
+        }
+        // Never a sand or a spoken shortage of ₴0.
+        expect(screen.queryByLabelText(/Не хватает ₴0/)).toBeNull();
         await unmount();
       }
     });
 
-    it("no count of days when the server names none: the header stays, the label reads without it", async () => {
+    it("with no limit to hold, the figure is still the server's reserve", async () => {
+      const state = { ...todayFixture().state, dailyLimit: 0, leftToday: 0, level: 0 };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
+      const reserve = await screen.findByText("₴13,280");
+      expect(StyleSheet.flatten(reserve.props.style).color).toBe(tokens.color.fg.default);
+      expect(screen.getByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(screen.queryByText(/останется|если держаться|Запас/i)).toBeNull();
+    });
+
+    it("the figure's line is read as one piece", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+      expect(await screen.findByLabelText(FIGURE)).toBeTruthy();
+    });
+
+    it("the days the limit is spread over are not written, and are said aloud in the right form (ЧЛ5, Н1б)", async () => {
+      for (const [daysLeft, text] of [[1, "1 день"], [4, "4 дня"], [10, "10 дней"]] as const) {
+        const state = { ...todayFixture().state, daysLeft };
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
+        expect(await screen.findByLabelText(`До дохода ${text}. ₴13,280 к доходу, 7 ноя.`)).toBeTruthy();
+        expect(screen.queryByText(text)).toBeNull();
+        await unmount();
+      }
+    });
+
+    it("no count of days when the server names none: the label reads without it", async () => {
       const state = { ...todayFixture().state, daysLeft: 0 };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
       expect(await screen.findByText("До дохода")).toBeTruthy();
       expect(screen.queryByText(/^\d+ (день|дня|дней)$/)).toBeNull();
-      expect(screen.getByLabelText("До дохода. К доходу останется ₴13,280, если держаться лимита ₴1,000 в день.")).toBeTruthy();
+      expect(screen.getByLabelText("До дохода. ₴13,280 к доходу, 7 ноя.")).toBeTruthy();
     });
 
-    it("the section is not a card: no fill, 26 of air above its header, the header in the text's own colour", async () => {
+    it("the panel is not a card: no fill, no corner, no padding; the 26 of air stand above the tab row", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       const section = StyleSheet.flatten((await screen.findByTestId("until-income")).props.style);
       expect(section.backgroundColor).toBeUndefined();
       expect(section.borderRadius).toBeUndefined();
       expect(section.paddingHorizontal).toBeUndefined();
-      // The screen puts 12 between its rows; the section adds the rest.
-      expect(section.marginTop).toBe(26 - tokens.space.md);
-      const title = StyleSheet.flatten(screen.getByText("До дохода").props.style);
-      expect(title.fontSize).toBe(15);
-      expect(title.fontWeight).toBe("600");
-      expect(title.color).toBe(tokens.color.fg.default);
+      // The panel follows its tab row at the screen's own gap.
+      expect(section.marginTop).toBeUndefined();
+      // The screen puts 12 between its rows; the tab row adds the rest.
+      expect(StyleSheet.flatten(screen.getByTestId("today-tabs").props.style).marginTop).toBe(26 - tokens.space.md);
     });
 
-    it("with no income date, the reserve for 30 days as before, with no «До дохода»", async () => {
+    it("with no income date, the reserve for 30 days as before: the chart's own head, no figure line of ours", async () => {
       const runway = { ...todayFixture().runway!, incomeOn: null };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
       expect(await screen.findByText("Запас на 30 дней")).toBeTruthy();
       expect(screen.getByText("₴13,280")).toBeTruthy();
-      expect(screen.queryByText("До дохода")).toBeNull();
-      expect(screen.queryByText(/останется/)).toBeNull();
+      expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+      expect(screen.queryByTestId("panel-figure")).toBeNull();
+      expect(screen.queryByText(/останется|к доходу|не хватает/)).toBeNull();
+      // Nothing under the chart either.
+      expect(screen.queryByText("7 ноя")).toBeNull();
     });
 
     it("over the limit, no category observation either", async () => {
@@ -2105,72 +2234,132 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
       expect(at(PHRASE)).toBeLessThan(at("До дохода"));
     });
 
-    it("«План до дохода» stays right under the phrase, above «До дохода»", async () => {
+    it("the phrase of the day stays above the tab row (Н1б)", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ calendar }));
+      await screen.findByText(PHRASE);
+      const ids = drawnOrder();
+      expect(ids).toEqual(expect.arrayContaining([PHRASE, "today-tabs", "until-income"]));
+      expect(ids.indexOf(PHRASE)).toBeLessThan(ids.indexOf("today-tabs"));
+      expect(ids.indexOf("today-tabs")).toBeLessThan(ids.indexOf("until-income"));
+    });
+
+    it("«План до дохода» stands in the «До дохода» tab, right under the figure and above the chart (Н1б)", async () => {
+      const state = { ...bridgeState({ confirmed: true }), leftToday: 30000, level: 0.67 };
+      const runway = { ...todayFixture().runway!, reserve: -320_000, zeroOn: "2026-11-06" };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway })), calendar }));
+      await screen.findByText("План до дохода");
+      const at = order();
+      expect(at("Сегодня можно")).toBeLessThan(at("До дохода"));
+      // The way out stands next to «не хватает».
+      expect(at("не хватает")).toBe(at("План до дохода") - 1);
+      const panel = screen.getByTestId("until-income");
+      expect(within(panel).getByRole("button", { name: "План до дохода: ₴450 в день" })).toBeTruthy();
+      const drawn = drawnOrder();
+      expect(drawn).toEqual(expect.arrayContaining(["План до дохода", "runway-chart"]));
+      expect(drawn.indexOf("План до дохода")).toBeLessThan(drawn.indexOf("runway-chart"));
+      // Its text is what it was.
+      expect(within(panel).getByText("₴450 в день")).toBeTruthy();
+      // It opens the plan, as before.
+      await fireEvent.press(within(panel).getByRole("button", { name: "План до дохода: ₴450 в день" }));
+      expect(await screen.findByLabelText("Сумма в день")).toBeTruthy();
+    });
+
+    it("the plan's row belongs to its tab: another tab does not show it", async () => {
       const state = { ...bridgeState({ confirmed: true }), leftToday: 30000, level: 0.67 };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), calendar }));
       await screen.findByText("План до дохода");
-      const at = order();
-      expect(at("Сегодня можно")).toBeLessThan(at("План до дохода"));
-      expect(at("План до дохода")).toBeLessThan(at("До дохода"));
+      await openTab("Платежи");
+      expect(screen.queryByText("План до дохода")).toBeNull();
+      await openTab("До дохода");
+      expect(screen.getByText("План до дохода")).toBeTruthy();
+    });
+
+    it("an older server sends no runway: with no «До дохода» tab the plan's row stays under the phrase, still reachable", async () => {
+      const state = { ...bridgeState({ confirmed: true }), leftToday: 30000, level: 0.67 };
+      const old = todayFixture({ state });
+      delete old.runway;
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => old), calendar }));
+      expect(await screen.findByRole("button", { name: "План до дохода: ₴450 в день" })).toBeTruthy();
+      expect(screen.queryByText("До дохода")).toBeNull();
+      await screen.findByRole("tab", { name: "Ноябрь" });
+      const drawn = drawnOrder();
+      expect(drawn).toEqual(expect.arrayContaining(["План до дохода", "today-tabs"]));
+      expect(drawn.indexOf("План до дохода")).toBeLessThan(drawn.indexOf("today-tabs"));
     });
   });
 });
 
-describe("Today: the month (ЧЛ7)", () => {
-  it("shows the month's sum, average and shares from «Итоги», last on the screen: under «Платежи» and the notes", async () => {
-    const badCases = [{ id: "low:1", text: "Заметка о деньгах." }];
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ badCases })) }));
-    // Only the loaded month says its sum.
-    expect(await screen.findByText("₴18,220")).toBeTruthy();
+describe("Today: the month (ЧЛ7, Н1б)", () => {
+  it("the month is the third tab, named as the month; its panel shows the sum from «Итоги» and the two largest shares", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    // Only the loaded month has a tab.
+    await openTab("Ноябрь");
+    expect(tabNames()).toEqual(["До дохода", "Платежи", "Ноябрь"]);
+    expect(screen.getByRole("tab", { name: "Ноябрь", selected: true })).toBeTruthy();
     const section = within(screen.getByTestId("month-section"));
-    expect(section.getByText("Ноябрь")).toBeTruthy();
-    expect(section.getByText("в среднем ₴1,139 в день")).toBeTruthy();
-    expect(section.getByText("1% к октябрю")).toBeTruthy();
-    expect(section.getAllByRole("button")).toHaveLength(5);
-    expect(section.getByRole("button", { name: "Продукты, ₴8,800, 48% трат" })).toBeTruthy();
-    const texts = screen.getAllByText(/./).map((t) => t.props.children);
-    expect(texts.indexOf("Ноябрь")).toBeGreaterThan(texts.indexOf("₴17,000"));
-    // A note is a warning: the month does not push it down.
-    expect(texts.indexOf("Заметка о деньгах.")).toBeGreaterThan(texts.indexOf("₴17,000"));
-    expect(texts.indexOf("Ноябрь")).toBeGreaterThan(texts.indexOf("Заметка о деньгах."));
+    expect(section.getByText("₴18,220")).toBeTruthy();
+    expect(section.getByText("потрачено")).toBeTruthy();
+    expect(section.getByText("Продукты")).toBeTruthy();
+    expect(section.getByText("₴8,800")).toBeTruthy();
+    expect(section.getByText("Кафе и рестораны")).toBeTruthy();
+    expect(section.getByText("₴3,200")).toBeTruthy();
+    expect(section.queryByText("Транспорт")).toBeNull();
+    // No average, no comparison, no hint, nothing to choose (Н1б).
+    expect(screen.queryByText(/в среднем|% к |Нажмите/)).toBeNull();
+    expect(section.queryByRole("button")).toBeNull();
+    // The other panels are not on the screen.
+    expect(screen.queryByTestId("until-income")).toBeNull();
+    expect(screen.queryByTestId("payments-section")).toBeNull();
   });
 
   it("asks for «Итоги» of the current month once, on a day with no observation at all", async () => {
     const api = fakeApi();
     await renderWith(<Today onOpenActivity={noop} />, api);
-    await screen.findByText("₴18,220");
+    await screen.findByRole("tab", { name: "Ноябрь" });
     expect(api.insights).toHaveBeenCalledTimes(1);
     expect(api.insights).toHaveBeenCalledWith(undefined);
   });
 
-  it("a pressed share says its phrase; the names under the bar are there for the eye", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-    await fireEvent.press(await screen.findByRole("button", { name: /^Кафе и рестораны, ₴3,200/ }));
-    expect(screen.getByText("Кафе и рестораны — ₴3,200, на ₴1,100 больше, чем в октябре за те же дни")).toBeTruthy();
-    expect(screen.getByText("Продукты", HIDDEN)).toBeTruthy();
-  });
-
-  it("the header opens «Итоги» when the screen is given a way there", async () => {
+  it("the whole panel opens «Итоги» when the screen is given a way there", async () => {
     const onOpenInsights = jest.fn();
     await renderWith(<Today onOpenActivity={noop} onOpenInsights={onOpenInsights} />, fakeApi());
-    await fireEvent.press(await screen.findByRole("button", { name: /^Ноябрь\. / }));
+    await openTab("Ноябрь");
+    const panel = screen.getByRole("button", { name: /^Ноябрь\. Потрачено ₴18,220\./ });
+    expect(panel).toBe(screen.getByTestId("month-section"));
+    await fireEvent.press(panel);
     expect(onOpenInsights).toHaveBeenCalledTimes(1);
+    // A touch on a row inside it is the same touch.
+    await fireEvent.press(screen.getByText("Кафе и рестораны"));
+    expect(onOpenInsights).toHaveBeenCalledTimes(2);
   });
 
-  it("an older server has no «Итоги»: no section, the rest of the screen as it was", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights: jest.fn(async () => null) }));
+  it("without a way to «Итоги» the panel is plain", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await openTab("Ноябрь");
+    expect(within(screen.getByTestId("month-section")).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Ноябрь/ })).toBeNull();
+  });
+
+  it("an older server has no «Итоги»: no month's tab, the rest of the screen as it was", async () => {
+    const insights = jest.fn(async () => null);
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights }));
     expect(await screen.findByText("Платежи")).toBeTruthy();
     expect(screen.getByText("Сегодня можно")).toBeTruthy();
+    await waitFor(() => expect(insights).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(tabNames()).toEqual(["До дохода", "Платежи"]);
     expect(screen.queryByTestId("month-section")).toBeNull();
   });
 
-  it("a failed request for «Итоги»: no section and no error on the screen", async () => {
+  it("a failed request for «Итоги»: no month's tab and no error on the screen", async () => {
     const insights = jest.fn(async () => {
       throw new NetworkError();
     });
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights }));
     expect(await screen.findByText("Платежи")).toBeTruthy();
     await waitFor(() => expect(insights).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(tabNames()).toEqual(["До дохода", "Платежи"]);
     expect(screen.queryByTestId("month-section")).toBeNull();
     expect(screen.queryByText(/Не получилось/)).toBeNull();
   });
@@ -2179,14 +2368,18 @@ describe("Today: the month (ЧЛ7)", () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights: jest.fn(() => new Promise(() => undefined)) }));
     expect(await screen.findByText("Сегодня можно")).toBeTruthy();
     expect(screen.getByText("Платежи")).toBeTruthy();
+    expect(tabNames()).toEqual(["До дохода", "Платежи"]);
+    expect(screen.getByTestId("until-income")).toBeTruthy();
     expect(screen.queryByTestId("month-section")).toBeNull();
   });
 
-  it("a month with nothing spent has no section", async () => {
+  it("a month with nothing spent has no tab", async () => {
     const insights = jest.fn(async () => insightsFixture({ spent: 0, previousSpent: 0, categories: [] }));
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights }));
     expect(await screen.findByText("Платежи")).toBeTruthy();
     await waitFor(() => expect(insights).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(tabNames()).toEqual(["До дохода", "Платежи"]);
     expect(screen.queryByTestId("month-section")).toBeNull();
   });
 
@@ -2196,7 +2389,7 @@ describe("Today: the month (ЧЛ7)", () => {
     const insights = jest.fn(async () => insightsFixture({ subscriptions }));
     const api = fakeApi({ observation: jest.fn(async () => subs), observationShown: jest.fn(async () => subs), insights });
     await renderWith(<Today onOpenActivity={noop} />, api);
-    await screen.findByText("₴18,220");
+    await screen.findByRole("tab", { name: "Ноябрь" });
     await waitFor(() => expect(api.observation).toHaveBeenCalled());
     expect(insights).toHaveBeenCalledTimes(1);
   });
@@ -2206,6 +2399,7 @@ describe("Today: the month (ЧЛ7)", () => {
     const insights = jest.fn(() => (n++ === 0 ? Promise.resolve(insightsFixture()) : new Promise<never>(() => undefined)));
     const api = fakeApi({ insights });
     await renderWith(<Today onOpenActivity={noop} />, api);
+    await openTab("Ноябрь");
     await screen.findByText("₴18,220");
     await act(async () => {
       screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh();
@@ -2213,8 +2407,9 @@ describe("Today: the month (ЧЛ7)", () => {
     await waitFor(() => expect(insights).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("today-scroll").props.refreshControl.props.refreshing).toBe(false));
     expect(api.today).toHaveBeenCalledTimes(2);
-    // The month already on the screen stays while the new one is on its way.
+    // The month already on the screen stays while the new one is on its way, and so does the chosen tab.
     expect(screen.getByText("₴18,220")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Ноябрь", selected: true })).toBeTruthy();
   });
 });
 
@@ -2377,15 +2572,15 @@ describe("Today, the entrance (ЧЛ8)", () => {
       reduceAgain();
     });
 
-    it("plays once when the data first comes: the figure counts, the arc, the line and the rows get the key; then all is still", async () => {
+    it("plays once when the data first comes: the figure counts, the arc and the open tab's line get the key; then all is still", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       await screen.findByText("Сегодня можно");
       expect(key()).toBe(1);
       expect(counting()).toBe(true);
-      expect(rowOpacity()).toBe(0);
-      // The one payment's row, the month's bar over a second and, once the chart knows its width, the line over 1.4 s.
+      // Only what is on the screen moves (Н1б): once the chart of the open tab knows its width, its line over 1.4 s.
+      // The payments' rows and the month's bar are behind their tabs and are not drawn at all.
       await fireEvent(screen.getByTestId("runway-chart"), "layout", { nativeEvent: { layout: { width: 342, height: 112 } } });
-      expect(motion.asked().map((a) => a.duration).sort((a, b) => a - b)).toEqual([260, 1000, 1400]);
+      expect(motion.asked().map((a) => a.duration)).toEqual([1400]);
       // The amount itself is on the screen from the first frame, and it is what VoiceOver is told.
       // It keeps its place with clear ink while the count is drawn over it, out of the flow and hidden from VoiceOver.
       expect(StyleSheet.flatten(screen.getByText("₴720").props.style).color).toBe("transparent");
@@ -2401,7 +2596,7 @@ describe("Today, the entrance (ЧЛ8)", () => {
       await passTime(800);
       expect(key()).toBe(0);
       // Nothing was started again on the way, and nothing is left running.
-      expect(motion.asked()).toHaveLength(3);
+      expect(motion.asked()).toHaveLength(1);
       const frames = jest.spyOn(globalThis, "requestAnimationFrame");
       await passTime(500);
       expect(frames).not.toHaveBeenCalled();
@@ -2458,30 +2653,98 @@ describe("Today, the entrance (ЧЛ8)", () => {
       expect(counting()).toBe(false);
     });
 
-    it("the month plays its own entrance when it comes later than the rest, and again after a pull", async () => {
+    it("choosing a tab plays nothing, even while the entrance still runs; a pull that brings data plays on the open tab (Н1б)", async () => {
+      const today = jest.fn(async () => todayFixture());
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today }));
+      await screen.findByRole("tab", { name: "Ноябрь" });
+      await fireEvent(screen.getByTestId("runway-chart"), "layout", { nativeEvent: { layout: { width: 342, height: 112 } } });
+      // The entrance is on: the arc has its key and the line is being drawn.
+      expect(key()).toBe(1);
+      expect(motion.asked()).toHaveLength(1);
+
+      // «Платежи» in the middle of it: the rows are simply there.
+      await openTab("Платежи");
+      expect(rowOpacity()).toBe(1);
+      expect(motion.asked()).toHaveLength(1);
+      // The month: the sum is its amount at once and the bar is whole.
+      await openTab("Ноябрь");
+      expect(screen.getByText("₴18,220")).toBeTruthy();
+      expect(monthCounting()).toBe(false);
+      expect(motion.asked()).toHaveLength(1);
+      // Back to «До дохода»: the line is not drawn again.
+      await openTab("До дохода");
+      await fireEvent(screen.getByTestId("runway-chart"), "layout", { nativeEvent: { layout: { width: 342, height: 112 } } });
+      expect(motion.asked()).toHaveLength(1);
+      // The rest of the screen went on as it was.
+      expect(key()).toBe(1);
+      await over();
+
+      // And long after it, the same.
+      await openTab("Платежи");
+      expect(rowOpacity()).toBe(1);
+      expect(motion.asked()).toHaveLength(1);
+
+      // A pull that brings data plays the entrance of the tab that is open: the one payment's row.
+      let finish: (v: ReturnType<typeof todayFixture>) => void = noop;
+      today.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+      await act(async () => control().onRefresh());
+      await act(async () => finish(todayFixture()));
+      expect(key()).toBe(2);
+      expect(screen.getByRole("tab", { name: "Платежи", selected: true })).toBeTruthy();
+      expect(rowOpacity()).toBe(0);
+      expect(motion.asked().slice(1)).toEqual([{ duration: 260, delay: 0 }]);
+      await over();
+    });
+
+    it("the month that comes later than the rest only adds its tab; chosen, it is simply there; a pull on it plays its own entrance", async () => {
       let month: (v: ReturnType<typeof insightsFixture>) => void = noop;
       const insights = jest.fn(() => new Promise<ReturnType<typeof insightsFixture>>((r) => (month = r)));
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights }));
       await screen.findByText("Сегодня можно");
       await over();
+      expect(tabNames()).toEqual(["До дохода", "Платежи"]);
       const before = motion.asked().length;
       await act(async () => month(insightsFixture()));
-      expect(await screen.findByText("₴18,220")).toBeTruthy();
-      expect(monthCounting()).toBe(true);
-      // Only the month's bar grows; the rest of the screen stands still.
-      expect(motion.asked().slice(before)).toEqual([{ duration: 1000, delay: 0 }]);
+      // The tab appears; the open one stays open and the screen stands still.
+      expect(await screen.findByRole("tab", { name: "Ноябрь", selected: false })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+      expect(motion.asked()).toHaveLength(before);
       expect(key()).toBe(0);
       expect(counting()).toBe(false);
-      await passTime(1800);
+      // Chosen while its own key is still live: no count and no growing bar.
+      await openTab("Ноябрь");
+      expect(screen.getByText("₴18,220")).toBeTruthy();
       expect(monthCounting()).toBe(false);
+      expect(motion.asked()).toHaveLength(before);
+      await passTime(1800);
 
-      // The month's answer to a pull comes after the spinner is gone: it still plays, once.
+      // The month's answer to a pull comes after the spinner is gone: on its open tab it still plays, once.
       await act(async () => control().onRefresh());
       await waitFor(() => expect(control().refreshing).toBe(false));
       expect(monthCounting()).toBe(false);
+      const pulled = motion.asked().length;
       await act(async () => month(insightsFixture()));
       await waitFor(() => expect(monthCounting()).toBe(true));
+      // Only the month's bar grows.
+      expect(motion.asked().slice(pulled)).toEqual([{ duration: 1000, delay: 0 }]);
       await passTime(1000);
+      expect(monthCounting()).toBe(false);
+    });
+
+    it("when the month is the only tab, it plays its entrance as it comes", async () => {
+      const old = todayFixture();
+      delete old.runway;
+      let month: (v: ReturnType<typeof insightsFixture>) => void = noop;
+      const insights = jest.fn(() => new Promise<ReturnType<typeof insightsFixture>>((r) => (month = r)));
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => old), insights }));
+      await screen.findByText("Сегодня можно");
+      await over();
+      expect(screen.queryByTestId("today-tabs")).toBeNull();
+      await act(async () => month(insightsFixture()));
+      expect(await screen.findByText("₴18,220")).toBeTruthy();
+      expect(monthCounting()).toBe(true);
+      expect(motion.asked()).toEqual([{ duration: 1000, delay: 0 }]);
+      await passTime(1800);
       expect(monthCounting()).toBe(false);
     });
 
@@ -2499,7 +2762,9 @@ describe("Today, the entrance (ЧЛ8)", () => {
     await screen.findByText("Сегодня можно");
     expect(key()).toBe(0);
     expect(counting()).toBe(false);
+    await openTab("Платежи");
     expect(rowOpacity()).toBe(1);
+    await openTab("Ноябрь");
     await screen.findByText("₴18,220");
     expect(monthCounting()).toBe(false);
     await act(async () => control().onRefresh());
@@ -2507,5 +2772,125 @@ describe("Today, the entrance (ЧЛ8)", () => {
     expect(key()).toBe(0);
     expect(counting()).toBe(false);
     expect(monthCounting()).toBe(false);
+    await openTab("Платежи");
+    expect(rowOpacity()).toBe(1);
+  });
+});
+
+describe("Today, the tabs under the sum (Н1б)", () => {
+  const selected = () => screen.getAllByRole("tab").filter((t) => t.props.accessibilityState.selected).map((t) => t.props.accessibilityLabel as string);
+  const panels = () => ["until-income", "payments-section", "month-section"].filter((id) => screen.queryByTestId(id) !== null);
+
+  it("three tabs in their order, the first open; one panel at a time", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await screen.findByRole("tab", { name: "Ноябрь" });
+    expect(tabNames()).toEqual(["До дохода", "Платежи", "Ноябрь"]);
+    expect(selected()).toEqual(["До дохода"]);
+    expect(panels()).toEqual(["until-income"]);
+    await openTab("Платежи");
+    expect(selected()).toEqual(["Платежи"]);
+    expect(panels()).toEqual(["payments-section"]);
+    await openTab("Ноябрь");
+    expect(selected()).toEqual(["Ноябрь"]);
+    expect(panels()).toEqual(["month-section"]);
+    await openTab("До дохода");
+    expect(selected()).toEqual(["До дохода"]);
+    expect(panels()).toEqual(["until-income"]);
+    // The chosen tab pressed again stays chosen.
+    await openTab("До дохода");
+    expect(panels()).toEqual(["until-income"]);
+  });
+
+  it("the tabs are plain words, each tall enough to press; not the framed control", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await screen.findByRole("tab", { name: "Ноябрь" });
+    for (const tab of screen.getAllByRole("tab")) {
+      const style = StyleSheet.flatten(tab.props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+      expect(style.backgroundColor).toBeUndefined();
+      expect(style.borderWidth).toBeUndefined();
+    }
+    expect(StyleSheet.flatten(screen.getByText("До дохода").props.style).color).toBe(tokens.color.fg.strong);
+    expect(StyleSheet.flatten(screen.getByText("Платежи").props.style).color).toBe(tokens.color.fg.muted);
+  });
+
+  it("a tab exists only when its section has something to draw: the month in December is «Декабрь»", async () => {
+    const insights = jest.fn(async () => insightsFixture({ month: "2026-12", through: "2026-12-02", previous: { from: "2026-11-01", to: "2026-11-02" } }));
+    const runway = { ...todayFixture().runway!, events: [] };
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway, upcoming: [] })), insights }));
+    expect(await screen.findByRole("tab", { name: "Декабрь" })).toBeTruthy();
+    expect(tabNames()).toEqual(["До дохода", "Декабрь"]);
+  });
+
+  it("one tab left: its row is still drawn and its panel is open", async () => {
+    const runway = { ...todayFixture().runway!, events: [] };
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway, upcoming: [] })), insights: jest.fn(async () => null) }));
+    expect(await screen.findByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+    expect(tabNames()).toEqual(["До дохода"]);
+    expect(panels()).toEqual(["until-income"]);
+  });
+
+  it("no tab at all: no row and no panel, the notes still stand under the sum", async () => {
+    const old = todayFixture({ badCases: [{ id: "low:1", text: "Заметка о деньгах." }] });
+    delete old.runway;
+    const insights = jest.fn(async () => null);
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => old), insights }));
+    expect(await screen.findByText("Заметка о деньгах.")).toBeTruthy();
+    await waitFor(() => expect(insights).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByTestId("today-tabs")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(panels()).toEqual([]);
+    expect(screen.getByText("Сегодня можно")).toBeTruthy();
+  });
+
+  it("the choice lives through a refresh; a chosen tab that is gone gives way to the first, and does not come back by itself", async () => {
+    const paid = { ...todayFixture().runway!, events: [] };
+    const today = jest.fn(async () => todayFixture());
+    const client = makeClient();
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today }), client);
+    await openTab("Платежи");
+    // A refresh with the same payments: the tab stays chosen.
+    await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
+    await waitFor(() => expect(today).toHaveBeenCalledTimes(2));
+    expect(selected()).toEqual(["Платежи"]);
+    expect(panels()).toEqual(["payments-section"]);
+    // The payment is paid: no «Платежи» any more, the first tab is open.
+    today.mockImplementation(async () => todayFixture({ runway: paid, upcoming: [] }));
+    await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Платежи" })).toBeNull());
+    expect(selected()).toEqual(["До дохода"]);
+    expect(panels()).toEqual(["until-income"]);
+    // A new payment later: its tab is back, but the owner's place is where the screen put them.
+    today.mockImplementation(async () => todayFixture());
+    await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
+    expect(await screen.findByRole("tab", { name: "Платежи", selected: false })).toBeTruthy();
+    expect(selected()).toEqual(["До дохода"]);
+  });
+
+  it("a tab that appears later does not take the choice away", async () => {
+    let month: (v: ReturnType<typeof insightsFixture>) => void = noop;
+    const insights = jest.fn(() => new Promise<ReturnType<typeof insightsFixture>>((r) => (month = r)));
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ insights }));
+    await openTab("Платежи");
+    await act(async () => month(insightsFixture()));
+    expect(await screen.findByRole("tab", { name: "Ноябрь" })).toBeTruthy();
+    expect(selected()).toEqual(["Платежи"]);
+    expect(panels()).toEqual(["payments-section"]);
+  });
+
+  it("a sheet opened from a panel leaves the tab where it was", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await openTab("Платежи");
+    await fireEvent.press(screen.getByRole("button", { name: "Квартплата, через 4 дня, ₴17,000: отметить оплату" }));
+    expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
+    expect(selected()).toEqual(["Платежи"]);
+  });
+
+  it("while the screen loads there is the skeleton with its tab row, and no tabs to press", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(() => new Promise<never>(() => undefined)) }));
+    expect(await screen.findByTestId("today-skeleton")).toBeTruthy();
+    expect(screen.getByTestId("skeleton-tabs")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
   });
 });

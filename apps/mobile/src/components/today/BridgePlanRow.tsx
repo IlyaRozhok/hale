@@ -6,7 +6,9 @@ import { Icon } from "../Icon";
 const { color, space, touchMin, type } = tokens;
 
 /**
- * The «План до дохода» row under the phrase of the day, in the shortage mode with a confirmed plan.
+ * The «План до дохода» row, in the shortage mode with a confirmed plan. Since Н1б it stands in the «До дохода» tab,
+ * right under the figure, so the way out is next to «не хватает»; with no runway (an older server) there is no such
+ * tab and the screen keeps the row under the phrase of the day.
  *
  * Contract: the screen decides when the row is shown (`state.mode === "bridge"` and the plan is confirmed) and what
  * `onPress` opens (the plan's sheet); the row only shows the plan's daily amount.
@@ -28,7 +30,7 @@ export function BridgePlanRow({ dailyLimit, onPress }: { dailyLimit: number; onP
 }
 
 const styles = StyleSheet.create({
-  planRow: { minHeight: touchMin, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xs },
+  planRow: { minHeight: touchMin, flexDirection: "row", alignItems: "center", gap: space.md },
   planText: { ...type.body, color: color.fg.default, flex: 1 },
   planAmount: { ...type.body, color: color.fg.muted, fontVariant: ["tabular-nums"] },
 });

@@ -352,6 +352,44 @@ describe("Runway", () => {
     });
   });
 
+  describe("the quiet chart of «Сегодня» (Н1б)", () => {
+    it("nothing is written on it or under it: no payment's label, no figure at the end, no axis", async () => {
+      await render(<Runway runway={run()} today="2026-11-11" showHead={false} quiet />);
+      await measure();
+      expect(screen.getByTestId("runway-draw")).toBeTruthy();
+      expect(screen.queryByTestId("runway-labels", HIDDEN)).toBeNull();
+      expect(screen.queryByTestId("runway-label-7", HIDDEN)).toBeNull();
+      expect(screen.queryByTestId("runway-end", HIDDEN)).toBeNull();
+      expect(screen.queryByText("сегодня")).toBeNull();
+      expect(screen.queryByText(/доход/)).toBeNull();
+      expect(screen.queryByText(/./, HIDDEN)).toBeNull();
+    });
+
+    it("the sand «ноль» of a shortage stays, and the chart still says the whole picture in words", async () => {
+      await render(<Runway runway={shortRun()} today="2026-11-11" showHead={false} quiet />);
+      await measure();
+      expect(StyleSheet.flatten(screen.getByText("ноль 14 ноя").props.style).color).toBe(tokens.color.limit.low);
+      expect(screen.getByLabelText("Запас к доходу −₴2,400. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, ₴3,000.")).toBeTruthy();
+    });
+
+    it("a touched day still tells its note, and its payment still opens how it was paid", async () => {
+      const onPay = jest.fn();
+      await render(<Runway runway={run()} today="2026-11-11" showHead={false} quiet onPay={onPay} />);
+      await measure();
+      await touch(200);
+      expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Квартплата, ₴3,000: отметить оплату" }));
+      expect(onPay).toHaveBeenCalledWith("7");
+    });
+
+    it("with no income date it keeps its own head", async () => {
+      await render(<Runway runway={run({ incomeOn: null })} today="2026-11-11" quiet />);
+      expect(screen.getByText("Запас на 30 дней")).toBeTruthy();
+      expect(screen.getByText("₴3,100")).toBeTruthy();
+      expect(screen.queryByText("15 ноя")).toBeNull();
+    });
+  });
+
   it("on the income's day there is nothing to draw: only the figure", async () => {
     await render(<Runway runway={run({ points: [{ date: "2026-11-11", balance: 310_000 }], events: [] })} today="2026-11-11" />);
     expect(screen.getByText("₴3,100")).toBeTruthy();

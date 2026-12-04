@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { RunwayDto, TodayDto } from "@hale/contracts";
@@ -17,35 +17,44 @@ const five = [...three, event("4", "2026-12-02", 250_000, "Телефон"), eve
 const listed = (events: Event[]) => events.map((e) => due(e.id, e.date));
 const flat = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 
-describe("PaymentsSection (ЧЛ6)", () => {
+describe("PaymentsSection (ЧЛ6, Н1б)", () => {
   it("is not drawn without payments, without an income date and without a runway", async () => {
     const { rerender } = await render(<PaymentsSection runway={run([])} upcoming={[]} today={TODAY} />);
-    expect(screen.queryByText("Платежи")).toBeNull();
-    await rerender(<PaymentsSection runway={run(three, { incomeOn: null })} upcoming={listed(three)} today={TODAY} />);
-    expect(screen.queryByText("Платежи")).toBeNull();
-    await rerender(<PaymentsSection runway={null} upcoming={listed(three)} today={TODAY} />);
-    expect(screen.queryByText("Платежи")).toBeNull();
     expect(screen.queryByTestId("payments-section")).toBeNull();
+    await rerender(<PaymentsSection runway={run(three, { incomeOn: null })} upcoming={listed(three)} today={TODAY} />);
+    expect(screen.queryByTestId("payments-section")).toBeNull();
+    await rerender(<PaymentsSection runway={null} upcoming={listed(three)} today={TODAY} />);
+    expect(screen.queryByTestId("payments-section")).toBeNull();
+    expect(screen.queryByText(/./)).toBeNull();
   });
 
-  it("the header names the section and, quietly at the right, how many payments and how much", async () => {
+  it("one figure — the sum of every payment before the income — with the caption «до дохода»; no header of its own, no card", async () => {
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} />);
-    expect(flat(screen.getByText("Платежи"))).toMatchObject({ fontSize: 15, fontWeight: "600", color: color.fg.default });
-    expect(flat(screen.getByText("3 до дохода · ₴21,800")).color).toBe(color.fg.muted);
-    // 26 pt of air above, of which the screen's own gap is 12; no card and no fill.
+    const figure = within(screen.getByTestId("panel-figure"));
+    expect(flat(figure.getByText("₴21,800"))).toMatchObject({ color: color.fg.default, fontVariant: ["tabular-nums"] });
+    expect(flat(figure.getByText("до дохода")).color).toBe(color.fg.muted);
+    // The tab above names the section; the count of payments is not written, VoiceOver is told it.
+    expect(screen.queryByText("Платежи")).toBeNull();
+    expect(screen.queryByText(/\d до дохода/)).toBeNull();
+    expect(screen.getByRole("header", { name: "Платежи, 3 до дохода · ₴21,800" })).toBe(screen.getByTestId("panel-figure"));
+    // It follows the tab row at the screen's own gap.
     const section = flat(screen.getByTestId("payments-section"));
-    expect(section.marginTop).toBe(26 - tokens.space.md);
+    expect(section.marginTop).toBeUndefined();
     expect(section.backgroundColor).toBeUndefined();
   });
 
-  it("a row: the day over the short month, the name with the due words under it, the amount at the right", async () => {
+  it("the figure counts every payment, not only the rows", async () => {
+    await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} />);
+    expect(within(screen.getByTestId("panel-figure")).getByText("₴25,300")).toBeTruthy();
+    expect(screen.getByLabelText("Платежи, 5 до дохода · ₴25,300")).toBeTruthy();
+  });
+
+  it("a row is one line: the date, the name, the amount at the right", async () => {
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} />);
-    expect(flat(screen.getByText("25"))).toMatchObject({ fontSize: 17, fontWeight: "500" });
-    expect(screen.getByText("28")).toBeTruthy();
-    expect(screen.getByText("2")).toBeTruthy();
-    expect(screen.getAllByText("ноя")).toHaveLength(2);
-    expect(flat(screen.getAllByText("ноя")[0]!)).toMatchObject({ fontSize: 11, color: color.fg.subtle });
-    expect(screen.getByText("дек")).toBeTruthy();
+    // The date is one text, «25 ноя», quiet; not a day over a month.
+    for (const date of ["25 ноя", "28 ноя", "2 дек"]) expect(flat(screen.getByText(date))).toMatchObject({ color: color.fg.subtle });
+    expect(screen.queryByText("25")).toBeNull();
+    expect(screen.queryByText("ноя")).toBeNull();
     // The name stays on one line and is the one to give way; the amount is never cut.
     const name = screen.getByText("Квартплата");
     expect(name.props.numberOfLines).toBe(1);
@@ -55,21 +64,25 @@ describe("PaymentsSection (ЧЛ6)", () => {
     expect(screen.getByText("₴350")).toBeTruthy();
     expect(screen.getByText("₴4,450")).toBeTruthy();
     expect(screen.queryByText(/^Ещё/)).toBeNull();
+    // Date, name, amount — in that order in each row.
+    const texts = screen.getAllByText(/./).map((t) => t.props.children as string);
+    expect(texts.slice(texts.indexOf("28 ноя"), texts.indexOf("28 ноя") + 3)).toEqual(["28 ноя", "Интернет", "₴350"]);
   });
 
-  it("the due words: sand for today, tomorrow and a waiting payment, quiet for the rest; never red", async () => {
+  it("the due words are written only where they are sand: today, tomorrow and a waiting payment; never red", async () => {
     const events = [event("0", TODAY, 10_000, "Вода"), event("1", TODAY, 20_000, "Свет"), event("2", "2026-11-25", 30_000, "Газ"), event("3", "2026-11-28", 40_000, "Интернет")];
     const upcoming = [due("0", "2026-11-06"), due("1", TODAY), due("2", "2026-11-25"), due("3", "2026-11-28")];
     await render(<PaymentsSection runway={run(events)} upcoming={upcoming} today={TODAY} />);
     // The overdue one first, with the day it was really due at the left.
     const texts = screen.getAllByText(/./).map((t) => t.props.children as string);
     expect(texts.indexOf("Вода")).toBeLessThan(texts.indexOf("Свет"));
-    expect(texts.slice(texts.indexOf("Платежи") + 2, texts.indexOf("Вода"))).toEqual(["6", "ноя"]);
+    expect(texts[texts.indexOf("Вода") - 1]).toBe("6 ноя");
+    // Right under the name.
+    expect(texts[texts.indexOf("Вода") + 1]).toBe("ждёт с 6 ноя");
     for (const words of ["ждёт с 6 ноя", "сегодня", "завтра"]) {
       expect(flat(screen.getByText(words))).toMatchObject({ fontSize: 12, color: color.limit.low });
     }
     // The fourth is not a row.
-    expect(screen.queryByText("через 4 дня")).toBeNull();
     expect(screen.getByText("Ещё 1 · ₴400")).toBeTruthy();
     expect(screen.queryByText(/просроч/i)).toBeNull();
     for (const t of screen.getAllByText(/./)) {
@@ -77,10 +90,13 @@ describe("PaymentsSection (ЧЛ6)", () => {
     }
   });
 
-  it("a payment further away says its days quietly", async () => {
+  it("a payment further away says no «через N дня» on the screen; VoiceOver is still told when it is due", async () => {
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} />);
-    expect(flat(screen.getByText("через 4 дня")).color).toBe(color.fg.subtle);
-    expect(flat(screen.getByText("через 8 дней")).color).toBe(color.fg.subtle);
+    expect(screen.queryByText(/через/)).toBeNull();
+    expect(screen.getByLabelText("Интернет, через 4 дня, ₴350")).toBeTruthy();
+    expect(screen.getByLabelText("Рассрочка, через 8 дней, ₴4,450")).toBeTruthy();
+    // Only the one due tomorrow has words under its name.
+    expect(screen.getAllByText(/^(сегодня|завтра|ждёт с .+)$/)).toHaveLength(1);
   });
 
   it("a faint hairline between the rows, none above the first; each row is tall enough to press", async () => {
@@ -121,7 +137,6 @@ describe("PaymentsSection (ЧЛ6)", () => {
     const onOpenPlan = jest.fn();
     const onPay = jest.fn();
     await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} onPay={onPay} onOpenPlan={onOpenPlan} />);
-    expect(screen.getByText("5 до дохода · ₴25,300")).toBeTruthy();
     expect(screen.queryByText("Телефон")).toBeNull();
     expect(screen.queryByText("Спортзал")).toBeNull();
     const more = screen.getByRole("button", { name: "Ещё 2 · ₴3,500" });
