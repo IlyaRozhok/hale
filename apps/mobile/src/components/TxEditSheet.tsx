@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CashAnswerDto, CashDepositAnswerName, TransactionDto, TransactionPatch } from "@hale/contracts";
 import { useCategoryList, useChangeDepositAnswer, useEditTransaction, useSetCardCash, useSimilarCount } from "../api/queries";
@@ -101,7 +101,16 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
     setChoosing(false);
     ask({ category: key }, row.type);
   };
-  const pickType = (type: NonNullable<TransactionDto["type"]>) => (row.type === type ? ask({ type }, row.type) : save({ type }));
+  // The server undoes the answer to «Откуда наличные» with any new type (Б21), so that is asked first (ЯВ7): a
+  // system question, as before a delete, but nothing here is painted as a danger. «Оставить» saves nothing.
+  const pickType = (type: NonNullable<TransactionDto["type"]>) => {
+    if (row.type === type) return ask({ type }, row.type);
+    if (row.cashAnswer == null) return save({ type });
+    Alert.alert("Сменить тип?", "Ответ «Откуда наличные» будет снят.", [
+      { text: "Оставить", style: "cancel" },
+      { text: "Сменить", onPress: () => save({ type }) },
+    ]);
+  };
 
   // The side of its category, from the server's list; none for a system one or from an older server.
   const categoryWant = list?.find((c) => c.key === row.category)?.want;
