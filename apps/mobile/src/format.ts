@@ -93,18 +93,52 @@ export function kyivDate(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-const KYIV_PARTS = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
+/** The Kyiv clock formatter: undefined until first asked for, null when the engine would not make one. */
+let kyivParts: Intl.DateTimeFormat | null | undefined;
+
+/**
+ * Made on the first call, never while this file loads: almost every screen imports it, and an engine that rejects
+ * these options (they are tested in Node, the phone runs Hermes) must not stop the app from opening (ЯВ5а).
+ */
+function kyivFormatter(): Intl.DateTimeFormat | null {
+  if (kyivParts === undefined) {
+    try {
+      kyivParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
+    } catch {
+      kyivParts = null;
+    }
+  }
+  return kyivParts;
+}
+
+const TWO_DIGITS = /^\d{2}$/;
+
+/** A moment by the Kyiv calendar and clock; null when the engine cannot say it as a day and a 24-hour time. */
+function kyivClock(d: Date): string | null {
+  try {
+    const part: Record<string, string> = {};
+    for (const { type, value } of kyivFormatter()?.formatToParts(d) ?? []) part[type] = value;
+    const { year = "", month = "", day = "", hour = "", minute = "" } = part;
+    // A day period means the engine ignored hourCycle and counts twelve hours: "02" could be the night or the afternoon.
+    if (part.dayPeriod !== undefined || !/^\d{4}$/.test(year) || ![month, day, hour, minute].every((v) => TWO_DIGITS.test(v))) return null;
+    // An engine that counts the hours 1–24 calls the hour after midnight "24"; the day is already the new one.
+    return `${shortDate(`${year}-${month}-${day}`)}, ${hour === "24" ? "00" : hour}:${minute}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A moment on the Kyiv calendar and clock, whatever the device's own zone: "10 ноя, 14:32". The day is the one the
- * server files the moment under, so it agrees with the day headers of a list (ЯВ5).
+ * server files the moment under, so it agrees with the day headers of a list (ЯВ5). Where the engine cannot give the
+ * Kyiv clock, the device's own clock is used, as before ЯВ5; a moment that cannot be read is a dash (ЯВ5а).
  */
 export function kyivDateTime(iso: string): string {
-  const part: Record<string, string> = {};
-  for (const { type, value } of KYIV_PARTS.formatToParts(new Date(iso))) part[type] = value;
-  return `${shortDate(`${part.year}-${part.month}-${part.day}`)}, ${part.hour}:${part.minute}`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return kyivClock(d) ?? `${shortDate(localIso(d))}, ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 /** A typed balance ("1 500,50", "12.5", "0") as minor units; null for empty, negative or malformed text. */

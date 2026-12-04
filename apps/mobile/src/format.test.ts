@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   amountTone,
   cardTransferTitle,
@@ -103,6 +103,83 @@ describe("kyivDateTime", () => {
       if (before === undefined) delete process.env.TZ;
       else process.env.TZ = before;
     }
+  });
+});
+
+describe("kyivDateTime on an engine that will not give the Kyiv clock (ЯВ5а)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  /** A fresh copy of the module, loaded while `Intl.DateTimeFormat` behaves as `make` says. */
+  async function loadWith(make: () => unknown) {
+    vi.resetModules();
+    const spy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function () {
+      return make();
+    } as never);
+    return { format: await import("./format"), spy };
+  }
+
+  const refuse = () => {
+    throw new RangeError("Invalid value for option hourCycle");
+  };
+  const parts = (hour: string, extra: { type: string; value: string }[] = []) => () => ({
+    formatToParts: () => [
+      { type: "year", value: "2026" }, { type: "literal", value: "-" }, { type: "month", value: "11" }, { type: "literal", value: "-" },
+      { type: "day", value: "11" }, { type: "literal", value: ", " }, { type: "hour", value: hour }, { type: "literal", value: ":" },
+      { type: "minute", value: "30" }, ...extra,
+    ],
+  });
+
+  /** The device clock, the way the card wrote time before ЯВ5: the same instant reads differently in each zone. */
+  const DEVICE_CLOCK: Record<string, string> = {
+    "America/Los_Angeles": "10 ноя, 14:30", UTC: "10 ноя, 22:30", "Asia/Tokyo": "11 ноя, 07:30", "Pacific/Kiritimati": "11 ноя, 12:30",
+  };
+  function expectDeviceClock(kyivDateTime: (iso: string) => string) {
+    const before = process.env.TZ;
+    try {
+      for (const [zone, text] of Object.entries(DEVICE_CLOCK)) {
+        process.env.TZ = zone;
+        expect(kyivDateTime("2026-11-10T22:30:00Z")).toBe(text);
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  }
+
+  it("loads the module when the formatter cannot be created, and makes none until the first call", async () => {
+    const { format, spy } = await loadWith(refuse);
+    expect(spy).not.toHaveBeenCalled();
+    expect(format.formatMoney(1032500)).toBe("₴10,325");
+  });
+
+  it("writes the time by the device clock when the formatter cannot be created, and asks for it once", async () => {
+    const { format, spy } = await loadWith(refuse);
+    expectDeviceClock(format.kyivDateTime);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the time by the device clock when the parts cannot be read", async () => {
+    expectDeviceClock((await loadWith(() => ({ formatToParts: refuse }))).format.kyivDateTime);
+    expectDeviceClock((await loadWith(() => ({ formatToParts: () => [{ type: "literal", value: "2026-11-11, 00:30" }] }))).format.kyivDateTime);
+    expectDeviceClock((await loadWith(() => ({}))).format.kyivDateTime);
+  });
+
+  it("does not trust a twelve-hour clock from an engine that ignored hourCycle", async () => {
+    expectDeviceClock((await loadWith(parts("12", [{ type: "literal", value: " " }, { type: "dayPeriod", value: "a.m." }]))).format.kyivDateTime);
+  });
+
+  it("writes the hour after midnight as 00, never 24", async () => {
+    expect((await loadWith(parts("24"))).format.kyivDateTime("2026-11-10T22:30:00Z")).toBe("11 ноя, 00:30");
+    expect((await loadWith(parts("00"))).format.kyivDateTime("2026-11-10T22:30:00Z")).toBe("11 ноя, 00:30");
+  });
+
+  it("gives a dash for a moment that cannot be read, with or without the formatter", async () => {
+    expect(kyivDateTime("not a date")).toBe("—");
+    expect(kyivDateTime("")).toBe("—");
+    expect((await loadWith(refuse)).format.kyivDateTime("not a date")).toBe("—");
   });
 });
 
