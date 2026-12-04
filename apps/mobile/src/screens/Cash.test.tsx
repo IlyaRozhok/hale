@@ -193,6 +193,80 @@ describe("the wallet in Plan", () => {
     await waitFor(() => expect(api.startCash).toHaveBeenCalledWith({ amount: 0 }));
   });
 
+  describe("a start the server refuses because the wallet is already started (ЯВ13)", () => {
+    const SAVE_FAILED = "Не удалось сохранить. Попробуйте ещё раз.";
+    /** The form thinks the wallet is not started; the server knows it is, and says so from then on. */
+    const startedElsewhere = () => {
+      const api = fakeApi(notStarted());
+      api.startCash.mockImplementation(async () => {
+        api.cash.mockResolvedValue({ started: true, start: "2026-11-01", balance: 100_000 });
+        throw new ApiError(409);
+      });
+      return api;
+    };
+    const tryToStart = async () => {
+      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "500");
+      await press("Начать учёт");
+    };
+
+    it("reads the wallet again and shows it, without the error", async () => {
+      const api = startedElsewhere();
+      await renderWith(<Plan />, api);
+      await press(/^Наличные/);
+      await tryToStart();
+      expect(await screen.findByText("По записям ₴1,000, учёт с 1 ноя")).toBeTruthy();
+      expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+      expect(screen.queryByLabelText("Наличные сейчас")).toBeNull();
+      expect(api.startCash).toHaveBeenCalledTimes(1);
+    });
+
+    it("from «+», moves on to the operation's form", async () => {
+      const api = startedElsewhere();
+      await renderWith(menu, api);
+      await openAdd();
+      await press("Получил");
+      await tryToStart();
+      expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+      expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+      expect(screen.queryByLabelText("Наличные сейчас")).toBeNull();
+      expect(api.startCash).toHaveBeenCalledTimes(1);
+    });
+
+    it("another failure keeps the message and the form, and does not read the wallet again", async () => {
+      const api = fakeApi({ ...notStarted(), startCash: jest.fn(async () => { throw new ApiError(500); }) });
+      await renderWith(<Plan />, api);
+      await press(/^Наличные/);
+      await screen.findByLabelText("Наличные сейчас");
+      const reads = api.cash.mock.calls.length;
+      await tryToStart();
+      expect(await screen.findByText(SAVE_FAILED)).toBeTruthy();
+      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      expect(api.cash.mock.calls.length).toBe(reads);
+    });
+
+    it("when the wallet cannot be read again, says so and the next try reads it", async () => {
+      const api = fakeApi(notStarted());
+      // The first reading after the refusal fails; the ones after it answer.
+      api.startCash.mockImplementationOnce(async () => {
+        api.cash.mockRejectedValueOnce(new ApiError(500));
+        throw new ApiError(409);
+      });
+      api.startCash.mockImplementation(async () => {
+        api.cash.mockResolvedValue({ started: true, start: "2026-11-01", balance: 100_000 });
+        throw new ApiError(409);
+      });
+      await renderWith(menu, api);
+      await openAdd();
+      await press("Получил");
+      await tryToStart();
+      expect(await screen.findByText(SAVE_FAILED)).toBeTruthy();
+      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      await press("Начать учёт");
+      expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+      expect(screen.queryByText(SAVE_FAILED)).toBeNull();
+    });
+  });
+
   it("shows cash once, as its own row under money, with the wallet's balance", async () => {
     await renderWith(<Plan />, fakeApi({ ...started(), today: jest.fn(async () => todayFixture({ accounts: { own: 1_282_500, credit: 3_000_000, fop: 0, binance: 0, cash: 250_000 } })) }));
     expect(await screen.findByRole("button", { name: "Наличные" })).toBeTruthy();

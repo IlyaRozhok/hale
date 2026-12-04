@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { tokens } from "@hale/tokens";
-import { useStartCash } from "../api/queries";
+import { ApiError } from "../api/client";
+import { useCash, useStartCash } from "../api/queries";
 import { parseBalance } from "../format";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
@@ -9,11 +10,29 @@ import { PrimaryButton } from "./PrimaryButton";
 
 const { color, type } = tokens;
 
-/** Starting the wallet: what is in the pocket now. From today withdrawals stop spending the limit. */
+/**
+ * Starting the wallet: what is in the pocket now. From today withdrawals stop spending the limit.
+ *
+ * Shown only while the wallet reads as not started. The server refuses a second start with a 409: the wallet was
+ * started elsewhere and this copy is stale. Then the wallet is read again, and once it comes back started the
+ * sheet around the form shows it instead (ЯВ13); trying again would only repeat the refusal.
+ */
 export function CashStartForm() {
+  const cash = useCash();
   const start = useStartCash();
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const failed = () => setMessage("Не удалось сохранить. Попробуйте ещё раз.");
+
+  const readAgain = async () => {
+    setReading(true);
+    const { data } = await cash.refetch();
+    // Started: the sheet has replaced the form already, there is nothing left to say here.
+    if (data?.started) return;
+    setReading(false);
+    failed();
+  };
 
   const save = () => {
     const kopecks = parseBalance(amount);
@@ -22,7 +41,7 @@ export function CashStartForm() {
       return;
     }
     setMessage(null);
-    start.mutate({ amount: kopecks }, { onError: () => setMessage("Не удалось сохранить. Попробуйте ещё раз.") });
+    start.mutate({ amount: kopecks }, { onError: (e) => (e instanceof ApiError && e.status === 409 ? void readAgain() : failed()) });
   };
 
   return (
@@ -31,7 +50,7 @@ export function CashStartForm() {
       <Text style={styles.muted}>С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.</Text>
       <Field label="Наличные сейчас" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       {message && <ErrorText>{message}</ErrorText>}
-      <PrimaryButton label="Начать учёт" disabled={start.isPending} onPress={save} />
+      <PrimaryButton label="Начать учёт" disabled={start.isPending || reading} onPress={save} />
     </>
   );
 }
