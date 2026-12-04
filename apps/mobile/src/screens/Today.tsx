@@ -151,8 +151,8 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const runway = data.runway ?? null;
   // The limit the runway is drawn for: on the day the shortage came on it is tomorrow's new one, not the morning's (А23).
   const runwayLimit = nextLimit ?? state.dailyLimit;
-  // Task ЧЛ4: what the limit is made of. Null from an older server (no `state.parts`) and with no limit: then the
-  // limit section has no «Как посчитано» and its figure opens nothing.
+  // Task ЧЛ4: what the limit is made of. Null from an older server (no `state.parts`) and with no limit: then there
+  // is no «Как посчитано» and the limit section opens the calendar itself (Н1а).
   const limitParts = limitSheet(state, runway, data.date);
   const phrase = dayPhrase({
     today: data.date,
@@ -191,7 +191,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
         contentContainerStyle={[styles.content, { paddingTop: space.sm, paddingBottom: LAYOUT.tabBar + insets.bottom }]}
         refreshControl={<RefreshControl {...pull} />}
       >
-        <TodayHeader date={data.date} questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
+        <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
         <Freshness data={data} offlineSince={offlineSince} now={now()} />
         <LimitCard
           state={state}
@@ -243,7 +243,14 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
       )}
       {sheet === "limit" && limitParts && (
         // The line about the plan leads to the plan's own sheet, which takes this one's place.
-        <LimitSheet sheet={limitParts} onClose={closeSheet} onOpenPlan={state.bridge ? () => setSheet("bridge") : undefined} />
+        // So does the calendar, from the sheet's last row (Н1а).
+        <LimitSheet
+          sheet={limitParts}
+          onClose={closeSheet}
+          onOpenPlan={state.bridge ? () => setSheet("bridge") : undefined}
+          onOpenCalendar={() => setSheet("calendar")}
+          streak={data.streak ?? 0}
+        />
       )}
       <BridgeSheet open={sheet === "bridge"} data={data} onClose={closeSheet} onDone={() => closeIfOpen("bridge")} />
       <QuestionsSheet

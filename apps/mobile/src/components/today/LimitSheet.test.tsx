@@ -31,8 +31,21 @@ const model = (p: LimitPartsDto, over: Partial<DailyStateDto> = {}, reserve = 0)
   return sheet;
 };
 
-const show = (p: LimitPartsDto, over: Partial<DailyStateDto> = {}, props: { onClose?: () => void; onOpenPlan?: () => void; reserve?: number } = {}) =>
-  renderWith(<LimitSheet sheet={model(p, over, props.reserve)} onClose={props.onClose ?? (() => undefined)} onOpenPlan={props.onOpenPlan} />, fakeApi());
+const show = (
+  p: LimitPartsDto,
+  over: Partial<DailyStateDto> = {},
+  props: { onClose?: () => void; onOpenPlan?: () => void; onOpenCalendar?: () => void; streak?: number; reserve?: number } = {},
+) =>
+  renderWith(
+    <LimitSheet
+      sheet={model(p, over, props.reserve)}
+      onClose={props.onClose ?? (() => undefined)}
+      onOpenPlan={props.onOpenPlan}
+      onOpenCalendar={props.onOpenCalendar}
+      streak={props.streak}
+    />,
+    fakeApi(),
+  );
 
 /** A row by its words: the row is one element for VoiceOver, named with both its sides. */
 const row = (label: string, value: string) => screen.getByLabelText(`${label} ${value}`);
@@ -175,5 +188,44 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
     await show(parts(), {}, { onClose });
     await fireEvent.press(await screen.findByRole("button", { name: "Закрыть" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  describe("the way to the limit calendar (Н1а)", () => {
+    const lastText = () => screen.getAllByText(/./).at(-1)!.props.children as string;
+
+    it("is the last row: it names the streak and opens the calendar", async () => {
+      const onOpenCalendar = jest.fn();
+      await show(parts(), {}, { onOpenCalendar, streak: 5 });
+      const link = await screen.findByRole("button", { name: "Серия: 5 дней в лимите" });
+      expect(link.props.accessibilityHint).toBe("Открывает календарь");
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+      expect(lastText()).toBe("Серия: 5 дней в лимите");
+      await fireEvent.press(link);
+      expect(onOpenCalendar).toHaveBeenCalledTimes(1);
+    });
+
+    it("with no streak it is the calendar's name", async () => {
+      await show(parts(), {}, { onOpenCalendar: () => undefined, streak: 0 });
+      expect(await screen.findByRole("button", { name: "Календарь лимитов" })).toBeTruthy();
+      expect(screen.queryByText(/Серия/)).toBeNull();
+    });
+
+    it("stays last under the sheet's notes", async () => {
+      await show(parts(), { shortageStart: { nextLimit: 45_000 } }, { onOpenCalendar: () => undefined, streak: 1 });
+      await screen.findByText("Новый лимит ₴450 действует с завтра");
+      expect(lastText()).toBe("Серия: 1 день в лимите");
+    });
+
+    it("with nowhere to lead there is no such row", async () => {
+      await show(parts(), {}, { streak: 5 });
+      await screen.findByText("Как посчитан лимит");
+      expect(screen.queryByText(/Серия|Календарь лимитов/)).toBeNull();
+    });
+
+    it("is not red and adds no second accent", async () => {
+      await show(parts(), {}, { onOpenCalendar: () => undefined, streak: 5 });
+      const text = await screen.findByText("Серия: 5 дней в лимите");
+      expect(StyleSheet.flatten(text.props.style).color).toBe(tokens.color.fg.default);
+    });
   });
 });

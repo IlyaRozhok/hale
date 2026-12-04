@@ -18,7 +18,7 @@ jest.mock("@react-native-community/slider", () => {
 jest.mock("../metal", () => {
   const { View } = require("react-native");
   return {
-    LimitBar: ({ level, state }: { level: number; state: string }) => <View testID="limit-visual" accessibilityHint={`bar:${state}:${level}`} />,
+    LimitArc: ({ level, state }: { level: number; state: string | null }) => <View testID="limit-visual" accessibilityHint={`arc:${state ?? "none"}:${level}`} />,
   };
 });
 

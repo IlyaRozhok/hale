@@ -9,8 +9,8 @@ import { ApiError, NetworkError } from "../api/client";
 jest.mock("../metal", () => {
   const { View } = require("react-native");
   return {
-    LimitBar: ({ level, state, entrance = 0 }: { level: number; state: string; entrance?: number }) => (
-      <View testID="limit-visual" accessibilityHint={`bar:${state}:${level}`} accessibilityValue={{ text: `entrance:${entrance}` }} />
+    LimitArc: ({ level, state, entrance = 0 }: { level: number; state: string | null; entrance?: number }) => (
+      <View testID="limit-visual" accessibilityHint={`arc:${state ?? "none"}:${level}`} accessibilityValue={{ text: `entrance:${entrance}` }} />
     ),
   };
 });
@@ -41,13 +41,15 @@ const HIDDEN = { includeHiddenElements: true };
 const levelOf = () => screen.getByTestId("limit-visual", HIDDEN).props.accessibilityHint as string;
 
 describe("Today, normal mode", () => {
-  it("shows the date, the limit with what is spent of it and the reserve to the income; no lists, no dollars", async () => {
+  it("shows the limit in its arc and the reserve to the income; no date, no line under the amount, no lists, no dollars", async () => {
     const state = { ...todayFixture().state, daysLeft: 17 };
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
     expect(await screen.findByText("Сегодня можно")).toBeTruthy();
-    expect(screen.getByText("Понедельник, 2 ноября")).toBeTruthy();
+    // Н1а: the header shows no date, and on an ordinary day nothing is written under the amount.
+    expect(screen.queryByText(/Понедельник|2 ноября/)).toBeNull();
     expect(screen.getByText("₴720")).toBeTruthy();
-    expect(screen.getByText("потрачено ₴280 из ₴1,000")).toBeTruthy();
+    expect(screen.queryByText(/потрачено/i)).toBeNull();
+    expect(screen.queryByText("Как посчитано")).toBeNull();
     expect(screen.getByText("До дохода")).toBeTruthy();
     expect(screen.getByText("17 дней")).toBeTruthy();
     expect(screen.getByText("К доходу останется ₴13,280")).toBeTruthy();
@@ -65,7 +67,7 @@ describe("Today, normal mode", () => {
     expect(screen.getByText("через 4 дня")).toBeTruthy();
     expect(screen.getByText("₴17,000")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Добавить операцию" })).toBeNull();
-    expect(levelOf()).toBe("bar:ok:0.72");
+    expect(levelOf()).toBe("arc:ok:0.72");
   });
 
   it("an older server sends no runway: the screen is the limit alone", async () => {
@@ -84,7 +86,9 @@ describe("Today, normal mode", () => {
   it("reads the same while no income date is known", async () => {
     const state = { ...todayFixture().state, needsIncomeDate: true };
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })) }));
-    expect(await screen.findByText("потрачено ₴280 из ₴1,000")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Сегодня можно ₴720, из ₴1,000 на день" })).toBeTruthy();
+    expect(screen.getByText("₴720")).toBeTruthy();
+    expect(levelOf()).toBe("arc:ok:0.72");
   });
 
   it("keeps accounts off the home screen", async () => {
@@ -436,10 +440,10 @@ describe("Today, normal mode", () => {
     expect(screen.queryByText(/превыш|перерасход|красн/i)).toBeNull();
   });
 
-  it("always shows the metal bar, even if the server still has the ring saved", async () => {
+  it("always shows the limit's arc, whatever look the server still has saved", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ limitVisual: "ring" })) }));
     await screen.findByText("Сегодня можно");
-    expect(levelOf()).toBe("bar:ok:0.72");
+    expect(levelOf()).toBe("arc:ok:0.72");
   });
 
   describe("limit states", () => {
@@ -461,13 +465,13 @@ describe("Today, normal mode", () => {
       const heading = await screen.findByText("Сегодня можно");
       expect(StyleSheet.flatten(heading.props.style).color).not.toBe(tokens.color.status.danger);
       expect(screen.getByText("₴0")).toBeTruthy();
-      // Owner, 9 and 22 November: no red words on an overspent day, only the strip's spark; no overspend amount.
+      // Owner, 9 and 22 November: no red words on an overspent day, only the spark (of the strip then, of the arc now); no overspend amount.
       // ЯМ1: on a ₴0 day only tomorrow's limit; what was spent is left out.
       const line = screen.getByText("завтра снова ₴950");
       expect(screen.queryByText(/потрачено/)).toBeNull();
       expect(StyleSheet.flatten(line.props.style).color).toBe(tokens.color.fg.subtle);
       expect(screen.queryByText(/на ₴601|больше$/)).toBeNull();
-      expect(levelOf()).toBe("bar:over:0");
+      expect(levelOf()).toBe("arc:over:0");
       expect(screen.queryByText(/больше лимита|Сверх/)).toBeNull();
       expect(screen.queryByText(/^\+/)).toBeNull();
       expect(screen.queryByText(/−/)).toBeNull();
@@ -484,24 +488,24 @@ describe("Today, normal mode", () => {
       expect(screen.getByLabelText("Сегодня можно ₴0, завтра снова ₴950")).toBeTruthy();
     });
 
-    it("the metal bar is empty when nothing is left, and absent with no limit", async () => {
+    it("the arc is empty when nothing is left, whatever level the server sends", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 95000, leftToday: -100, level: 0.4 }));
       await screen.findByText("Сегодня можно");
-      // Nothing left: the strip fills and turns red; the words stay calm.
-      expect(levelOf()).toBe("bar:over:0");
+      // Nothing left: the arc is empty and only its spark is red; the words stay calm.
+      expect(levelOf()).toBe("arc:over:0");
     });
 
-    it("used up exactly: the strip says nothing is left, the words stay calm and white", async () => {
+    it("used up exactly: the arc says nothing is left, the words stay calm and white", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 95000, leftToday: 0, level: 0 }));
       const heading = await screen.findByText("Сегодня можно");
-      expect(levelOf()).toBe("bar:over:0");
+      expect(levelOf()).toBe("arc:over:0");
       expect(StyleSheet.flatten(heading.props.style).color).not.toBe(tokens.color.status.danger);
     });
 
     it("a quarter or less left turns the spark to low", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 200000, leftToday: 30000, level: 0.15 }));
       await screen.findByText("Сегодня можно");
-      expect(levelOf()).toBe("bar:low:0.15");
+      expect(levelOf()).toBe("arc:low:0.15");
     });
 
     describe("the day the shortage came on", () => {
@@ -511,10 +515,10 @@ describe("Today, normal mode", () => {
         const morningLimit = (over: Partial<DailyStateDto> = {}) =>
           start({ dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 }, ...over });
 
-        it("has a sand bar and says when the new limit starts, with no comparison of what is already spent", async () => {
+        it("has a sand spark and says when the new limit starts, with no comparison of what is already spent", async () => {
           await renderWith(<Today onOpenActivity={noop} />, morningLimit());
           expect(await screen.findByText("Новый лимит ₴450 действует с завтра")).toBeTruthy();
-          expect(levelOf()).toBe("bar:low:0");
+          expect(levelOf()).toBe("arc:low:0");
           expect(screen.getByText("₴0")).toBeTruthy();
           expect(screen.queryByText(/потрачено/i)).toBeNull();
           expect(screen.queryByText(/завтра снова/)).toBeNull();
@@ -529,18 +533,18 @@ describe("Today, normal mode", () => {
           await renderWith(<Today onOpenActivity={noop} />, morningLimit({ leftToday: 60000, level: 0.6 }));
           expect(await screen.findByText("Новый лимит ₴450 действует с завтра")).toBeTruthy();
           expect(screen.getByText("₴600")).toBeTruthy();
-          expect(levelOf()).toBe("bar:low:0.6");
+          expect(levelOf()).toBe("arc:low:0.6");
         });
       });
 
       describe("once the day's limit already is the new one", () => {
         const newLimit = (over: Partial<DailyStateDto> = {}) => start({ dailyLimit: 45000, leftToday: 15000, level: 0.33, shortageStart: {}, ...over });
 
-        it("does not say the limit starts tomorrow: the ordinary line is back, the amount is honest, the bar is sand", async () => {
+        it("does not say the limit starts tomorrow: nothing under the amount as on any day, the amount is honest, the spark is sand", async () => {
           await renderWith(<Today onOpenActivity={noop} />, newLimit());
-          expect(await screen.findByText("потрачено ₴300 из ₴450")).toBeTruthy();
-          expect(screen.getByText("₴150")).toBeTruthy();
-          expect(levelOf()).toBe("bar:low:0.33");
+          expect(await screen.findByText("₴150")).toBeTruthy();
+          expect(screen.queryByText(/потрачено/i)).toBeNull();
+          expect(levelOf()).toBe("arc:low:0.33");
           expect(screen.queryByText(/действует с завтра/)).toBeNull();
           expect(screen.getByLabelText("Сегодня можно ₴150, из ₴450 на день")).toBeTruthy();
         });
@@ -550,36 +554,38 @@ describe("Today, normal mode", () => {
           expect(await screen.findByText("завтра снова ₴450")).toBeTruthy();
           expect(screen.queryByText(/больше$/)).toBeNull();
           expect(screen.getByText("₴0")).toBeTruthy();
-          expect(levelOf()).toBe("bar:low:0");
+          expect(levelOf()).toBe("arc:low:0");
           expect(screen.queryByText(/действует с завтра/)).toBeNull();
         });
       });
 
-      it("with no limit yet there is no bar and no word about tomorrow", async () => {
+      it("with no limit yet the arc is its track alone, with no spark, and there is no word about tomorrow", async () => {
         await renderWith(<Today onOpenActivity={noop} />, start({ dailyLimit: 0, leftToday: 0, shortageStart: { nextLimit: 45000 } }));
         expect(await screen.findByText("Лимит появится, когда вы подтвердите план.")).toBeTruthy();
-        expect(screen.queryByTestId("limit-visual", HIDDEN)).toBeNull();
+        expect(levelOf()).toBe("arc:none:0");
         expect(screen.queryByText(/действует с завтра/)).toBeNull();
       });
 
       it("the next day is an ordinary one: over the limit is red again", async () => {
         await renderWith(<Today onOpenActivity={noop} />, start({ dailyLimit: 45000, leftToday: -31000 }));
         expect(await screen.findByText("завтра снова ₴450")).toBeTruthy();
-        expect(levelOf()).toBe("bar:over:0");
+        expect(levelOf()).toBe("arc:over:0");
         expect(screen.queryByText(/действует с завтра/)).toBeNull();
       });
     });
 
-    it("no limit, no bar", async () => {
+    it("no limit: the arc's track alone, no spark", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 0, leftToday: 0, level: 0 }));
       await screen.findByText("Сегодня можно");
-      expect(screen.queryByTestId("limit-visual", HIDDEN)).toBeNull();
+      expect(levelOf()).toBe("arc:none:0");
     });
 
-    it("shows what was spent today", async () => {
+    it("the arc shows how much of the day is left; what was spent is not written on the screen (Н1а)", async () => {
       await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 200000, leftToday: 124000, level: 0.62 }));
-      expect(await screen.findByText("потрачено ₴760 из ₴2,000")).toBeTruthy();
-      expect(levelOf()).toBe("bar:ok:0.62");
+      expect(await screen.findByText("₴1,240")).toBeTruthy();
+      expect(screen.queryByText(/потрачено/i)).toBeNull();
+      expect(screen.getByLabelText("Сегодня можно ₴1,240, из ₴2,000 на день")).toBeTruthy();
+      expect(levelOf()).toBe("arc:ok:0.62");
     });
 
     it("the limit card itself opens the calendar; no week row on the screen", async () => {
@@ -702,7 +708,7 @@ describe("Today, normal mode", () => {
       expect((await screen.findByRole("button", { name: /^Сегодня можно/ })).props.accessibilityHint).toBe("Открывает календарь. Серия: 5 дней в лимите");
     });
 
-    it("says the line under the bar opens the calendar while there is no streak (ЯМ7)", async () => {
+    it("says the limit section opens the calendar while there is no streak (ЯМ7)", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       expect((await screen.findByRole("button", { name: /^Сегодня можно/ })).props.accessibilityHint).toBe("Открывает календарь");
     });
@@ -1899,7 +1905,7 @@ describe("Today, loading and offline", () => {
     expect(await screen.findByText(/Нет связи/)).toBeTruthy();
     expect(screen.getByText(/Показаны данные от 2 ноя, 08:30\./)).toBeTruthy();
     expect(screen.getByText("₴720")).toBeTruthy();
-    expect(levelOf()).toBe("bar:ok:0.72");
+    expect(levelOf()).toBe("arc:ok:0.72");
   });
 
   it("a stale bank sync keeps the limit and shows when it last updated", async () => {
@@ -1907,7 +1913,7 @@ describe("Today, loading and offline", () => {
     await renderWith(<Today onOpenActivity={noop} now={() => new Date(2026, 10, 3, 12, 0)} />, fakeApi({ today: jest.fn(async () => stale) }));
     expect(await screen.findByText(/Банк обновлялся 1 ноя, 21:10\. Показаны последние данные\./)).toBeTruthy();
     expect(screen.getByText("₴720")).toBeTruthy();
-    expect(levelOf()).toBe("bar:ok:0.72");
+    expect(levelOf()).toBe("arc:ok:0.72");
   });
 
   it("a stale sync with no sync yet says so", async () => {
@@ -1918,13 +1924,11 @@ describe("Today, loading and offline", () => {
   });
 });
 
-describe("Today, settings and the calendar chevron (ЯМ7)", () => {
+describe("Today, the header and settings (ЯМ7, Н1а)", () => {
   const withState = (over: Partial<DailyStateDto>) => {
     const fixture = todayFixture();
     return fakeApi({ today: jest.fn(async () => ({ ...fixture, state: { ...fixture.state, ...over } })) });
   };
-  const chevron = () => screen.getByTestId("limit-chevron", HIDDEN);
-
   it("opens settings from the profile button next to the bell and closes them", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
     await screen.findByText("Сегодня можно");
@@ -1961,42 +1965,32 @@ describe("Today, settings and the calendar chevron (ЯМ7)", () => {
     expect(await screen.findByText("Сколько тратить в месяц")).toBeTruthy();
   });
 
-  it("puts a quiet chevron at the right of the line under the bar, hidden from VoiceOver", async () => {
+  it("the header shows no date; the bell and the profile button stay, and the row is as tall as they are (Н1а)", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-    const line = await screen.findByText("потрачено ₴280 из ₴1,000");
-    const row = screen.getByTestId("limit-line", HIDDEN);
-    // The row centres the chevron against the line; the line takes what is left and wraps, the chevron keeps its size.
-    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: "row", alignItems: "center" });
-    expect(StyleSheet.flatten(line.props.style)).toMatchObject({ flex: 1 });
-    expect(within(row).getByText("потрачено ₴280 из ₴1,000")).toBeTruthy();
-    expect(within(row).getByTestId("limit-chevron", HIDDEN)).toBeTruthy();
-    expect(chevron().props.accessibilityElementsHidden).toBe(true);
-    expect(chevron().props.importantForAccessibility).toBe("no-hide-descendants");
-    // No new words in the section.
-    expect(screen.queryByText(/календар/i)).toBeNull();
+    await screen.findByText("Сегодня можно");
+    expect(screen.queryByText(/Понедельник|2 ноября/)).toBeNull();
+    const bell = screen.getByLabelText("Вопросов нет");
+    const profile = screen.getByRole("button", { name: "Настройки" });
+    expect(StyleSheet.flatten(bell.props.style).minHeight).toBe(tokens.touchMin);
+    expect(StyleSheet.flatten(profile.props.style).minHeight).toBe(tokens.touchMin);
+    // Nothing is written in the header's row: the buttons stand at its right.
+    let row = bell.parent;
+    while (row && StyleSheet.flatten(row.props.style)?.justifyContent !== "flex-end") row = row.parent;
+    expect(row).toBeTruthy();
+    expect(within(row!).queryAllByText(/./)).toHaveLength(0);
   });
 
-  it("keeps the chevron beside «завтра снова»", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 95000, leftToday: -60100, level: 0 }));
-    await screen.findByText("завтра снова ₴950");
-    expect(within(screen.getByTestId("limit-line", HIDDEN)).getByText("завтра снова ₴950")).toBeTruthy();
-    expect(chevron()).toBeTruthy();
-  });
-
-  it("keeps the chevron beside the long note about the new limit", async () => {
-    await renderWith(
-      <Today onOpenActivity={noop} />,
-      withState({ ...bridgeState(), level: 0, dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 } }),
-    );
-    await screen.findByText("Новый лимит ₴450 действует с завтра");
-    expect(within(screen.getByTestId("limit-line", HIDDEN)).getByText("Новый лимит ₴450 действует с завтра")).toBeTruthy();
-    expect(chevron()).toBeTruthy();
-  });
-
-  it("has no chevron with no limit: there is no line under a bar", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 0, leftToday: 0, level: 0 }));
+  it.each([
+    ["an ordinary day", {}],
+    ["nothing left", { dailyLimit: 95000, leftToday: -60100, level: 0 }],
+    ["the day the shortage came on", { ...bridgeState(), level: 0, dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 } }],
+    ["no limit", { dailyLimit: 0, leftToday: 0, level: 0 }],
+  ])("%s: the limit section has no line with a chevron and no word about the calendar (Н1а)", async (_name, state) => {
+    await renderWith(<Today onOpenActivity={noop} />, withState(state));
     await screen.findByText("Сегодня можно");
     expect(screen.queryByTestId("limit-chevron", HIDDEN)).toBeNull();
+    expect(screen.queryByTestId("limit-line", HIDDEN)).toBeNull();
+    expect(within(screen.getByTestId("limit-section", HIDDEN)).queryByText(/календар|Серия/i)).toBeNull();
   });
 });
 
@@ -2013,7 +2007,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     await screen.findByText("Сегодня можно");
     const section = screen.getByTestId("limit-section", HIDDEN);
     expect(within(section).getByText("Сегодня можно")).toBeTruthy();
-    for (let node: typeof section | null = screen.getByText("потрачено ₴280 из ₴1,000"); node && node !== section.parent; node = node.parent) {
+    for (let node: typeof section | null = screen.getByText("₴720"); node && node !== section.parent; node = node.parent) {
       const style = StyleSheet.flatten(node.props.style) ?? {};
       expect(style.backgroundColor).toBeUndefined();
       expect(style.borderRadius).toBeUndefined();
@@ -2029,31 +2023,34 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     expect(StyleSheet.flatten(sign.props.style)).toMatchObject({ fontSize: 30, color: tokens.color.fg.subtle });
   });
 
-  it("the heading and the figure are not the way into the calendar", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-    await fireEvent.press(await screen.findByText("Сегодня можно"));
-    await fireEvent.press(screen.getByText("₴720"));
-    expect(calendarOpen()).toBe(false);
-    expect(within(calendarButton()).queryByText("₴720")).toBeNull();
-    expect(within(calendarButton()).queryByText("Сегодня можно")).toBeNull();
-  });
-
-  it("the bar opens the calendar", async () => {
+  it("the heading and the figure stand inside the one button; with nothing to explain, touching the figure opens the calendar (Н1а)", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
     await screen.findByText("Сегодня можно");
-    await fireEvent.press(screen.getByTestId("limit-visual", HIDDEN));
+    expect(within(calendarButton()).getByText("₴720")).toBeTruthy();
+    expect(within(calendarButton()).getByText("Сегодня можно")).toBeTruthy();
+    expect(calendarOpen()).toBe(false);
+    await fireEvent.press(screen.getByText("₴720"));
     expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
   });
 
-  it("the line under the bar opens the calendar and is a touch target of 44 pt", async () => {
+  it("the whole arc opens the calendar, and the arc itself is inside the button", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-    await fireEvent.press(await screen.findByText("потрачено ₴280 из ₴1,000"));
+    await screen.findByText("Сегодня можно");
+    expect(within(calendarButton()).getByTestId("limit-visual", HIDDEN)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("limit-dial", HIDDEN));
     expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
-    expect(within(calendarButton()).getByText("потрачено ₴280 из ₴1,000")).toBeTruthy();
-    expect(StyleSheet.flatten(calendarButton().props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
   });
 
-  it("is one button for VoiceOver: the bar is a second place to touch, not a second button", async () => {
+  it("the button is far larger than a touch target of 44 pt, and nothing is written under the amount", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await screen.findByText("Сегодня можно");
+    const style = StyleSheet.flatten(calendarButton().props.style);
+    expect(style.minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+    expect(style.width).toBeGreaterThanOrEqual(tokens.touchMin);
+    expect(within(calendarButton()).queryByText(/потрачено/i)).toBeNull();
+  });
+
+  it("is one button for VoiceOver", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
     await screen.findByText("Сегодня можно");
     expect(screen.getAllByRole("button", { name: /^Сегодня можно/ })).toHaveLength(1);
@@ -2062,24 +2059,25 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
   it.each([
     ["nothing left", { dailyLimit: 95000, leftToday: -60100, level: 0 }, "завтра снова ₴950"],
     ["the day the shortage came on", { ...bridgeState(), level: 0, dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 } }, "Новый лимит ₴450 действует с завтра"],
-  ])("%s: the line opens the calendar, the figure does not", async (_name, state, line) => {
+  ])("%s: the line stands under the amount inside the button, and touching it opens the calendar", async (_name, state, line) => {
     await renderWith(<Today onOpenActivity={noop} />, withState(state));
     await screen.findByText(line);
-    await fireEvent.press(screen.getByText("₴0"));
+    expect(within(calendarButton()).getByText("₴0")).toBeTruthy();
+    expect(within(calendarButton()).getByText(line)).toBeTruthy();
     expect(calendarOpen()).toBe(false);
     await fireEvent.press(screen.getByText(line));
     expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
   });
 
-  it("with no limit the note under the figure still opens the calendar; there is no bar", async () => {
+  it("with no limit the note under the arc still opens the calendar; the arc is its track alone", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 0, leftToday: -60100, level: 0 }));
     const note = await screen.findByText("До следующего дохода свободных денег нет.");
-    expect(screen.queryByTestId("limit-visual", HIDDEN)).toBeNull();
+    expect(levelOf()).toBe("arc:none:0");
     expect(calendarButton().props.accessibilityHint).toBe("Открывает календарь");
     expect(calendarButton().props.accessibilityLabel).toBe("Сегодня можно ₴0. До следующего дохода свободных денег нет.");
     expect(within(calendarButton()).getByText("Потрачено ₴601")).toBeTruthy();
     expect(StyleSheet.flatten(calendarButton().props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
-    await fireEvent.press(screen.getByText("₴0"));
+    expect(within(calendarButton()).getByText("₴0")).toBeTruthy();
     expect(calendarOpen()).toBe(false);
     await fireEvent.press(note);
     expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
@@ -2103,7 +2101,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ calendar }));
       await screen.findByText(PHRASE);
       const at = order();
-      expect(at("потрачено ₴280 из ₴1,000")).toBeLessThan(at(PHRASE));
+      expect(at("Сегодня можно")).toBeLessThan(at(PHRASE));
       expect(at(PHRASE)).toBeLessThan(at("До дохода"));
     });
 
@@ -2112,7 +2110,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), calendar }));
       await screen.findByText("План до дохода");
       const at = order();
-      expect(at("потрачено ₴150 из ₴450")).toBeLessThan(at("План до дохода"));
+      expect(at("Сегодня можно")).toBeLessThan(at("План до дохода"));
       expect(at("План до дохода")).toBeLessThan(at("До дохода"));
     });
   });
@@ -2238,25 +2236,26 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     const fixture = todayFixture();
     return fakeApi({ today: jest.fn(async () => ({ ...fixture, state: { ...fixture.state, ...over } })) });
   };
-  const chip = () => screen.getByRole("button", { name: "Как посчитано" });
+  /** The limit section: the arc with the sum in it, one button (Н1а). */
+  const sum = () => screen.getByRole("button", { name: /^Сегодня можно/ });
   const sheetOpen = () => screen.queryByText("Как посчитан лимит") !== null;
   const calendarOpen = () => screen.queryByText("Ноябрь 2026") !== null;
 
-  it("the «Как посчитано» button stands beside the line and opens the sheet", async () => {
+  it("touching the sum opens the sheet; neither «Как посчитано» nor what was spent is written on the screen (Н1а)", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ parts }));
-    const line = await screen.findByText("потрачено ₴280 из ₴1,000");
-    expect(chip().props.accessibilityHint).toBe("Открывает расчёт лимита");
-    expect(StyleSheet.flatten(chip().props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
-    expect(within(screen.getByTestId("limit-section", HIDDEN)).getByText("Как посчитано")).toBeTruthy();
-    // The line gives the button its place: it no longer stretches, and its chevron stays beside its words.
-    expect(StyleSheet.flatten(line.props.style)).toMatchObject({ flexShrink: 1 });
-    expect(StyleSheet.flatten(line.props.style).flex).toBeUndefined();
+    await screen.findByText("₴720");
+    expect(sum().props.accessibilityHint).toBe("Открывает расчёт лимита");
+    expect(sum().props.accessibilityLabel).toBe("Сегодня можно ₴720, из ₴1,000 на день");
+    expect(StyleSheet.flatten(sum().props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+    expect(screen.queryByText("Как посчитано")).toBeNull();
+    expect(screen.queryByText(/потрачено/i)).toBeNull();
     expect(sheetOpen()).toBe(false);
-    await fireEvent.press(chip());
+    await fireEvent.press(sum());
     expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
     expect(screen.getByLabelText("Свои деньги на утро ₴23,700")).toBeTruthy();
     expect(screen.getByLabelText("платежи и возврат займов до дохода −₴17,000")).toBeTruthy();
     expect(screen.getByLabelText("Свободное — на 5 дней по ₴1,000 в день")).toBeTruthy();
+    // What the screen's line used to say is here.
     expect(screen.getByLabelText("Потрачено сегодня −₴280")).toBeTruthy();
     // The total is the figure of the screen.
     expect(screen.getByLabelText("Сегодня можно ₴720")).toBeTruthy();
@@ -2265,48 +2264,65 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     await waitFor(() => expect(sheetOpen()).toBe(false));
   });
 
-  it("the figure opens the sheet too, and is not a second button for VoiceOver", async () => {
+  it("the figure and the heading are inside that button: touching either opens the sheet, and VoiceOver has one button", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ parts }));
     await fireEvent.press(await screen.findByText("₴720"));
     expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
     expect(calendarOpen()).toBe(false);
-    expect(screen.getAllByRole("button", { name: "Как посчитано" })).toHaveLength(1);
-    const press = screen.getByTestId("limit-figure", HIDDEN);
-    expect(press.props.accessible).toBe(false);
-    expect(StyleSheet.flatten(press.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+    expect(screen.getAllByRole("button", { name: /^Сегодня можно/ })).toHaveLength(1);
+    expect(within(sum()).getByText("Сегодня можно")).toBeTruthy();
+    expect(screen.queryByTestId("limit-figure", HIDDEN)).toBeNull();
   });
 
-  it("the heading is not a way into the sheet; the bar and the line still open the calendar", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, withState({ parts }));
-    await fireEvent.press(await screen.findByText("Сегодня можно"));
+  it("the calendar opens from the sheet's last row, in the sheet's place (Н1а)", async () => {
+    const fixture = todayFixture({ streak: 5 });
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => ({ ...fixture, state: { ...fixture.state, parts } })) }));
+    await fireEvent.press(await screen.findByText("₴720"));
+    expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
+    expect(calendarOpen()).toBe(false);
+    const link = screen.getByRole("button", { name: "Серия: 5 дней в лимите" });
+    expect(link.props.accessibilityHint).toBe("Открывает календарь");
+    await fireEvent.press(link);
+    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    await waitFor(() => expect(sheetOpen()).toBe(false));
+    // The calendar closes as before, back to the screen.
+    await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(calendarOpen()).toBe(false));
     expect(sheetOpen()).toBe(false);
-    expect(screen.getAllByRole("button", { name: /^Сегодня можно/ })).toHaveLength(1);
-    await fireEvent.press(screen.getByText("потрачено ₴280 из ₴1,000"));
+  });
+
+  it("with no streak the sheet's last row is «Календарь лимитов»", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, withState({ parts }));
+    await fireEvent.press(await screen.findByText("₴720"));
+    await screen.findByText("Как посчитан лимит");
+    await fireEvent.press(screen.getByRole("button", { name: "Календарь лимитов" }));
+    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+  });
+
+  it("an older server sends no parts: no sheet, and the sum opens the calendar, so it stays reachable (Н1а)", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+    await screen.findByText("₴720");
+    expect(screen.queryByText("Как посчитано")).toBeNull();
+    expect(sum().props.accessibilityHint).toBe("Открывает календарь");
+    await fireEvent.press(screen.getByText("₴720"));
     expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
     expect(sheetOpen()).toBe(false);
   });
 
-  it("an older server sends no parts: no button, the figure is plain, no sheet", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi());
-    await screen.findByText("потрачено ₴280 из ₴1,000");
-    expect(screen.queryByText("Как посчитано")).toBeNull();
-    expect(screen.queryByTestId("limit-figure", HIDDEN)).toBeNull();
-    await fireEvent.press(screen.getByText("₴720"));
-    expect(sheetOpen()).toBe(false);
-  });
-
-  it("with no limit there is nothing to explain: no button even with parts", async () => {
+  it("with no limit there is nothing to explain: the sum opens the calendar even with parts", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ dailyLimit: 0, leftToday: 0, level: 0, parts: { ...parts, own: 1_870_000, free: 0, share: 0, rule: "floor", dailyLimit: 0 } }));
     await screen.findByText("До следующего дохода свободных денег нет.");
     expect(screen.queryByText("Как посчитано")).toBeNull();
+    expect(sum().props.accessibilityHint).toBe("Открывает календарь");
     await fireEvent.press(screen.getByText("₴0"));
+    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
     expect(sheetOpen()).toBe(false);
   });
 
-  it("an overspent day: the button stays beside «завтра снова», and the sheet's total is the screen's «₴0»", async () => {
+  it("an overspent day: the sum with «завтра снова» under it opens the sheet, and the sheet's total is the screen's «₴0»", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ leftToday: -60_100, level: 0, parts }));
     await screen.findByText("завтра снова ₴1,000");
-    await fireEvent.press(chip());
+    await fireEvent.press(sum());
     expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
     expect(screen.getByLabelText("Потрачено сегодня −₴1,601")).toBeTruthy();
     expect(screen.getByLabelText("Сегодня можно ₴0")).toBeTruthy();
@@ -2315,7 +2331,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
   it("the day the shortage came on: the sheet says the new limit from tomorrow", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ ...bridgeState(), level: 0, dailyLimit: 100000, leftToday: -1000000, shortageStart: { nextLimit: 45000 }, parts }));
     await screen.findByText("Новый лимит ₴450 действует с завтра");
-    await fireEvent.press(chip());
+    await fireEvent.press(sum());
     expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
     expect(screen.getAllByText("Новый лимит ₴450 действует с завтра")).toHaveLength(2);
     expect(screen.getByLabelText("Сегодня можно ₴0")).toBeTruthy();
@@ -2325,7 +2341,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     const plan = { ...parts, own: 673_000, free: -1_197_000, share: -239_400, rule: "plan" as const, dailyLimit: 45_000 };
     await renderWith(<Today onOpenActivity={noop} />, withState({ ...bridgeState({ confirmed: true }), parts: plan }));
     await screen.findByText("Сегодня можно");
-    await fireEvent.press(chip());
+    await fireEvent.press(sum());
     expect(await screen.findByText("Свободных денег до дохода нет. Лимит — сумма из плана до дохода.")).toBeTruthy();
     expect(screen.queryByText(/на утро/)).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "План до дохода ₴450 в день" }));
@@ -2336,7 +2352,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
 
 describe("Today, the entrance (ЧЛ8)", () => {
   const control = () => screen.getByTestId("today-scroll").props.refreshControl.props as { refreshing: boolean; onRefresh: () => void };
-  /** The entrance key the limit's strip was last given: 0 when nothing plays. */
+  /** The entrance key the limit's arc was last given: 0 when nothing plays. */
   const key = () => Number((screen.getByTestId("limit-visual", HIDDEN).props.accessibilityValue as { text: string }).text.split(":")[1]);
   const counting = () => screen.queryByTestId("limit-count", HIDDEN) !== null;
   const monthCounting = () => screen.queryByTestId("month-count", HIDDEN) !== null;
@@ -2361,7 +2377,7 @@ describe("Today, the entrance (ЧЛ8)", () => {
       reduceAgain();
     });
 
-    it("plays once when the data first comes: the figure counts, the strip, the line and the rows get the key; then all is still", async () => {
+    it("plays once when the data first comes: the figure counts, the arc, the line and the rows get the key; then all is still", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi());
       await screen.findByText("Сегодня можно");
       expect(key()).toBe(1);

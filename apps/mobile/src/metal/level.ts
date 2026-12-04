@@ -49,14 +49,14 @@ export function stepLevel(current: number, target: number, dtSeconds: number, re
   return Math.abs(to - next) < 1e-4 ? to : next;
 }
 
-/** Seconds the strip takes to grow to its length when the screen opens (task ЧЛ8). */
+/** Seconds the limit's arc takes to grow to its length when the screen opens (task ЧЛ8). */
 export const GROW_SECONDS = ENTRANCE.barMs / 1000;
 
 /** The longest frame the growth counts: a slow first frame must not eat the beginning of it. */
 const GROW_FRAME = 0.05;
 
 /**
- * The share of its length the strip shows `seconds` after its entrance began: 0 at the start, 1 from
+ * The share of its length the arc shows `seconds` after its entrance began: 0 at the start, 1 from
  * `GROW_SECONDS` on. Ease-out, so it never overshoots. Anything that is not a time counts as grown.
  */
 export function growLevel(seconds: number): number {
