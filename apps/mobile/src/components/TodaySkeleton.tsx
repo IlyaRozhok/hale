@@ -24,8 +24,8 @@ const FIGURE_LINE = 32;
  * one panel — «До дохода», the tab the screen opens on (the figure's line and the chart; task Н1б).
  *
  * No place is kept for a line under the sum (task Н1г): since Н1в an ordinary day has none. On a day with an action
- * line or an observation (`DayPhraseRow`) the loaded screen is taller by that row (`touchMin` and the screen's gap),
- * so the tab row moves down by it when the data arrives; that is accepted.
+ * line (`DayPhraseRow`) the loaded screen is taller by that row (`touchMin` and the screen's gap), so the tab row
+ * moves down by it when the data arrives; that is accepted.
  *
  * Contract: no card and no fill but the bars themselves — the loaded sections stand on the screen with none. Each
  * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. The panel is sized

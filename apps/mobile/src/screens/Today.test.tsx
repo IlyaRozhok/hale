@@ -157,18 +157,8 @@ describe("Today, normal mode", () => {
       expect(calendar).not.toHaveBeenCalled();
     });
 
-    it("an overspent yesterday is not said either, nor a step closer to the limit", async () => {
-      const calendar = jest.fn(async (month: string) =>
-        calendarFixture({
-          month,
-          today: "2026-11-05",
-          days: [
-            { date: "2026-11-03", limit: 230_000, spent: 460_000, status: "far_over" as const },
-            { date: "2026-11-04", limit: 230_000, spent: 360_000, status: "far_over" as const },
-          ],
-        }),
-      );
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ date: "2026-11-05", streak: 5 })), calendar }));
+    it("a streak is not said either, nor a word about the days before", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ date: "2026-11-05", streak: 5 })) }));
       await screen.findByRole("tab", { name: "Ноябрь" });
       await act(async () => undefined);
       expect(screen.queryByTestId("day-phrase")).toBeNull();
@@ -177,7 +167,7 @@ describe("Today, normal mode", () => {
 
     it("a waiting question is said, and opens the questions", async () => {
       const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
-      const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })), calendar: jest.fn(async (month: string) => yesterdayWithin(month)) });
+      const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
       await renderWith(<Today onOpenActivity={noop} />, api);
       await fireEvent.press(await screen.findByText("1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее."));
       expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
@@ -1140,7 +1130,7 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       const { limit, status } = tokens.color;
       for (const t of screen.getAllByText(/./)) {
         const ink = StyleSheet.flatten(t.props.style)?.color;
-        expect([limit.over, limit.overDeep, status.danger]).not.toContain(ink);
+        expect([limit.over, status.danger]).not.toContain(ink);
         // Sand is the figure and its own «₴», nothing more.
         if (ink === limit.low) expect(["₴", missing.props.children]).toContain(t.props.children);
       }

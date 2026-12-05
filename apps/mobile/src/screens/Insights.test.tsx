@@ -42,12 +42,14 @@ const sub = (name: string, amount: number, over: Partial<Sub> = {}): Sub => ({
 const subscriptions: Subscriptions = {
   monthly: 188_600,
   items: [
-    sub("ChatGPT", 83_000),
+    // Each its own place: a row's React key is the place's key with the last charge. Netflix and Megogo keep the
+    // key `sub` gives, which the tests of a pressed row name.
+    sub("ChatGPT", 83_000, { key: "00000000000000b1" }),
     sub("Netflix", 34_900, { raisedBy: 5_000 }),
-    sub("Київстар", 25_000),
-    sub("Spotify", 19_900),
-    sub("YouTube Premium", 15_900),
-    sub("iCloud+", 9_900),
+    sub("Київстар", 25_000, { key: "00000000000000b3" }),
+    sub("Spotify", 19_900, { key: "00000000000000b4" }),
+    sub("YouTube Premium", 15_900, { key: "00000000000000b5" }),
+    sub("iCloud+", 9_900, { key: "00000000000000b6" }),
     sub("Megogo", 19_900, { missed: 2, lastDate: "2026-08-04" }),
   ],
 };

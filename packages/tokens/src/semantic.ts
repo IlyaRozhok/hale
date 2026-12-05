@@ -48,8 +48,11 @@ export const color = {
   skeleton: p.graphite[700],
   /** Inside a list card: the quiet line under a name and the headers, the value on the right, the glyph, the chevron. */
   list: { secondary: p.fog[400], value: p.fog[300], icon: p.fog[300], chevron: p.fog[600] },
-  /** The limit strip: silver, with a small spark at its end that says how the day stands. */
-  limit: { ok: p.sage, low: p.sand, over: p.ember, overDeep: p.wine, strip: p.silver[100] },
+  /**
+   * The limit arc: `strip` is the silver of its filled part (the name is from the strip the arc replaced), the rest
+   * the small spark at its end that says how the day stands.
+   */
+  limit: { ok: p.sage, low: p.sand, over: p.ember, strip: p.silver[100] },
   /** The runway graph: a forecast line with a soft fill fading to nothing, sand once it is below zero. */
   runway: {
     line: p.white,

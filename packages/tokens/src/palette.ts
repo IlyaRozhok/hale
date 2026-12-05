@@ -20,10 +20,9 @@ export const palette = {
   sageSteps: ["#8CC7A1", "#73AA89", "#5A8C71", "#446E59", "#325143"],
   rose: "#F08585",
   crimson: "#E25C5C",
-  /** Muted sand for "almost used up", and a deep wine the overspent strip starts from. */
+  /** Muted sand for "almost used up", and a muted red for the spark of a day with nothing left. */
   sand: "#D6B26E",
   ember: "#E07A7A",
-  wine: "#3A2224",
   graphite: {
     500: "#54585F",
     700: "#2C2F34",

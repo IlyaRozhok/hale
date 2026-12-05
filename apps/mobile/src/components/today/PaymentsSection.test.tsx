@@ -86,7 +86,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
     expect(screen.getByText("Ещё 1 · ₴400")).toBeTruthy();
     expect(screen.queryByText(/просроч/i)).toBeNull();
     for (const t of screen.getAllByText(/./)) {
-      expect([color.limit.over, color.limit.overDeep, color.status.danger]).not.toContain(flat(t).color);
+      expect([color.limit.over, color.status.danger]).not.toContain(flat(t).color);
     }
   });
 
