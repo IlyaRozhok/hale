@@ -314,7 +314,20 @@ describe("what is owed is every loan taken and not repaid, not only the loans th
     expect(withLoans.limit).toEqual(without.limit);
   });
 
-  it("a loan given to someone is in no part: there is no figure for what is owed to the person", async () => {
+  it("a bank loan credited to a card in its credit limit is not counted twice: the card's debt falls by it, the loan is owed", async () => {
+    // A card with a ₴30,000 limit and ₴20,000 on it: −₴10,000 of own money.
+    const card = await account("black", 2_000_000, { creditLimit: 3_000_000 });
+    await ensure();
+    expect((await days(TODAY, TODAY))[0]).toMatchObject({ cards: -1_000_000, creditUsed: 1_000_000, loans: 0, total: -1_000_000 });
+    // «Кредит до завтра» of ₴5,000 comes as an incoming row: the balance rises by it, and the loan is on record.
+    await bankLoan(card, 500_000, TODAY);
+    await setBalance(card, 2_500_000);
+    await ensure();
+    // Borrowing changes nothing in the total: ₴5,000 more on the card, ₴5,000 owed.
+    expect((await days(TODAY, TODAY))[0]).toMatchObject({ cards: -500_000, creditUsed: 500_000, loans: 500_000, total: -1_000_000 });
+  });
+
+  it("a loan given to someone lowers own money by what left the card and changes nothing else: no part holds what is owed to the person", async () => {
     const card = await account("black", 1_000_000);
     await ensure();
     const was = (await days(TODAY, TODAY))[0]!;
