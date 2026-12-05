@@ -142,10 +142,13 @@ describe("the same request twice", () => {
     expect(sameExchange({ target: "cash", balanceId: null, received: 150_000, currency: "UAH" }, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(true);
   });
 
-  it("another amount, target, balance or currency is a change", () => {
+  it("is the same exchange after the balance was re-entered in another currency: the exchange keeps the currency it was made in", () => {
+    expect(sameExchange(kept, { ...kept, currency: "UAH" })).toBe(true);
+  });
+
+  it("another amount, target or balance is a change", () => {
     expect(sameExchange(kept, { ...kept, received: 9_000 })).toBe(false);
     expect(sameExchange(kept, { ...kept, balanceId: 4 })).toBe(false);
-    expect(sameExchange(kept, { ...kept, currency: "EUR" })).toBe(false);
     expect(sameExchange(kept, { target: "cash", balanceId: null, received: 10_000, currency: "UAH" })).toBe(false);
     // The balance it went to was deleted since: asking for it again is a new exchange.
     expect(sameExchange({ ...kept, balanceId: null }, kept)).toBe(false);
@@ -154,17 +157,28 @@ describe("the same request twice", () => {
 
 describe("what an undo gives the row back", () => {
   it("exactly what it was, when it was typed by hand alone or automatically", () => {
-    expect(restoresExactly({ typeBefore: "person_transfer", ownerRuleIdBefore: null }, null)).toBe(true);
+    expect(restoresExactly({ typeBefore: "person_transfer", ownerRuleIdBefore: null }, null, null)).toBe(true);
     // Typed by the owner before rules were marked (0030).
-    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: -1 }, null)).toBe(true);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: -1 }, null, null)).toBe(true);
   });
 
   it("exactly what it was, while the recipient's answer it was typed through still says the same", () => {
-    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, { type: "own_transfer" })).toBe(true);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, { type: "own_transfer" }, null)).toBe(true);
   });
 
   it("not when that answer was changed or deleted since: the row is recognised afresh under the answers of now", () => {
-    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, { type: "person_transfer" })).toBe(false);
-    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, null)).toBe(false);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, { type: "person_transfer" }, null)).toBe(false);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, null, null)).toBe(false);
+  });
+
+  it("not when the recipient was answered since the exchange and the answer gives another type, whatever stood behind the row before", () => {
+    // Typed with no rule behind it (a weak name stores none, or a type by hand): the answer given since decides.
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: null }, null, { type: "person_transfer" })).toBe(false);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: -1 }, null, { type: "person_transfer" })).toBe(false);
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: 7 }, { type: "own_transfer" }, { type: "spend" })).toBe(false);
+  });
+
+  it("an answer given since that says the same leaves the row exactly as it was", () => {
+    expect(restoresExactly({ typeBefore: "own_transfer", ownerRuleIdBefore: null }, null, { type: "own_transfer" })).toBe(true);
   });
 });

@@ -30,7 +30,7 @@ import { exchangeUsdcSql } from "../cash/cash-exchange";
 import { cardCashAnsweredSql, cardCashSql, cardTransferSql, exchangedSql } from "../cash/wallet";
 import { counterKeySql } from "./counter-key";
 import { IN_LIMIT, SPEND_TAB, dayTotalsSql } from "./day-totals";
-import { type ExchangeToRow, dropExchange, exchangeToColumnSql } from "./exchange";
+import { type ExchangeToRow, dropExchange, exchangeToColumnSql, isExchanged } from "./exchange";
 import { PLAN_TYPES, ReclassifyService } from "./reclassify.service";
 
 const KEY = counterKeySql("t");
@@ -279,7 +279,10 @@ export class TransactionsService {
    * only `want` changes nothing else about the row.
    * A type given by hand to a transfer that was an exchange (О1) ends the exchange first: its target loses what the
    * exchange added, as a new answer undoes a cash answer. Other exchanged transfers of the same counterparty are left
-   * out of applyToSimilar (scopeWhere). A category alone leaves the exchange as it is.
+   * out of applyToSimilar (scopeWhere). A category alone leaves the exchange as it is, and with applyToSimilar it
+   * reaches the counterparty's other rows but stores no rule and marks the exchanged row with none: the type the rule
+   * would carry is the one an exchange is stored with, which says nothing about the counterparty.
+   * The edited row is locked first, before anything else is: the order ExchangeService locks in.
    */
   async edit(id: number, p: TransactionPatch): Promise<TransactionEditDto> {
     const base = (
@@ -299,12 +302,15 @@ export class TransactionsService {
     if (p.applyToSimilar && !ruleType) throw new UnprocessableEntityException("the row has no type to make a rule from");
 
     const changed = await this.ds.transaction(async (m) => {
+      await m.query(`SELECT 1 FROM transactions WHERE id = $1 FOR UPDATE`, [id]);
       // Only a live category: an unknown or deleted one is refused (В5).
       if (p.category !== undefined) await requireLiveCategory(m, p.category);
       let ids = [id];
       if (p.type !== undefined || p.category !== undefined) {
         let ruleId: number | null = null;
-        if (p.applyToSimilar && ruleType) {
+        // An exchange that stays (no type given) makes no rule (О1).
+        const staysExchanged = p.type === undefined && (await isExchanged(m, id));
+        if (p.applyToSimilar && ruleType && !staysExchanged) {
           // A name that is short or a generic bank text would catch strangers: rows are still
           // changed, but no rule is stored for it.
           const rule = ruleFor(base);
@@ -381,6 +387,8 @@ export class TransactionsService {
    * typed, and those the owner changed through it (the edited one included), but not one the owner changed
    * alone (task Б36). An owner row typed before that was recorded (owner_rule_id -1) goes back as it did
    * before. The limit follows by itself, it is computed from types.
+   * A transfer that is an exchange (О1) is never given back: it is no spending while its exchange stands, whatever
+   * rule its mark names.
    */
   async deleteRule(id: number): Promise<{ updated: number }> {
     const ids = await this.ds.transaction(async (m) => {
@@ -391,6 +399,7 @@ export class TransactionsService {
         `SELECT t.id, t.type, t.amount::float8 AS amount, t.description, t.counter_iban, t.counter_name ${FROM}
           WHERE (t.type_source = 'rule' OR (t.type_source = 'owner' AND t.owner_rule_id IN ($2, ${OWNER_RULE_UNKNOWN})))
             AND t.type = $1 AND a.kind <> 'cash'
+            AND NOT ${exchangedSql("t")}
             AND NOT EXISTS (SELECT 1 FROM payment_links l WHERE l.transaction_id = t.id)`,
         [rule.type, id],
       );
@@ -484,7 +493,8 @@ export class TransactionsService {
            WHEN $1::text IS NULL THEN transactions.category
            WHEN $1 = 'spend' AND transactions.type = 'spend' THEN COALESCE(transactions.category, 'uncategorized')
            ELSE $3 END,
-         type = COALESCE($1::text, transactions.type), type_source = 'owner', owner_rule_id = $4::int, needs_label = false
+         type = COALESCE($1::text, transactions.type), type_source = 'owner',
+         owner_rule_id = CASE WHEN ${exchangedSql("transactions")} THEN NULL ELSE $4::int END, needs_label = false
        FROM transactions t WHERE transactions.id = t.id AND ${where} RETURNING transactions.id AS id)
        SELECT id FROM u`,
       args,

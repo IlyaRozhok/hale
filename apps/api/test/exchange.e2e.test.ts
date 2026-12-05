@@ -10,6 +10,7 @@ import { type AccountKind, type LedgerRow, walletChange } from "../src/domain/le
 import { Clock } from "../src/time/clock";
 import { LimitService } from "../src/today/limit.service";
 import { TodayService } from "../src/today/today.service";
+import { ReclassifyService } from "../src/transactions/reclassify.service";
 
 /**
  * Task О1 (the owner's decision of 5 December 2026): «Обмен» about one outgoing transfer. The person says where the
@@ -404,6 +405,22 @@ describe("a balance changed by hand after the exchange", () => {
     expect((await row(transfer)).type).toBe("person_transfer");
   });
 
+  it("the same request after the balance was re-entered in another currency adds nothing; another amount is then counted in the balance's currency of now", async () => {
+    const { transfer, solana } = await exchanged();
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 2_400_000, currency: "UAH" }).expect(200);
+    const same = await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_400_000 });
+    // The exchange is still the one made in dollars.
+    expect(same.body.exchangeTo).toMatchObject({ received: 10_000, currency: "USD" });
+
+    // A changed amount is a new exchange into the balance as it is now: the old dollars are not taken off hryvnias.
+    const changed = await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 }).expect(200);
+    expect(changed.body.exchangeTo).toMatchObject({ received: 400_000, currency: "UAH" });
+    expect(await balances()).toEqual({ Solana: 2_800_000 });
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_400_000 });
+  });
+
   it("a balance re-entered in another currency is left alone by an undo", async () => {
     const { transfer, solana } = await exchanged();
     await api.patch(`/plan/manual-balances/${solana}`, { amount: 2_400_000, currency: "UAH" }).expect(200);
@@ -489,6 +506,34 @@ describe("«Это мой счёт» and the answer about the recipient", () => 
     expect(now.type).toBe((await stored(first)).type);
   });
 
+  it("typed «Между своими» by hand with no rule behind it, and the recipient answered since: undone, it follows that answer instead of the stale type", async () => {
+    const { card, solana } = await ownersDay();
+    const first = await p2p(card, { date: YESTERDAY });
+    const second = await p2p(card);
+    await api.patch(`/transactions/${second}`, { type: "own_transfer" }).expect(200);
+    expect(await stored(second)).toMatchObject({ type: "own_transfer", type_source: "owner", owner_rule_id: null });
+    await exchange(second, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    const key = (await row(first)).counterKey;
+    await api.post("/recipients/label", { counterKey: key, label: "one_off" }).expect(201);
+
+    const back = await undo(second).expect(200);
+    expect(back.body).toMatchObject({ type: "person_transfer", exchangeTo: null, inLimit: true, recipientLabel: "one_off" });
+    expect(await balances()).toEqual({ Solana: 50_000 });
+  });
+
+  it("an answer about the recipient that was already there when the row was typed by hand does not take the hand's type on undo", async () => {
+    const { card, solana } = await ownersDay();
+    await p2p(card, { date: YESTERDAY });
+    const second = await p2p(card);
+    const key = (await row(second)).counterKey;
+    await api.post("/recipients/label", { counterKey: key, label: "one_off" }).expect(201);
+    await api.patch(`/transactions/${second}`, { type: "own_transfer" }).expect(200);
+    const was = await stored(second);
+    await exchange(second, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await undo(second).expect(200);
+    expect(await stored(second)).toEqual(was);
+  });
+
   it("«Применить ко всем похожим» from another transfer does not reach an exchanged one", async () => {
     const { first, second, solana } = await answered();
     await exchange(second, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
@@ -540,6 +585,145 @@ describe("«Это мой счёт» and the answer about the recipient", () => 
     expect(await wallet()).toBe(550_000);
     const now = await everything();
     expect({ ...now, limit: [], capital: [] }).toEqual({ ...was, limit: [], capital: [] });
+  });
+});
+
+/**
+ * THE INVARIANT (О1): a transaction that has a row in transfer_exchanges is never spending. It is kept by keeping the
+ * row a transfer between own accounts typed by the owner for as long as the exchange stands: every path that can give
+ * a row another type either leaves an exchanged row alone or ends its exchange first (the target loses the amount).
+ * The database refuses anything else (the triggers of migration 0045), so a path missed here fails loudly instead of
+ * counting the same money as spent and as an asset.
+ */
+describe("the invariant: an exchanged transfer is never spending", () => {
+  const stored = async (id: number) =>
+    (await ds.query(`SELECT type, category, type_source, owner_rule_id, needs_label FROM transactions WHERE id=$1`, [id]))[0] as {
+      type: string; category: string; type_source: string; owner_rule_id: number | null; needs_label: boolean;
+    };
+  const questions = async () => ((await api.get("/today").expect(200)).body.questions as { id: string; kind: string }[]).filter((q) => q.kind === "recipient_label");
+  const rulesNow = async () => (await api.get("/rules").expect(200)).body as { id: number }[];
+  /** Still an exchange and still no spending, whatever was done to it. */
+  async function intact(id: number): Promise<void> {
+    expect(await stored(id)).toMatchObject({ type: "own_transfer", type_source: "owner", needs_label: false });
+    expect(await row(id)).toMatchObject({ type: "own_transfer", inLimit: false, needsLabel: false });
+    expect(await spentToday()).toBe(0);
+    expect(await questions()).toEqual([]);
+    expect(await ds.query(`SELECT count(*)::int AS n FROM transfer_exchanges WHERE transaction_id=$1`, [id])).toEqual([{ n: 1 }]);
+  }
+
+  it("a category with «применить ко всем похожим» on the exchanged row, then every rule deleted: still an exchange into Solana, nothing spent, the balance as it was", async () => {
+    const { card, solana } = await ownersDay();
+    await ensure();
+    const transfer = await p2p(card);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await api.patch(`/transactions/${transfer}`, { category: "cafe", applyToSimilar: true }).expect(200);
+    const made = await rulesNow();
+    for (const r of made) await api.del(`/rules/${r.id}`).expect(200);
+
+    await intact(transfer);
+    expect(await balances()).toEqual({ Solana: 60_000 });
+    expect((await row(transfer)).exchangeTo).toEqual({ target: "manual", balanceId: solana, name: "Solana", received: 10_000, currency: "USD", counted: true });
+    expect(await day()).toMatchObject({ setAside: 2_400_000, total: 500_000 });
+    // An exchange says nothing about the counterparty: no rule is made from the type it is stored with.
+    expect(made).toEqual([]);
+    expect((await stored(transfer)).owner_rule_id).toBeNull();
+  });
+
+  it("the same three steps on a transfer exchanged for cash: nothing spent, the wallet as it was", async () => {
+    const card = await account("white", 1_000_000);
+    await startWallet(50_000);
+    await ensure();
+    const transfer = await tx(card, -150_000, "person_transfer", { description: "Оля К.", needsLabel: true });
+    await setBalance(card, 850_000);
+    await exchange(transfer, { target: "cash", received: 150_000 }).expect(200);
+    await api.patch(`/transactions/${transfer}`, { category: "cafe", applyToSimilar: true }).expect(200);
+    for (const r of await rulesNow()) await api.del(`/rules/${r.id}`).expect(200);
+
+    await intact(transfer);
+    expect(await wallet()).toBe(200_000);
+    expect((await row(transfer)).exchangeTo).toEqual({ target: "cash", balanceId: null, name: "Наличные", received: 150_000, currency: "UAH", counted: true });
+    expect(await day()).toMatchObject({ cards: 850_000, cash: 200_000, total: 1_050_000 });
+  });
+
+  it("a rule deleted while an exchanged row carries its mark (rows marked before this rule existed) leaves the row", async () => {
+    const { card, solana } = await ownersDay();
+    const other = await p2p(card, { date: YESTERDAY });
+    const transfer = await p2p(card);
+    await api.patch(`/transactions/${other}`, { type: "own_transfer", applyToSimilar: true }).expect(200);
+    const rule = (await rulesNow())[0]!.id;
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await ds.query(`UPDATE transactions SET owner_rule_id=$2 WHERE id=$1`, [transfer, rule]);
+    expect((await api.del(`/rules/${rule}`).expect(200)).body.updated).toBe(1);
+    // (The recipient is asked about again because of the other row; this one is not what the question is for.)
+    expect(await stored(transfer)).toMatchObject({ type: "own_transfer", type_source: "owner", needs_label: false });
+    expect(await row(transfer)).toMatchObject({ inLimit: false, needsLabel: false, exchangeTo: { name: "Solana" } });
+    expect(await spentToday()).toBe(0);
+    expect(await balances()).toEqual({ Solana: 60_000 });
+    // The other row of that rule went back to automatic recognition, as before.
+    expect((await stored(other)).type_source).not.toBe("owner");
+  });
+
+  it("a reclassify of the whole history, and of this row, leaves it", async () => {
+    const { card, solana } = await ownersDay();
+    const transfer = await p2p(card);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    const was = await stored(transfer);
+    await app.get(ReclassifyService).reclassifyPending();
+    await app.get(ReclassifyService).reclassifyIds([transfer]);
+    expect(await stored(transfer)).toEqual(was);
+    await intact(transfer);
+  });
+
+  it("the database itself refuses another type or another source on an exchanged row, and an exchange on a row that is not the owner's own transfer", async () => {
+    const { card, solana } = await ownersDay();
+    const transfer = await p2p(card);
+    const plain = await tx(card, -400_000, "person_transfer", { description: "Другой", date: YESTERDAY });
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    for (const sql of [
+      `UPDATE transactions SET type='person_transfer' WHERE id=$1`,
+      `UPDATE transactions SET type='spend', category='cafe', type_source='owner' WHERE id=$1`,
+      `UPDATE transactions SET type_source=NULL, owner_rule_id=NULL WHERE id=$1`,
+      `UPDATE transactions SET type_source='rule' WHERE id=$1`,
+      `UPDATE transactions SET type=NULL WHERE id=$1`,
+    ]) {
+      await expect(ds.query(sql, [transfer]), sql).rejects.toThrow(/is an exchange/);
+    }
+    // What does not make it spending is free: a category, a mark, the same type again.
+    await ds.query(`UPDATE transactions SET category='cafe', type='own_transfer', type_source='owner' WHERE id=$1`, [transfer]);
+    await expect(
+      ds.query(
+        `INSERT INTO transfer_exchanges (transaction_id, target_kind, target_name, received, currency, needs_label_before, created_at)
+         VALUES ($1,'cash','Наличные',1,'UAH',false,'2026-11-02T10:00:00Z')`,
+        [plain],
+      ),
+    ).rejects.toThrow(/only a transfer between own accounts/);
+    await intact(transfer);
+  });
+
+  it("a type by hand and an exchange asked at the same moment never fail and never leave half of either", async () => {
+    const { card, solana } = await ownersDay();
+    const transfer = await p2p(card);
+    for (let i = 0; i < 12; i++) {
+      await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+      const [put, patch] = await Promise.all([
+        exchange(transfer, { target: "manual", balanceId: solana, received: 9_000 + i }),
+        api.patch(`/transactions/${transfer}`, { type: "person_transfer" }),
+      ]);
+      expect([put.status, patch.status], `round ${i}`).toEqual([200, 200]);
+      const kept = (await ds.query(`SELECT received::int AS received FROM transfer_exchanges WHERE transaction_id=$1`, [transfer])) as { received: number }[];
+      const t = await stored(transfer);
+      if (kept.length === 1) {
+        // The exchange came last: an exchange of the retyped transfer.
+        expect(t.type).toBe("own_transfer");
+        expect(await balances()).toEqual({ Solana: 50_000 + kept[0]!.received });
+      } else {
+        expect(t.type).toBe("person_transfer");
+        expect(await balances()).toEqual({ Solana: 50_000 });
+      }
+      await undo(transfer).expect(200);
+      await api.patch(`/transactions/${transfer}`, { type: "person_transfer" }).expect(200);
+      expect(await balances()).toEqual({ Solana: 50_000 });
+    }
   });
 });
 

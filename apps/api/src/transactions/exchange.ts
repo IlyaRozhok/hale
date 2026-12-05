@@ -20,6 +20,8 @@ export interface KeptExchange extends ExchangeFacts {
   typeSourceBefore: string | null;
   ownerRuleIdBefore: number | null;
   needsLabelBefore: boolean;
+  /** The newest rule there was when the exchange was made (0 for none): a later answer has a higher id. */
+  lastRuleIdBefore: number;
 }
 
 /** The transfer's row as an exchange is about to find it. */
@@ -60,7 +62,7 @@ export async function keptExchange(m: EntityManager, id: number): Promise<KeptEx
     await m.query(
       `SELECT target_kind AS target, manual_balance_id AS "balanceId", target_name AS name, received::float8 AS received, currency,
               type_before AS "typeBefore", category_before AS "categoryBefore", type_source_before AS "typeSourceBefore",
-              owner_rule_id_before AS "ownerRuleIdBefore", needs_label_before AS "needsLabelBefore"
+              owner_rule_id_before AS "ownerRuleIdBefore", needs_label_before AS "needsLabelBefore", last_rule_id_before AS "lastRuleIdBefore"
          FROM transfer_exchanges WHERE transaction_id = $1 FOR UPDATE`,
       [id],
     )
@@ -94,12 +96,16 @@ export async function takeBack(m: EntityManager, e: KeptExchange): Promise<void>
   if (back.taken !== 0) await m.query(`UPDATE manual_balances SET amount = $2 WHERE id = $1`, [e.balanceId, back.next]);
 }
 
-/** Keeps a new exchange with the row as it found it. */
+/**
+ * Keeps a new exchange with the row as it found it. The caller has already made the row an own transfer typed by the
+ * owner: the database refuses an exchange for any other row (migration 0045).
+ */
 export async function keepExchange(m: EntityManager, id: number, e: ExchangeFacts & { name: string }, before: RowBefore, at: Date): Promise<void> {
   await m.query(
     `INSERT INTO transfer_exchanges (transaction_id, target_kind, manual_balance_id, target_name, received, currency,
-                                     type_before, category_before, type_source_before, owner_rule_id_before, needs_label_before, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+                                     type_before, category_before, type_source_before, owner_rule_id_before, needs_label_before, created_at,
+                                     last_rule_id_before)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, COALESCE((SELECT max(id) FROM rules), 0))`,
     [id, e.target, e.balanceId, e.name, e.received, e.currency, before.type, before.category, before.type_source, before.owner_rule_id, before.needs_label, at],
   );
 }
@@ -112,10 +118,16 @@ export async function retargetExchange(m: EntityManager, id: number, e: Exchange
   );
 }
 
+/** Whether the transfer is an exchange now. */
+export async function isExchanged(m: EntityManager, id: number): Promise<boolean> {
+  return ((await m.query(`SELECT 1 FROM transfer_exchanges WHERE transaction_id = $1`, [id])) as unknown[]).length > 0;
+}
+
 /**
  * Ends the transfer's exchange without putting the row back: its target loses what the exchange added and the
  * exchange is forgotten. For a type the owner gives the row by hand, which says what the row is from now on.
- * True when the row was an exchange.
+ * True when the row was an exchange. The caller has locked the transfer's row first, as ExchangeService does: the
+ * same order everywhere, so the two never wait on each other.
  */
 export async function dropExchange(m: EntityManager, id: number): Promise<boolean> {
   const kept = await keptExchange(m, id);

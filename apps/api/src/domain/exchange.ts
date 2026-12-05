@@ -8,6 +8,10 @@
  *   LedgerRow, walletChange), so the wallet's balance and the days restored from operations (К2) see it.
  * - A balance kept by hand: grows by the amount received, in the balance's own currency (raisedBalance), and an undo
  *   takes off the same amount (exchangeTakeBack).
+ * THE INVARIANT: a transaction that is an exchange is never spending. It holds because the row stays
+ * EXCHANGE_STORED_TYPE, typed by the owner, for as long as the exchange stands: whatever gives a row another type
+ * either leaves an exchanged row alone or ends its exchange first, and the database refuses the rest (the triggers of
+ * migration 0045).
  * What is given and what is received are never compared here: when less came than was given, all the money falls by
  * the difference by itself, and that is the cost of the exchange.
  * Pure: no Nest, no I/O, no clock.
@@ -94,18 +98,34 @@ export interface ExchangeFacts {
   currency: string;
 }
 
-/** The request asks for the exchange already kept: nothing is done, so a repeated request never adds twice. */
+/**
+ * The request asks for the exchange already kept: nothing is done, so a repeated request never adds twice. The request
+ * names a target and an amount, no currency, so the currency is not compared: an exchange keeps the currency it was
+ * made in even after its balance was re-entered in another one, and the same request again still adds nothing.
+ * Another amount is then a new exchange into the balance as it is now (exchangeTakeBack leaves the re-entered
+ * balance alone, and the new amount is added in its currency of now).
+ */
 export function sameExchange(kept: ExchangeFacts, asked: ExchangeFacts): boolean {
-  return kept.target === asked.target && kept.balanceId === asked.balanceId && kept.received === asked.received && kept.currency === asked.currency;
+  return kept.target === asked.target && kept.balanceId === asked.balanceId && kept.received === asked.received;
 }
 
 /**
- * Whether an undo puts the row back exactly as the exchange found it. A row typed by hand alone, automatically, or
- * before rules were marked (owner_rule_id −1) always is. One typed through a recipient's answer (a rule) only while
- * that rule still gives the same type: when the answer was changed or deleted since, the other rows of that recipient
- * were retyped without this one, and it is recognised afresh under the answers of now instead.
+ * Whether an undo puts the row back exactly as the exchange found it. While the exchange stood, answers about the
+ * recipient retyped the recipient's other rows without this one, so two things can make its old type stale:
+ * - `ruleBehind`: the rule it was typed through (owner_rule_id above 0), as it is now, null when it is gone. Changed
+ *   or deleted, the type it gave is no longer anyone's answer.
+ * - `answeredSince`: an answer about the recipient given after the exchange that matches the row, null for none.
+ *   Giving another type, it is what the row would have become with the recipient's other rows — also for a row with
+ *   no rule behind it (typed by hand alone, before rules were marked, or under an answer that stored no rule).
+ * In both cases the row is recognised afresh under the answers of now instead. An answer that was already there when
+ * the exchange was made is not `answeredSince`: a type the owner gave by hand in spite of it comes back as it was.
  */
-export function restoresExactly(before: { typeBefore: string | null; ownerRuleIdBefore: number | null }, rule: { type: string } | null): boolean {
+export function restoresExactly(
+  before: { typeBefore: string | null; ownerRuleIdBefore: number | null },
+  ruleBehind: { type: string } | null,
+  answeredSince: { type: string } | null,
+): boolean {
+  if (answeredSince !== null && answeredSince.type !== before.typeBefore) return false;
   if (before.ownerRuleIdBefore === null || before.ownerRuleIdBefore <= 0) return true;
-  return rule !== null && rule.type === before.typeBefore;
+  return ruleBehind !== null && ruleBehind.type === before.typeBefore;
 }

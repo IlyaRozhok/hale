@@ -55,7 +55,10 @@ async function listTables(url: string): Promise<string[]> {
   return rows.map((r) => r.table_name as string).sort();
 }
 
-/** Tables of migrations later than the one a test is about: it runs them all, and they are not its subject. */
+/**
+ * Tables of migrations later than the one a test is about: it runs them all, and they are not its subject.
+ * Every new table has to be added here too (with TABLES above), or the tests of 0043 and 0044 fail on it.
+ */
 const LATER_TABLES = ["transfer_exchanges"];
 const withoutLater = (tables: string[]): string[] => tables.filter((t) => !LATER_TABLES.includes(t));
 
@@ -975,9 +978,28 @@ describe("migrations", () => {
       [card, tx],
     );
     await insert("manual", sol, 10000, "USD");
+    // The invariant is the database's: an exchanged transfer keeps the type that is no spending, and its owner's mark.
+    await expect(ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [tx])).rejects.toThrow(/is an exchange/);
+    await expect(ds.query(`UPDATE transactions SET type_source=NULL WHERE id=$1`, [tx])).rejects.toThrow(/is an exchange/);
+    await ds.query(`UPDATE transactions SET category='own' WHERE id=$1`, [tx]);
+    // A row that is not such a transfer cannot be given an exchange; every other row is typed as freely as before.
+    const spend = (await ds.query(`SELECT id FROM transactions WHERE type='spend' ORDER BY id LIMIT 1`))[0].id as number;
+    await expect(
+      ds.query(
+        `INSERT INTO transfer_exchanges (transaction_id, target_kind, target_name, received, currency, needs_label_before, created_at)
+         VALUES ($1,'cash','x',1,'UAH',false,'2026-12-06T10:00:00Z')`,
+        [spend],
+      ),
+    ).rejects.toThrow(/only a transfer between own accounts/);
+    await ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [spend]);
+    await ds.query(`UPDATE transactions SET type='spend' WHERE id=$1`, [spend]);
 
-    // Down: the table goes with its rows; every other table stays as it was.
+    // Down: the table goes with its rows, its triggers and their functions; every other table stays as it was.
     for (let i = migrations.indexOf(TransferExchanges1797379200000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await ds.query(`SELECT proname FROM pg_proc WHERE proname LIKE 'exchanged_transfer%' OR proname LIKE 'exchange_needs%'`)).toEqual([]);
+    expect(await ds.query(`SELECT tgname FROM pg_trigger WHERE tgname LIKE 'exchange%'`)).toEqual([]);
+    await ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [tx]);
+    await ds.query(`UPDATE transactions SET type='own_transfer' WHERE id=$1`, [tx]);
     expect(await ds.query(`SELECT to_regclass('transfer_exchanges') AS t`)).toEqual([{ t: null }]);
     expect(await listTables(url)).toEqual(tables);
     expect(await dump(ds)).toEqual(was);
