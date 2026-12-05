@@ -4,7 +4,10 @@ import type { BackfillOptions, BackfillReport } from "./capital-backfill.service
 // The words of the owner's backfill command (task К2): its arguments and what it prints. The owner reads the output,
 // so it is in Russian; each line is one whole string.
 
-export const BACKFILL_USAGE = "usage: backfill.ts [--days=N] [--dry-run]   (reads DATABASE_URL from the environment)";
+export const BACKFILL_USAGE =
+  "Запуск: backfill.ts [--days=N] [--dry-run]. --dry-run — показать дни и ничего не записать; --days=N — не дальше N дней назад (целое число от 1). " +
+  "Адрес базы берётся из переменной DATABASE_URL. Ничего не записано.";
+export const BACKFILL_NO_DATABASE = "Не задана переменная DATABASE_URL: неизвестно, к какой базе подключаться. Ничего не записано.";
 
 /** The command's arguments, or null when they do not read: the caller prints the usage and writes nothing. */
 export function parseBackfillArgs(argv: readonly string[]): BackfillOptions | null {

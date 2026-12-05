@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { BACKFILL_USAGE, backfillLines, parseBackfillArgs } from "./backfill-command";
+import { BACKFILL_NO_DATABASE, BACKFILL_USAGE, backfillLines, parseBackfillArgs } from "./backfill-command";
 import { CapitalBackfillModule } from "./backfill.module";
 import { CapitalBackfillService } from "./capital-backfill.service";
 
@@ -16,7 +16,7 @@ if (!args) {
 }
 const url = process.env.DATABASE_URL;
 if (!url) {
-  console.error("DATABASE_URL is required");
+  console.error(BACKFILL_NO_DATABASE);
   process.exit(2);
 }
 const ctx = await NestFactory.createApplicationContext(CapitalBackfillModule.forRoot(url), { logger: ["error", "warn"] });

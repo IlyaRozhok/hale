@@ -9,7 +9,7 @@ import { DataSource as DS, type DataSource } from "typeorm";
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMigratedDatabase, createTestApp, TEST_PASSWORD } from "./app";
-import { backfillLines, parseBackfillArgs } from "../src/capital/backfill-command";
+import { BACKFILL_USAGE, backfillLines, parseBackfillArgs } from "../src/capital/backfill-command";
 import { CapitalBackfillModule } from "../src/capital/backfill.module";
 import { CapitalBackfillService, type BackfillReport } from "../src/capital/capital-backfill.service";
 import { Clock } from "../src/time/clock";
@@ -220,7 +220,8 @@ describe("the command works the past days back from the earliest real row", () =
     at(`${D4}T10:30:00Z`);
 
     const { report } = await command();
-    expect(report).toMatchObject({ dryRun: false, anchor: { date: D4, real: true }, written: 4 });
+    // The earliest real row is today's: the anchor is today's figures of now (the same, nothing came since).
+    expect(report).toMatchObject({ dryRun: false, anchor: { date: D4, real: false }, written: 4 });
     expect(report.days.map((d) => [d.date, d.kept])).toEqual([[D0, false], [D1, false], [D2, false], [D3, false]]);
 
     const now = await rows();
@@ -264,7 +265,7 @@ describe("the command works the past days back from the earliest real row", () =
     expect(report.days.map((d) => ({ date: d.date, cards: d.parts.cards, cash: d.parts.cash, loans: d.parts.loans }))).toEqual(
       real.slice(0, 4).map((r) => ({ date: r.date, cards: r.cards, cash: r.cash, loans: r.loans })),
     );
-    expect(lines[0]).toBe(`Опора: ${D4}, самый ранний настоящий снимок.`);
+    expect(lines[0]).toBe(`Опора: ${D4}, сегодняшний расчёт; строка за сегодня не пишется.`);
     // 31 October: cards ₴2,600, fop ₴25,000, cash ₴1,000, Binance carried at ₴4,250, set aside ₴25,000, loans ₴5,000.
     expect(lines[2]).toBe(
       `${D1}  всего ₴52,850  карты ₴2,600  ФОП ₴25,000  наличные ₴1,000  Binance ₴4,250  отложено ₴25,000  займы ₴5,000  ` +
@@ -280,8 +281,9 @@ describe("the command works the past days back from the earliest real row", () =
     await forget(D0, D1, D2);
     const kept = await raw();
 
-    const { report } = await command();
+    const { report, lines } = await command();
     expect(report).toMatchObject({ anchor: { date: D3, real: true }, written: 3 });
+    expect(lines[0]).toBe(`Опора: ${D3}, самый ранний настоящий снимок.`);
     const now = await rows();
     expect(now.slice(0, 3).map(restorable)).toEqual(real.slice(0, 3).map(restorable));
     expect(now.slice(0, 3).every((r) => r.restored && r.binance === real[3]!.binance)).toBe(true);
@@ -294,9 +296,54 @@ describe("the command works the past days back from the earliest real row", () =
     await command("--days=1");
     expect((await rows()).map((r) => [r.date, r.restored])).toEqual([[D3, true], [D4, false]]);
     const { report } = await command();
-    expect(report.anchor).toEqual({ date: D4, real: true });
+    expect(report.anchor).toEqual({ date: D4, real: false });
     expect(report.days.map((d) => [d.date, d.kept])).toEqual([[D0, false], [D1, false], [D2, false], [D3, true]]);
     expect((await rows()).slice(0, 4).map(restorable)).toEqual(real.slice(0, 4).map(restorable));
+  });
+});
+
+describe("the earliest real row is today's", () => {
+  it("an operation that came after the row's last write is not counted twice: the anchor is today's figures of now, not the stored row", async () => {
+    const real = await history();
+    await forget(D0, D1, D2, D3);
+    const stored = await raw();
+    // A ₴1,000 purchase arrives after the last tick; no tick has rewritten today's row yet when the command runs.
+    at(`${D4}T10:20:00Z`);
+    const black = (await ds.query(`SELECT id FROM accounts WHERE kind='black'`))[0].id as number;
+    await op(black, -100_000, "spend", D4, { at: `${D4}T10:10:00Z` });
+    at(`${D4}T10:25:00Z`);
+
+    const { report, lines } = await command();
+    expect(report).toMatchObject({ anchor: { date: D4, real: false }, written: 4 });
+    expect(lines[0]).toBe(`Опора: ${D4}, сегодняшний расчёт; строка за сегодня не пишется.`);
+    // The past is what the real rows held: 2 November cards ₴11,700, not ₴12,700.
+    let now = await rows();
+    expect(now.slice(0, 4).map(restorable)).toEqual(real.slice(0, 4).map(restorable));
+    expect(now[3]!.cards).toBe(1_170_000);
+    // Today's stored row is not touched by the command.
+    expect((await raw()).slice(4)).toEqual(stored);
+
+    // The next tick rewrites today: from 2 to 3 November the cards move by what really happened, ₴1,525 down.
+    at(`${D4}T10:30:00Z`);
+    await ensure();
+    now = await rows();
+    expect(now[4]).toMatchObject({ date: D4, cards: 1_017_500, restored: false });
+    expect(now[4]!.cards - now[3]!.cards).toBe(-152_500);
+  });
+
+  it("fixing the day over a row marked restored makes it a real one, with nothing carried", async () => {
+    await account("black", 4_000_000, { creditLimit: 3_000_000 });
+    await ds.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, written_at, restored, carried)
+       VALUES ($1, 1, 2, 3, 4, 5, 6, 7, $2, true, '["binance","setAsideManual"]')`,
+      [D4, `${D4}T09:00:00Z`],
+    );
+    await ensure();
+    const all = await rows();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ date: D4, cards: 1_000_000, fop: 0, binance: 0, cash: 0, set_aside: 0, credit_used: 0, loans: 0, restored: false, carried: [] });
+    expect(all[0]!.written_at.toISOString()).toBe(`${D4}T10:00:00.000Z`);
+    expect(all[0]!.items).toEqual([{ group: "own", kind: "black", name: "Чёрная карта", uah: 1_000_000 }]);
   });
 });
 
@@ -419,7 +466,8 @@ describe("only the owner's command can do this", () => {
 
     const bad = await entry("--days=many");
     expect(bad).toMatchObject({ code: 2, out: "" });
-    expect(bad.err).toContain("usage: backfill.ts [--days=N] [--dry-run]");
+    expect(bad.err.trim()).toBe(BACKFILL_USAGE);
+    expect(BACKFILL_USAGE).toContain("Запуск: backfill.ts [--days=N] [--dry-run]");
     expect(await raw()).toEqual(was);
 
     const dry = await entry("--dry-run");

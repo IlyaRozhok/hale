@@ -7,7 +7,7 @@ import { walletChangesSql } from "../cash/wallet";
 import { type CapitalParts, capitalTotal } from "../domain/capital";
 import { type CarriedPart, type DayRate, type HistoryAccount, type HistoryLoan, type HistoryMove, backfillDays, restoreCapital } from "../domain/capital-history";
 import { countsAsOwnSql } from "../domain/ledger";
-import type { Minor } from "../domain/money";
+import { type Minor, kyivDate } from "../domain/money";
 import { Clock, kyivDaySql } from "../time/clock";
 import { TodayService } from "../today/today.service";
 
@@ -29,7 +29,10 @@ export interface BackfillDay {
 
 export interface BackfillReport {
   dryRun: boolean;
-  /** The day the figures are worked back from; `real` when it is a stored row the server wrote on its own day. */
+  /**
+   * The day the figures are worked back from; `real` when it is a stored row of a past day the server wrote on that
+   * day, false when it is today's figures computed now (no real row yet, or the earliest real row is today's).
+   */
   anchor: { date: string; real: boolean };
   /** Every day of the span, oldest first. */
   days: BackfillDay[];
@@ -43,7 +46,10 @@ export interface BackfillReport {
  * Only the owner's command does (src/capital/backfill.ts), and the server's own module tree does not hold this class.
  *
  * It only adds rows for days that have none, each marked `restored`; a row that is already there — a real one or one
- * an earlier run restored — is never changed, so a second run adds nothing. The money itself is not computed here:
+ * an earlier run restored — is never changed, so a second run adds nothing. A past anchor row holds the figures of its
+ * last write that day: an operation of that day that came later (after the last 15-minute tick before midnight, or
+ * while the server was down) is taken off the row though it is not in it, and shifts every restored day by its
+ * amount. The money itself is not computed here:
  * the reading is this class's, the figures are domain/capital-history.ts.
  */
 @Injectable()
@@ -55,8 +61,12 @@ export class CapitalBackfillService {
   ) {}
 
   async run(o: BackfillOptions): Promise<BackfillReport> {
-    // With no real row yet, today's figures as fixing the day would store them — computed, not stored.
-    const real = await this.earliestReal(this.ds.manager);
+    // A stored row is the anchor only when its day is over. Today's row holds the figures of its last write, and an
+    // operation that came after it is not in it yet: worked back from that row, every restored day would carry that
+    // operation's amount for good, and the next tick would take it off today a second time. So for today — with a row
+    // or without one — the anchor is today's figures as fixing the day would store them now: computed, not stored.
+    const earliest = await this.earliestReal(this.ds.manager);
+    const real = earliest !== null && earliest.date !== kyivDate(this.clock.now()) ? earliest : null;
     const anchor = real ?? (await this.today.capitalNow());
     return this.ds.transaction(async (m) => {
       const settings = (await m.query(`SELECT tracking_start::text AS tracking_start, cash_start::text AS cash_start FROM settings WHERE id=1`))[0] as {
