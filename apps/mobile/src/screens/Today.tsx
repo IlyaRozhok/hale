@@ -3,10 +3,8 @@ import { Modal, RefreshControl, ScrollView, StyleSheet, View } from "react-nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { TodayDto } from "@hale/contracts";
-import { shiftDate } from "../format";
 import { dayPhrase, type PhraseAction } from "../dayPhrase";
 import {
-  useCalendar,
   useCategoryList,
   useDismissObservation,
   useInsights,
@@ -63,7 +61,8 @@ type Props = {
  * while their call runs, the payment being marked paid, the settings) and the figures more than one section reads.
  * Each section lives in its own file in `components/today/` and says its contract there.
  *
- * Under the sum and the phrase stand three tabs (task Н1б) — «До дохода», «Платежи», the month — with one panel shown
+ * Under the sum stands at most one line (task Н1в): the phrase of the day, only on a day that asks for something or has
+ * an observation; on an ordinary day nothing is written there. Under it stand three tabs (task Н1б) — «До дохода», «Платежи», the month — with one panel shown
  * at a time:
  * - A tab exists only when its section would draw something today: no runway (an older server) — no «До дохода»; no
  *   payments before the income — no «Платежи»; no «Итоги» or nothing spent — no month. With one tab the row is still
@@ -111,13 +110,6 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
     });
 
   const data = today.data;
-  // How yesterday went, for the phrase of the day. It waits for today's date and may never come: then the phrase is about something else.
-  const dayBefore = data ? shiftDate(data.date, -1) : null;
-  const calendar = useCalendar(dayBefore?.slice(0, 7) ?? "", dayBefore !== null);
-  // The day before yesterday (А24), for «Вчера — ближе к лимиту, чем позавчера.». Mostly the same month and so the
-  // same cached query; on the 2nd it is the previous month's last day, and that month is loaded too.
-  const twoDaysAgo = data ? shiftDate(data.date, -2) : null;
-  const calendarBefore = useCalendar(twoDaysAgo?.slice(0, 7) ?? "", twoDaysAgo !== null);
   // Today's observation (В7): said in the phrase only on a day with nothing more pressing. An older server has none.
   const observation = useObservation();
   const categories = useCategoryList();
@@ -179,14 +171,12 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const limitParts = limitSheet(state, runway, data.date);
   const phrase = dayPhrase({
     today: data.date,
-    dailyLimit: state.dailyLimit,
     needsPlan: state.mode === "bridge" && state.bridge !== null && !state.bridge.confirmed,
     questions: questions.length,
     upcoming: data.upcoming,
     loansDue: data.loansDue,
-    yesterday: calendar.data?.days.find((d) => d.date === dayBefore) ?? null,
-    dayBefore: calendarBefore.data?.days.find((d) => d.date === twoDaysAgo) ?? null,
-    streak: data.streak ?? 0,
+    // Several payments due today are said in one phrase that opens the «Платежи» tab, when there is one.
+    paymentsTab: hasPayments,
     observation: observation.data,
     categories,
     // Tasks Я2, ЯМ1: on a hard day (the server sent the pace) or an overspent one the observation is not said, nor
@@ -214,6 +204,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const monthPanelEntrance = monthEntrance === stale.month ? 0 : monthEntrance;
   const act = (action: PhraseAction) => {
     if (action.kind === "pay") setPaying(action.payment);
+    else if (action.kind === "payments") choose("payments");
     else if (action.kind === "observation") {
       const o = action.observation;
       // A spike shows where it came from; the subscriptions are still to come, so their list, not past operations.
