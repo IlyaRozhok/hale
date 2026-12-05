@@ -4,6 +4,7 @@ import type {
   AccountPatch,
   BridgePreviewDto,
   CalendarDto,
+  CapitalDto,
   CashCardAnswer,
   CashDepositAnswerName,
   CashOperationInput,
@@ -163,6 +164,11 @@ export interface Api {
   ledgerCheck(): Promise<LedgerCheckDto | null>;
   /** A month's «Итоги» (task В2), the current Kyiv month without `month`; null from an older server that has none. */
   insights(month?: string): Promise<InsightsMonthDto | null>;
+  /**
+   * The capital by day over a span of Kyiv days, both ends counted (tasks К1, К3); null from an older server that
+   * has no such request.
+   */
+  capital(from: string, to: string): Promise<CapitalDto | null>;
   /** «Не подписка» (task ЯМ6): the place, by its key, is no longer found as a subscription; repeating changes nothing. */
   markNotSubscription(key: string): Promise<void>;
   /** «Вернуть»: the place may be found as a subscription again. */
@@ -342,6 +348,15 @@ export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch
         return await request<InsightsMonthDto>("GET", `/insights/month${month ? `?month=${month}` : ""}`);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null; // an older server has no «Итоги»
+        throw e;
+      }
+    },
+    capital: async (from, to) => {
+      try {
+        const dto = await request<CapitalDto | undefined>("GET", `/capital?from=${from}&to=${to}`);
+        return dto && Array.isArray(dto.days) ? dto : null;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null; // an older server keeps no capital by day
         throw e;
       }
     },

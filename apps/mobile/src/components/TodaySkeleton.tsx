@@ -1,68 +1,64 @@
 import { StyleSheet, View } from "react-native";
 import { tokens } from "@hale/tokens";
-import { ARC, ARC_HEIGHT, ARC_WIDTH } from "../metal/arc";
-import { LAYOUT } from "./layout";
+import { CAPITAL_LAYOUT } from "./today/capitalLayout";
 
-const { color, radius, space, touchMin, type } = tokens;
+const { color, radius, space, touchMin } = tokens;
 
-/*
- * The loaded sections keep their sizes as closed constants, so the numbers are repeated here (task ЧЛ3а). Each names
- * its source: when one changes there, change it here and in `TodaySkeleton.test.tsx`.
- */
-/** `SECTION_GAP` in `components/today/LimitCard.tsx` and `components/today/TodayTabs.tsx`: one section to the next. */
-const SECTION_GAP = 26;
-/** `ARC_TO_HEADING` in `components/today/LimitCard.tsx`: the arc's top to the heading inside it. */
-const ARC_TO_HEADING = 42;
-/** `HEIGHT` in `components/Runway.tsx`: the chart. */
-const RUNWAY_HEIGHT = 112;
-/** `FIGURE_LINE` in `components/today/PanelFigure.tsx`: the first line of a tab's panel. */
-const FIGURE_LINE = 32;
+/** The rows under the chart on most days: the reserve, the payments, the month. The loaded screen may have fewer. */
+const ROWS = 3;
 
 /**
- * Today while it loads for the first time. Same geometry as the loaded screen on an ordinary day, so nothing jumps
- * when data arrives: the header's row, the limit (the arc with the label and the figure inside it), the tab row and
- * one panel — «До дохода», the tab the screen opens on (the figure's line and the chart; task Н1б).
+ * Today while it loads for the first time. Same geometry as the loaded capital screen (task К3) on an ordinary day,
+ * so nothing jumps when the data arrives: the header's row, «Капитал» with the figure and the line of its change,
+ * the chart with the captions under it, the period switch and three rows. The sizes are `CAPITAL_LAYOUT`, the ones
+ * the loaded sections use.
  *
- * No place is kept for a line under the sum (task Н1г): since Н1в an ordinary day has none. On a day with an action
- * line (`DayPhraseRow`) the loaded screen is taller by that row (`touchMin` and the screen's gap), so the tab row
- * moves down by it when the data arrives; that is accepted.
+ * No place is kept for the line of action (`DayPhraseRow`): an ordinary day has none. On a day with one the rows
+ * move down by it when the data arrives; that is accepted (task Н1г).
+ *
+ * With a server that has no capital yet the loaded screen is the older one (the limit's arc and the tabs) and does
+ * not match this skeleton; that lasts until that server is updated and is accepted.
  *
  * Contract: no card and no fill but the bars themselves — the loaded sections stand on the screen with none. Each
- * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. The panel is sized
- * for a calm day (the figure and the chart, no plan's row and no pace line); the other tabs' panels have no
- * placeholder. `testID="today-skeleton"` and the «Загрузка» label are what the screen's tests and VoiceOver use.
+ * block is a box as tall as what it stands for, with a lower bar in it. `testID="today-skeleton"` and the «Загрузка»
+ * label are what the screen's tests and VoiceOver use.
  */
 export function TodaySkeleton() {
   return (
     <View testID="today-skeleton" style={styles.root} accessibilityLabel="Загрузка">
       {/* The header shows no date (Н1а) and its buttons come with the data: the row only keeps its height. */}
       <View testID="skeleton-header" style={styles.header} />
-      <View testID="skeleton-limit" style={styles.limit}>
-        <View testID="skeleton-limit-dial" style={styles.limitDial}>
-          {/* The arc with no canvas: a ring cut off under its two ends. */}
-          <View style={styles.limitArcBox}>
-            <View testID="skeleton-limit-arc" style={styles.limitArc} />
-          </View>
-          <View testID="skeleton-limit-label" style={styles.limitLabel}>
-            <Bar width={120} height={14} />
-          </View>
-          <View testID="skeleton-limit-figure" style={styles.limitFigure}>
-            <Bar width={160} height={44} />
-          </View>
+      <View testID="skeleton-capital" style={styles.capital}>
+        <View testID="skeleton-capital-label" style={styles.label}>
+          <Bar width={64} height={12} />
+        </View>
+        <View testID="skeleton-capital-figure" style={styles.figure}>
+          <Bar width={200} height={40} />
+        </View>
+        <View testID="skeleton-capital-change" style={styles.change}>
+          <Bar width={132} height={12} />
         </View>
       </View>
-      {/* Three words, as on most days; the loaded row may have fewer. */}
-      <View testID="skeleton-tabs" style={styles.tabs}>
-        <Bar width={76} height={12} />
+      <View testID="skeleton-chart">
+        <View testID="skeleton-chart-canvas" style={[styles.bar, styles.canvas]} />
+        <View testID="skeleton-chart-axis" style={styles.axis}>
+          <Bar width={36} height={10} />
+          <Bar width={72} height={10} />
+        </View>
+      </View>
+      <View testID="skeleton-periods" style={styles.periods}>
+        <Bar width={52} height={12} />
+        <Bar width={46} height={12} />
         <Bar width={64} height={12} />
-        <Bar width={58} height={12} />
+        <Bar width={28} height={12} />
       </View>
-      <View testID="skeleton-until-income">
-        <View testID="skeleton-until-figure" style={styles.untilFigure}>
-          <Bar width={120} height={22} />
-          <Bar width={96} height={12} />
-        </View>
-        <View testID="skeleton-until-chart" style={[styles.bar, styles.untilChart]} />
+      <View testID="skeleton-rows">
+        {Array.from({ length: ROWS }, (_, i) => (
+          <View key={i} testID="skeleton-row" style={styles.row}>
+            <Bar width={148} height={14} />
+            <Bar width={64} height={14} />
+          </View>
+        ))}
       </View>
     </View>
   );
@@ -78,30 +74,16 @@ const styles = StyleSheet.create({
   // `TodayHeader`: the row is as tall as its `touchMin` buttons.
   header: { minHeight: touchMin },
   bar: { backgroundColor: color.skeleton, borderRadius: radius.md },
-  // `styles.section` in `LimitCard.tsx`.
-  limit: { marginTop: SECTION_GAP - space.md, marginBottom: SECTION_GAP - space.md, alignItems: "center" },
-  // `styles.dial` and `styles.inside` in `LimitCard.tsx`: the arc's canvas, the texts centred in it.
-  limitDial: { width: ARC_WIDTH, height: ARC_HEIGHT, paddingTop: ARC.pad + ARC_TO_HEADING, alignItems: "center" },
-  // The canvas of `metal/LimitArc.tsx` without the room under the arc's ends: what is below them is cut off.
-  limitArcBox: { position: "absolute", top: 0, left: 0, width: ARC_WIDTH, height: ARC_HEIGHT - ARC.pad, overflow: "hidden" },
-  limitArc: {
-    position: "absolute",
-    top: ARC.pad,
-    left: ARC.pad,
-    width: ARC.radius * 2,
-    height: ARC.radius * 2,
-    borderRadius: ARC.radius,
-    borderWidth: ARC.stroke,
-    borderColor: color.skeleton,
-  },
-  // `styles.eyebrow` in `LimitCard.tsx`.
-  limitLabel: { height: LAYOUT.eyebrow + 4, justifyContent: "center" },
-  // `styles.figure` and `styles.amount` in `LimitCard.tsx`: one line of `type.hero`.
-  limitFigure: { marginTop: space.xs, height: type.hero.lineHeight, justifyContent: "center" },
-  // `styles.row` and `styles.tab` in `components/today/TodayTabs.tsx`: `SECTION_GAP` above, the words `space.xl` apart, each `touchMin` tall.
-  tabs: { marginTop: SECTION_GAP - space.md, height: touchMin, flexDirection: "row", alignItems: "center", columnGap: space.xl },
-  // `styles.row` in `components/today/PanelFigure.tsx`: the figure at the left, the caption at the right.
-  untilFigure: { height: FIGURE_LINE, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  // `styles.section` in `UntilIncomeCard.tsx` (gap `space.sm`), then the chart of `Runway.tsx`; nothing under it.
-  untilChart: { marginTop: space.sm, height: RUNWAY_HEIGHT },
+  // `CapitalHead.tsx`: the label, the figure and the change, one under another at the left.
+  capital: { marginTop: CAPITAL_LAYOUT.headTop },
+  label: { height: CAPITAL_LAYOUT.labelLine, justifyContent: "center" },
+  figure: { height: CAPITAL_LAYOUT.figureLine, justifyContent: "center" },
+  change: { height: CAPITAL_LAYOUT.changeLine, justifyContent: "center" },
+  // `CapitalChart.tsx`: the canvas, then the captions.
+  canvas: { height: CAPITAL_LAYOUT.chart },
+  axis: { marginTop: CAPITAL_LAYOUT.axisGap, height: CAPITAL_LAYOUT.axis, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  // `PeriodSwitch.tsx`: the words `space.xl` apart, each `touchMin` tall.
+  periods: { height: CAPITAL_LAYOUT.periods, flexDirection: "row", alignItems: "center", columnGap: space.xl },
+  // `CapitalRows.tsx`: the name at the left, the figure at the right.
+  row: { height: CAPITAL_LAYOUT.row, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 });

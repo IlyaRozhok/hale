@@ -31,6 +31,8 @@ export const CASH_KEY = ["cash"] as const;
 export const LEDGER_CHECK_KEY = ["ledger-check"] as const;
 /** «Итоги» of a month (task В2): spending by category, so whatever moves a day's spending refreshes it too. */
 export const INSIGHTS_KEY = ["insights"] as const;
+/** The capital by day (task К3), one entry per span asked for. */
+export const CAPITAL_KEY = ["capital"] as const;
 /** Debounce between the last slider move and the preview request. */
 export const PREVIEW_DELAY_MS = 300;
 
@@ -43,6 +45,20 @@ export function useToday() {
 export function useInsights(month?: string, enabled = true) {
   const api = useApi();
   return useQuery({ queryKey: [...INSIGHTS_KEY, month ?? "current"], queryFn: () => api.insights(month), enabled });
+}
+
+/**
+ * The capital by day from `from` to `to` (task К3); null from an older server. Asked for only once the span is known
+ * (`range` null until «Сегодня» has named its day). Like every query it is asked for again when the app comes back
+ * to the foreground.
+ */
+export function useCapital(range: { from: string; to: string } | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...CAPITAL_KEY, range?.from ?? "", range?.to ?? ""],
+    queryFn: () => api.capital(range!.from, range!.to),
+    enabled: range !== null,
+  });
 }
 
 /**
