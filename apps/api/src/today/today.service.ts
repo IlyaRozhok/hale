@@ -3,7 +3,7 @@ import { Cron } from "@nestjs/schedule";
 import { limitParts, type BridgePreviewDto, type CalendarDto, type IncomeSchedule, type LimitPartsDto, type OwnMoneyItemDto, type SettingsPreviewDto, type TodayDto } from "@hale/contracts";
 import { DataSource, type EntityManager } from "typeorm";
 import { currentStreak, dayStatus } from "../domain/calendar";
-import { capitalItems, capitalParts } from "../domain/capital";
+import { type CapitalParts, capitalItems, capitalParts } from "../domain/capital";
 import { leftForGoalsMonthly } from "../domain/goals";
 import { paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
@@ -228,12 +228,28 @@ export class TodayService {
    * loan with a far return date is not in them yet, one from before tracking never is — and the debt is owed all the
    * same. So: what is left of every loan taken and not repaid, whatever its day, return date or kind. Nothing the
    * limit reads is changed by this.
+   *
+   * The row written here is a real one. The owner's backfill command (К2) never writes today's row, but should a row
+   * marked restored ever be found for today, it becomes real: `restored` and `carried` are reset with the figures.
    */
   private async writeCapital(m: EntityManager, f: Facts): Promise<void> {
+    const p = await this.capitalOf(m, f);
+    await m.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
+       ON CONFLICT (local_date) DO UPDATE SET cards=EXCLUDED.cards, fop=EXCLUDED.fop, binance=EXCLUDED.binance, cash=EXCLUDED.cash,
+         set_aside=EXCLUDED.set_aside, credit_used=EXCLUDED.credit_used, loans=EXCLUDED.loans, items=EXCLUDED.items,
+         written_at=EXCLUDED.written_at, restored=false, carried='[]'::jsonb`,
+      [f.date, p.cards, p.fop, p.binance, p.cash, p.setAside, p.creditUsed, p.loans, JSON.stringify(capitalItems(f.slots.items, f.slots.setAside)), f.now],
+    );
+  }
+
+  /** The day's money by kind from its facts: the figures `writeCapital` stores, computed in this one place. */
+  private async capitalOf(m: EntityManager, f: Facts): Promise<CapitalParts> {
     const owed: { remaining: number }[] = await m.query(
       `SELECT (amount - repaid_amount)::float8 AS remaining FROM loans WHERE repaid_at IS NULL ORDER BY id`,
     );
-    const p = capitalParts({
+    return capitalParts({
       cardsMoney: f.input.cardsMoney,
       fopMoney: f.input.fopMoney,
       binanceMoney: f.input.binanceMoney,
@@ -242,14 +258,16 @@ export class TodayService {
       setAside: f.slots.setAside,
       loans: owed,
     });
-    await m.query(
-      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
-       ON CONFLICT (local_date) DO UPDATE SET cards=EXCLUDED.cards, fop=EXCLUDED.fop, binance=EXCLUDED.binance, cash=EXCLUDED.cash,
-         set_aside=EXCLUDED.set_aside, credit_used=EXCLUDED.credit_used, loans=EXCLUDED.loans, items=EXCLUDED.items,
-         written_at=EXCLUDED.written_at`,
-      [f.date, p.cards, p.fop, p.binance, p.cash, p.setAside, p.creditUsed, p.loans, JSON.stringify(capitalItems(f.slots.items, f.slots.setAside)), f.now],
-    );
+  }
+
+  /**
+   * Today's money by kind as fixing the day would store it now, without storing it (К2): what the owner's backfill
+   * command works back from while no day has a row of its own. Reads only.
+   */
+  async capitalNow(): Promise<{ date: string; parts: CapitalParts }> {
+    const now = this.clock.now();
+    const f = await this.load(kyivDate(now), now);
+    return { date: f.date, parts: await this.capitalOf(this.ds.manager, f) };
   }
 
   /**
