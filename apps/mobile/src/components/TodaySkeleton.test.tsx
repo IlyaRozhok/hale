@@ -103,20 +103,22 @@ describe("the loading skeleton of Today", () => {
     expect(inside).toBeLessThanOrEqual(loaded);
   });
 
-  it("the phrase is one row as tall as the loaded one", async () => {
+  it("no place is kept for a line under the sum: an ordinary day has none (Н1в, Н1г)", async () => {
     await render(<TodaySkeleton />);
-    // `styles.phraseRow` in `components/today/DayPhraseRow.tsx`.
-    expect(flat("skeleton-phrase")).toMatchObject({ minHeight: touchMin, paddingHorizontal: space.xs });
+    expect(screen.queryByTestId("skeleton-phrase")).toBeNull();
+    // The root's own rows, top to bottom: the shape of the loaded screen on an ordinary day.
+    const rows = ((screen.getByTestId("today-skeleton") as unknown as Node).children ?? []).map((c) => (typeof c === "string" ? c : c.props.testID));
+    expect(rows).toEqual(["skeleton-header", "skeleton-limit", "skeleton-tabs", "skeleton-until-income"]);
   });
 
-  it("the tab row stands under the phrase: three words in a row as tall as the loaded tabs (Н1б)", async () => {
+  it("the tab row stands right under the limit: three words in a row as tall as the loaded tabs (Н1б)", async () => {
     await render(<TodaySkeleton />);
     // `TodayTabs.tsx`: `SECTION_GAP` above the row, the screen's own gap included; each tab is `touchMin` tall.
     expect(flat("skeleton-tabs")).toMatchObject({ marginTop: SECTION_GAP - space.md, height: touchMin, flexDirection: "row", columnGap: space.xl });
     expect(flat("skeleton-tabs").backgroundColor).toBeUndefined();
     expect(within(screen.getByTestId("skeleton-tabs")).getAllByTestId("skeleton-bar")).toHaveLength(3);
     const ids = everyNode(screen.toJSON() as unknown as Node).map((n) => n.props.testID);
-    expect(ids.indexOf("skeleton-phrase")).toBeLessThan(ids.indexOf("skeleton-tabs"));
+    expect(ids.indexOf("skeleton-limit")).toBeLessThan(ids.indexOf("skeleton-tabs"));
     expect(ids.indexOf("skeleton-tabs")).toBeLessThan(ids.indexOf("skeleton-until-income"));
   });
 

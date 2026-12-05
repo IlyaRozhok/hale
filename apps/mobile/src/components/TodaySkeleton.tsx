@@ -19,9 +19,13 @@ const RUNWAY_HEIGHT = 112;
 const FIGURE_LINE = 32;
 
 /**
- * Today while it loads for the first time. Same geometry as the loaded screen, so nothing jumps when data arrives:
- * the header's row, the limit (the arc with the label and the figure inside it), the phrase, the tab row and one
- * panel — «До дохода», the tab the screen opens on (the figure's line and the chart; task Н1б).
+ * Today while it loads for the first time. Same geometry as the loaded screen on an ordinary day, so nothing jumps
+ * when data arrives: the header's row, the limit (the arc with the label and the figure inside it), the tab row and
+ * one panel — «До дохода», the tab the screen opens on (the figure's line and the chart; task Н1б).
+ *
+ * No place is kept for a line under the sum (task Н1г): since Н1в an ordinary day has none. On a day with an action
+ * line or an observation (`DayPhraseRow`) the loaded screen is taller by that row (`touchMin` and the screen's gap),
+ * so the tab row moves down by it when the data arrives; that is accepted.
  *
  * Contract: no card and no fill but the bars themselves — the loaded sections stand on the screen with none. Each
  * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. The panel is sized
@@ -46,9 +50,6 @@ export function TodaySkeleton() {
             <Bar width={160} height={44} />
           </View>
         </View>
-      </View>
-      <View testID="skeleton-phrase" style={styles.phrase}>
-        <Bar width={240} height={14} />
       </View>
       {/* Three words, as on most days; the loaded row may have fewer. */}
       <View testID="skeleton-tabs" style={styles.tabs}>
@@ -97,8 +98,6 @@ const styles = StyleSheet.create({
   limitLabel: { height: LAYOUT.eyebrow + 4, justifyContent: "center" },
   // `styles.figure` and `styles.amount` in `LimitCard.tsx`: one line of `type.hero`.
   limitFigure: { marginTop: space.xs, height: type.hero.lineHeight, justifyContent: "center" },
-  // `styles.phraseRow` in `components/today/DayPhraseRow.tsx`.
-  phrase: { minHeight: touchMin, justifyContent: "center", paddingHorizontal: space.xs },
   // `styles.row` and `styles.tab` in `components/today/TodayTabs.tsx`: `SECTION_GAP` above, the words `space.xl` apart, each `touchMin` tall.
   tabs: { marginTop: SECTION_GAP - space.md, height: touchMin, flexDirection: "row", alignItems: "center", columnGap: space.xl },
   // `styles.row` in `components/today/PanelFigure.tsx`: the figure at the left, the caption at the right.
