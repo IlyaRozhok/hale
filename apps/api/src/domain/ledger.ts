@@ -130,6 +130,11 @@ export interface LedgerRow {
   fromWallet?: boolean;
   /** Cash a transfer to the owner's card at another bank put into the wallet (cardCashSql in cash/wallet.ts). */
   walletCash?: Minor;
+  /**
+   * Cash received for this transfer in an exchange (О1; exchangeWalletCash in domain/exchange.ts): it goes into the
+   * wallet when the transfer happened since the wallet start. The transfer's own amount never touches the wallet.
+   */
+  exchangeCash?: Minor;
   /** A count of the pocket wrote it for what it found missing (cashCountShortSql): never the day's spending. */
   cashCountShort?: boolean;
   links?: LedgerLinksInput;
@@ -191,7 +196,8 @@ function sinceWalletStart(row: LedgerRow, ctx: LedgerContext): boolean {
 
 /**
  * The wallet side of a row, as walletBalance in cash/wallet.ts adds it up: rows on the wallet, card
- * withdrawals since the wallet start, cash from transfers to another bank, less deposits from the wallet.
+ * withdrawals since the wallet start, cash from transfers to another bank, cash received in an exchange for a
+ * transfer since the start (О1), less deposits from the wallet.
  * A withdrawal before the start moment on the first day is neither spending nor a wallet change: the opening
  * balance holds its cash. 0 without a hryvnia amount, as SUM skips it.
  */
@@ -202,6 +208,8 @@ export function walletChange(row: LedgerRow, ctx: LedgerContext): Minor {
   if (row.accountKind === "cash") change += amount;
   if (row.type === CASH_OUT && row.accountKind !== "cash" && row.accountKind !== "jar" && sinceWalletStart(row, ctx)) change -= amount;
   change += row.walletCash ?? 0;
+  // A transfer from before the start: the opening balance already holds the cash it was exchanged for.
+  if (row.exchangeCash && row.accountKind !== "cash" && sinceWalletStart(row, ctx)) change += row.exchangeCash;
   if (row.fromWallet) change -= amount;
   return change;
 }

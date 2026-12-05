@@ -27,9 +27,10 @@ import { LimitService } from "../today/limit.service";
 import { requireLiveCategory } from "../categories/live";
 import { type CashAnswerRow, binanceEvent, cashAnswerColumnsSql, cashAnswerFacts, undoAnswer } from "../cash/cash-answer";
 import { exchangeUsdcSql } from "../cash/cash-exchange";
-import { cardCashAnsweredSql, cardCashSql, cardTransferSql } from "../cash/wallet";
+import { cardCashAnsweredSql, cardCashSql, cardTransferSql, exchangedSql } from "../cash/wallet";
 import { counterKeySql } from "./counter-key";
 import { IN_LIMIT, SPEND_TAB, dayTotalsSql } from "./day-totals";
+import { type ExchangeToRow, dropExchange, exchangeToColumnSql } from "./exchange";
 import { PLAN_TYPES, ReclassifyService } from "./reclassify.service";
 
 const KEY = counterKeySql("t");
@@ -44,6 +45,7 @@ const COLUMNS = `
   CASE WHEN ${cardTransferSql()} THEN ${cardCashAnsweredSql()} END AS card_cash_answered,
   ${cashAnswerColumnsSql("t")},
   ${exchangeUsdcSql("t")},
+  ${exchangeToColumnSql("t")},
   t.want_override, ${categoryWantSql("t")} AS category_want,
   COALESCE(
     (SELECT s.name FROM payment_links l JOIN scheduled_payments s ON s.id = l.payment_id WHERE l.transaction_id = t.id),
@@ -77,6 +79,7 @@ interface Row extends CashAnswerRow {
   credit_limit_at: number | null;
   in_limit: boolean;
   exchange_usdc: number | null;
+  exchange_to: ExchangeToRow | null;
   want_override: boolean | null;
   category_want: boolean | null;
 }
@@ -127,6 +130,7 @@ const view = (r: Row, rules: readonly AnswerRule[], binanceOpen: boolean): Trans
   inLimit: r.in_limit,
   cashAnswer: cashAnswerView(r, binanceOpen),
   exchange: r.exchange_usdc === null ? null : { usdc: r.exchange_usdc, rate: exchangeRate(Math.abs(r.amount), r.exchange_usdc) },
+  exchangeTo: r.exchange_to,
   want: effectiveWant(r.type, r.category_want, r.want_override),
   wantOverride: r.want_override,
 });
@@ -273,6 +277,9 @@ export class TransactionsService {
    * rule when one is stored (deleting it gives them back); a row changed alone loses any mark (task Б36).
    * `want` (В6) is the side of this one row only, never with applyToSimilar (the contract refuses it); an edit of
    * only `want` changes nothing else about the row.
+   * A type given by hand to a transfer that was an exchange (О1) ends the exchange first: its target loses what the
+   * exchange added, as a new answer undoes a cash answer. Other exchanged transfers of the same counterparty are left
+   * out of applyToSimilar (scopeWhere). A category alone leaves the exchange as it is.
    */
   async edit(id: number, p: TransactionPatch): Promise<TransactionEditDto> {
     const base = (
@@ -307,9 +314,10 @@ export class TransactionsService {
         }
         const scope = p.applyToSimilar ? similarScope(id, base, ruleType!) : { id };
         const undone = p.type ? await this.undoCashAnswers(m, scope, p.type) : false;
+        const unexchanged = p.type ? await dropExchange(m, id) : false;
         ids = await this.apply(m, scope, p.type ?? null, p.category ?? null, ruleId);
         const freed = p.type ? await this.plan.unsettle(m, ids, p.type) : null;
-        if (undone || freed) await this.limit.invalidate(freed ?? "cash", m);
+        if (undone || freed || unexchanged) await this.limit.invalidate(freed ?? (unexchanged ? "exchange" : "cash"), m);
       }
       // After the type and the category: the side is checked against what the row has become (В6).
       if (p.want !== undefined) await this.setWant(m, id, p.want);
@@ -399,7 +407,8 @@ export class TransactionsService {
   /**
    * Gives a recipient's whole history the type the answer stands for, and remembers it as a rule: by
    * account number when known, so that transfers with only a bank text follow it too. A later answer
-   * replaces an earlier one.
+   * replaces an earlier one. A transfer the owner said was an exchange (О1) is not the recipient's to retype: it
+   * keeps its exchange whatever the answer becomes.
    */
   async labelRecipient(counterKey: string, label: RecipientLabelName): Promise<RecipientLabelResultDto> {
     const sample = (
@@ -511,7 +520,11 @@ export class TransactionsService {
     )[0].id as number;
     // The rule replaced is the same rule under a new id: rows changed through it stay changed through it.
     const old = replaced[0].map((r) => r.id);
-    if (old.length > 0) await m.query(`UPDATE transactions SET owner_rule_id = $1 WHERE owner_rule_id = ANY($2::int[])`, [id, old]);
+    if (old.length > 0) {
+      await m.query(`UPDATE transactions SET owner_rule_id = $1 WHERE owner_rule_id = ANY($2::int[])`, [id, old]);
+      // So does a transfer that was typed through it before it became an exchange (О1): undoing the exchange finds the rule.
+      await m.query(`UPDATE transfer_exchanges SET owner_rule_id_before = $1 WHERE owner_rule_id_before = ANY($2::int[])`, [id, old]);
+    }
     return id;
   }
 
@@ -563,8 +576,11 @@ function scopeWhere(scope: Scope, first: number): { where: string; args: unknown
   const parts = [`${KEY} = ${arg(scope.key)}`];
   if (scope.sign) parts.push(`sign(t.amount) = ${arg(scope.sign)}`);
   if (scope.relabel) parts.push(`t.amount < 0 AND t.type = ANY('{${ANSWERED_TYPES.join(",")}}'::text[])`);
+  // A transfer that was an exchange (О1) is changed by itself, never with its counterparty's other rows.
+  if (scope.keepId === undefined) parts.push(`NOT ${exchangedSql("t")}`);
   if (scope.keepId !== undefined) {
     const keep = arg(scope.keepId);
+    parts.push(`(t.id = ${keep} OR NOT ${exchangedSql("t")})`);
     // Rows that pay a planned payment stay with it; the owner changes them one by one.
     parts.push(`(t.id = ${keep} OR NOT EXISTS (SELECT 1 FROM payment_links l WHERE l.transaction_id = t.id))`);
     if (scope.type && scope.type !== "cash_out") parts.push(`(t.id = ${keep} OR t.type IS DISTINCT FROM 'cash_out')`);

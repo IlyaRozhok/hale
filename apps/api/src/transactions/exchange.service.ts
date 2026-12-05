@@ -1,0 +1,166 @@
+import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import type { ExchangeInput, TransactionDto } from "@hale/contracts";
+import { DataSource, type EntityManager } from "typeorm";
+import { internalTransferSql } from "../cash/wallet";
+import type { TxType } from "../domain/classify";
+import { typeCategory } from "../domain/classify";
+import {
+  EXCHANGE_STORED_TYPE,
+  type ExchangeFacts,
+  type ExchangeRefusal,
+  exchangeRefusal,
+  restoresExactly,
+  sameExchange,
+} from "../domain/exchange";
+import type { AccountKind } from "../domain/ledger";
+import { Clock } from "../time/clock";
+import { LimitService } from "../today/limit.service";
+import { CASH_TARGET_NAME, type RowBefore, keepExchange, keptExchange, lockBalances, raiseBalance, retargetExchange, takeBack } from "./exchange";
+import { ReclassifyService } from "./reclassify.service";
+import { TransactionsService } from "./transactions.service";
+
+const REFUSAL: Record<ExchangeRefusal, string> = {
+  not_outgoing: "only an outgoing transfer can be an exchange",
+  account: "only a transfer from a bank account can be an exchange",
+  not_transfer: "only a transfer to a person or to one's own account can be an exchange",
+  internal: "a transfer between one's own accounts here is not an exchange",
+  pays_planned: "the operation pays a planned payment",
+};
+
+interface LockedRow extends RowBefore {
+  amount: number;
+  account_kind: AccountKind;
+  from_wallet: boolean;
+  internal: boolean;
+  pays_planned: boolean;
+}
+
+/**
+ * Task О1 (the owner's decision of 5 December 2026): «Обмен» about ONE outgoing transfer. The person says where the
+ * value came back — the cash wallet or a balance kept by hand — and how much, in that target's currency. The transfer
+ * stops being spending (it is stored as a transfer between own accounts, domain/exchange.ts) and the target grows by
+ * what came. Nothing compares what was given with what came: when less came, all the money is lower by the
+ * difference by itself.
+ *
+ * Only this transfer: the recipient's other transfers and the answer about the recipient («Это мой счёт» and the
+ * rest) are not touched, and a later answer about the recipient leaves an exchanged transfer as it is.
+ *
+ * Every change here fixes the day afresh in the same transaction (LimitService), whatever the target: a balance set
+ * aside does not move the limit, but the day's row of all the money (К1) is written by the same fixing, and the
+ * transfer no longer counts as spent.
+ */
+@Injectable()
+export class ExchangeService {
+  constructor(
+    @Inject(DataSource) private readonly ds: DataSource,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(TransactionsService) private readonly tx: TransactionsService,
+    @Inject(LimitService) private readonly limit: LimitService,
+    @Inject(ReclassifyService) private readonly reclassify: ReclassifyService,
+  ) {}
+
+  /**
+   * Makes the transfer an exchange, or gives its exchange another target or amount: what the earlier one added is
+   * taken back first (takeBack), then the new one is added. The same request again changes nothing, so a repeated
+   * request never adds twice.
+   *
+   * Cash: the wallet must be started (409 otherwise — there is nowhere to keep the cash). For a transfer from before
+   * the wallet started the exchange is kept and the transfer is no spending, but the wallet does not grow: its
+   * opening balance already holds that cash (`counted` false in the answer).
+   */
+  async set(id: number, p: ExchangeInput): Promise<TransactionDto> {
+    await this.ds.transaction(async (m) => {
+      const row = await this.lock(m, id);
+      const kept = await keptExchange(m, id);
+      const refusal = exchangeRefusal({
+        amount: row.amount,
+        accountKind: row.account_kind,
+        type: row.type as TxType | null,
+        internal: row.internal,
+        fromWallet: row.from_wallet,
+        paysPlanned: row.pays_planned,
+        exchanged: kept !== null,
+      });
+      if (refusal) throw new UnprocessableEntityException(REFUSAL[refusal]);
+
+      await lockBalances(m, [kept?.balanceId, p.balanceId]);
+      const asked = await this.target(m, p);
+      if (kept && sameExchange(kept, asked)) return;
+
+      if (kept) {
+        await takeBack(m, kept);
+        await retargetExchange(m, id, asked);
+      } else {
+        await keepExchange(m, id, asked, row, this.clock.now());
+        // By the owner's hand alone: no rule stands behind it, so deleting or changing the recipient's answer leaves it.
+        await m.query(
+          `UPDATE transactions SET type = $2, category = $3, type_source = 'owner', owner_rule_id = NULL, needs_label = false WHERE id = $1`,
+          [id, EXCHANGE_STORED_TYPE, typeCategory(EXCHANGE_STORED_TYPE)],
+        );
+      }
+      if (asked.target === "manual") await raiseBalance(m, asked.balanceId!, asked.received);
+      await this.limit.invalidate("exchange", m);
+    });
+    return this.tx.one(id);
+  }
+
+  /**
+   * The transfer is no exchange any more: its target loses what the exchange added (a balance kept by hand never
+   * goes below zero and keeps a hand edit made since; one deleted or re-entered in another currency is left alone)
+   * and the row is what it was before. When the recipient's answer it was typed through has been changed or deleted
+   * since, the row is instead recognised afresh under the answers of now, as a deleted rule's rows are
+   * (restoresExactly). Asked for a transfer that is no exchange, nothing changes.
+   */
+  async undo(id: number): Promise<TransactionDto> {
+    const afresh = await this.ds.transaction(async (m) => {
+      await this.lock(m, id);
+      const kept = await keptExchange(m, id);
+      if (!kept) return false;
+      await lockBalances(m, [kept.balanceId]);
+      await takeBack(m, kept);
+      const rule =
+        kept.ownerRuleIdBefore !== null && kept.ownerRuleIdBefore > 0
+          ? ((await m.query(`SELECT type FROM rules WHERE id = $1`, [kept.ownerRuleIdBefore]))[0] as { type: string } | undefined) ?? null
+          : null;
+      const exact = restoresExactly(kept, rule);
+      await m.query(
+        `UPDATE transactions SET type = $2, category = $3, type_source = $4, owner_rule_id = $5, needs_label = $6 WHERE id = $1`,
+        [id, kept.typeBefore, kept.categoryBefore, exact ? kept.typeSourceBefore : null, exact ? kept.ownerRuleIdBefore : null, kept.needsLabelBefore],
+      );
+      await m.query(`DELETE FROM transfer_exchanges WHERE transaction_id = $1`, [id]);
+      await this.limit.invalidate("exchange", m);
+      return !exact;
+    });
+    if (afresh) await this.reclassify.reclassifyIds([id]);
+    return this.tx.one(id);
+  }
+
+  private async lock(m: EntityManager, id: number): Promise<LockedRow> {
+    const row = (
+      await m.query(
+        `SELECT t.type, t.category, t.type_source, t.owner_rule_id, t.needs_label, t.amount::float8 AS amount, t.from_wallet,
+                a.kind AS account_kind, ${internalTransferSql("t")} AS internal,
+                (EXISTS (SELECT 1 FROM payment_links l WHERE l.transaction_id = t.id)
+                 OR EXISTS (SELECT 1 FROM scheduled_payments sp WHERE sp.transaction_id = t.id)) AS pays_planned
+           FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = $1 FOR UPDATE OF t`,
+        [id],
+      )
+    )[0] as LockedRow | undefined;
+    if (!row) throw new NotFoundException("transaction not found");
+    return row;
+  }
+
+  /** The target asked for, with its name and currency as they are now. */
+  private async target(m: EntityManager, p: ExchangeInput): Promise<ExchangeFacts & { name: string }> {
+    if (p.target === "cash") {
+      const s = (await m.query(`SELECT cash_start FROM settings WHERE id = 1`))[0] as { cash_start: string | null };
+      if (s.cash_start === null) throw new ConflictException("the wallet is not started");
+      return { target: "cash", balanceId: null, received: p.received, currency: "UAH", name: CASH_TARGET_NAME };
+    }
+    const b = (await m.query(`SELECT id, name, currency FROM manual_balances WHERE id = $1`, [p.balanceId]))[0] as
+      | { id: number; name: string; currency: string }
+      | undefined;
+    if (!b) throw new UnprocessableEntityException("the balance does not exist");
+    return { target: "manual", balanceId: b.id, received: p.received, currency: b.currency, name: b.name };
+  }
+}

@@ -45,6 +45,7 @@ import { GoalPlace1797033600000 } from "./migrations/0041-goal-place";
 import { LimitParts1797120000000 } from "./migrations/0042-limit-parts";
 import { CapitalSnapshots1797206400000 } from "./migrations/0043-capital-snapshots";
 import { CapitalRestored1797292800000 } from "./migrations/0044-capital-restored";
+import { TransferExchanges1797379200000 } from "./migrations/0045-transfer-exchanges";
 
 export const migrations = [
   Init1793577600000,
@@ -91,6 +92,7 @@ export const migrations = [
   LimitParts1797120000000,
   CapitalSnapshots1797206400000,
   CapitalRestored1797292800000,
+  TransferExchanges1797379200000,
 ];
 
 export function createDataSource(url: string): DataSource {

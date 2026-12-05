@@ -9,15 +9,18 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import {
   counterKeyParam,
+  exchangeInput,
   recipientLabelInput,
   type RecipientLabelResultDto,
   type RecipientSummaryDto,
   type RuleDto,
   type SimilarCountDto,
+  type TransactionDto,
   similarQuery,
   transactionPatch,
   type TransactionEditDto,
@@ -25,6 +28,7 @@ import {
   transactionsQuery,
 } from "@hale/contracts";
 import type { z } from "zod";
+import { ExchangeService } from "./exchange.service";
 import { InvalidCursorError, TransactionsService } from "./transactions.service";
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
@@ -37,7 +41,10 @@ function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
 
 @Controller()
 export class TransactionsController {
-  constructor(@Inject(TransactionsService) private readonly tx: TransactionsService) {}
+  constructor(
+    @Inject(TransactionsService) private readonly tx: TransactionsService,
+    @Inject(ExchangeService) private readonly exchange: ExchangeService,
+  ) {}
 
   @Get("transactions")
   async list(@Query() query: unknown): Promise<TransactionPageDto> {
@@ -52,6 +59,22 @@ export class TransactionsController {
   @Patch("transactions/:id")
   edit(@Param("id", ParseIntPipe) id: number, @Body() body: unknown): Promise<TransactionEditDto> {
     return this.tx.edit(id, parse(transactionPatch, body));
+  }
+
+  /**
+   * Task О1: this one outgoing transfer was an exchange — where the value came back and how much. Sent again with the
+   * same body it changes nothing; with another target or amount it replaces the exchange. Owner-authenticated by the
+   * global guard, as every route here.
+   */
+  @Put("transactions/:id/exchange")
+  setExchange(@Param("id", ParseIntPipe) id: number, @Body() body: unknown): Promise<TransactionDto> {
+    return this.exchange.set(id, parse(exchangeInput, body));
+  }
+
+  /** Task О1: the transfer is no exchange any more; for one that is none, nothing changes. */
+  @Delete("transactions/:id/exchange")
+  undoExchange(@Param("id", ParseIntPipe) id: number): Promise<TransactionDto> {
+    return this.exchange.undo(id);
   }
 
   @Get("transactions/:id/similar")

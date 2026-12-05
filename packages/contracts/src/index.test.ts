@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  exchangeInput,
   exchangeRate,
   expectedIncomeInput,
   expectedIncomePatch,
@@ -149,6 +150,33 @@ describe("exchangeRate (Б22)", () => {
     expect(exchangeRate(6_543_000, 140_000)).toBe(46.74);
     expect(exchangeRate(4_100_000, 100_000)).toBe(41);
     expect(exchangeRate(1, 3)).toBe(0.33);
+  });
+});
+
+describe("exchangeInput (О1)", () => {
+  it("takes cash, or a balance kept by hand with its id, and a positive whole amount", () => {
+    expect(exchangeInput.parse({ target: "cash", received: 150_000 })).toEqual({ target: "cash", received: 150_000 });
+    expect(exchangeInput.parse({ target: "manual", balanceId: 3, received: 10_000 })).toEqual({ target: "manual", balanceId: 3, received: 10_000 });
+    expect(exchangeInput.safeParse({ target: "cash", received: 100_000_000_00 }).success).toBe(true);
+  });
+  it("refuses a balance without its id, cash with one, and anything that is not an amount received", () => {
+    for (const body of [
+      {},
+      { target: "manual", received: 1 },
+      { target: "cash", balanceId: 3, received: 1 },
+      { target: "jar", received: 1 },
+      { target: "cash", received: 0 },
+      { target: "cash", received: -1 },
+      { target: "cash", received: 1.5 },
+      { target: "cash", received: "100" },
+      { target: "cash", received: 100_000_000_01 },
+      { target: "manual", balanceId: 0, received: 1 },
+      { target: "manual", balanceId: 1.5, received: 1 },
+      { target: "manual", balanceId: 2_147_483_648, received: 1 },
+      { target: "cash", received: 1, currency: "USD" },
+    ]) {
+      expect(exchangeInput.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
   });
 });
 

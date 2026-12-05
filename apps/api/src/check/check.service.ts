@@ -4,7 +4,7 @@ import type { LedgerCheckDto, LedgerCheckIssueDto } from "@hale/contracts";
 import { DataSource, type EntityManager } from "typeorm";
 import { APP_CONFIG } from "../config.module";
 import type { AppConfig } from "../config";
-import { walletBalance, walletChangesSql } from "../cash/wallet";
+import { exchangedSql, walletBalance, walletChangesSql } from "../cash/wallet";
 import type { TxType } from "../domain/classify";
 import { type AccountKind, type LedgerContext, type LedgerRow, cashCountShortSql, limitSpentByDay } from "../domain/ledger";
 import {
@@ -194,7 +194,8 @@ export class LedgerCheckService {
    * Left out: the wallet's own rows, transfers to a card the owner said is his at another bank (cash_cards), money
    * the owner answered came from the wallet or from Binance (Б51: «Из кошелька» sets from_wallet; «Вывод с Binance»,
    * from a deposit or a card credit, makes the row an own transfer with usdc_checked, while «Другое» only sets
-   * usdc_checked and keeps its answer «other»), and (in loneLegsCheck) money coming in from his account at another
+   * usdc_checked and keeps its answer «other»), a transfer he said was an exchange (О1: what came back is cash or a
+   * balance kept by hand), and (in loneLegsCheck) money coming in from his account at another
    * bank, by «Від: …» or his name in counter_name: their other leg is outside by nature.
    */
   private async ownTransfers(m: EntityManager): Promise<ResultRow> {
@@ -204,6 +205,7 @@ export class LedgerCheckService {
           AND NOT EXISTS (SELECT 1 FROM transactions o JOIN accounts oa ON oa.id = o.account_id WHERE ${ownPairSql("t", "ta", "o", "oa")})
           AND NOT EXISTS (SELECT 1 FROM cash_cards c WHERE c.counter_key = ${counterKeySql("t")})
           AND NOT t.from_wallet
+          AND NOT ${exchangedSql("t")}
           AND NOT (t.usdc_checked AND NOT EXISTS (SELECT 1 FROM cash_answers c WHERE c.transaction_id = t.id AND c.answer = 'other'))`,
     );
     const r = loneLegsCheck(
