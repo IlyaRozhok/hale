@@ -57,7 +57,7 @@ A question to the owner is one, specific, with options and your recommendation. 
 
 - A calm tone. Red only for going over the limit and for errors; a warning is sand; one colour accent (sage). No words that shame or frighten.
 - Fewer numbers and words on the screen. A new line on «Сегодня» has to earn its place.
-- Words: «доход», not «зарплата». Address the user as «вы». Amounts look like `1 240 ₴` (thousands separated by a space, the currency sign after the number), with a real minus sign «−» before the number — the owner's decision of 6 December 2026; until task Ф1 is merged the code still prints `₴1,240`, and no other task changes the format piecemeal.
+- Words: «доход», not «зарплата». Address the user as «вы». Hryvnia amounts look like `1 240 ₴` (thousands separated by a space, the sign after the number), with a real minus sign «−» before the number — the owner's decision of 6 December 2026; how other currencies are written is decided in task Ф1; until task Ф1 is merged the code still prints `₴1,240`, and no other task changes the format piecemeal.
 - Colours only from `@hale/tokens`; `pnpm check:colors` catches raw colours.
 - Liquid glass only on floating things (menu, «+», sheets). Everything else is text and solid surfaces; «Сегодня» has no cards.
 - The interface is in Russian now; Ukrainian and English arrive at stage Е, so do not assemble new texts from pieces.
