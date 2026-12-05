@@ -7,8 +7,9 @@ import { fakeApi, renderWith } from "./testing";
 jest.mock("./screens/Today", () => {
   const { Pressable, Text } = jest.requireActual("react-native");
   return {
-    Today: ({ onOpenActivity, onOpenPlan, onOpenInsights }: { onOpenActivity: (day?: string) => void; onOpenPlan?: () => void; onOpenInsights?: () => void }) => (
+    Today: ({ onOpenActivity, onOpenPlan, onOpenInsights, ...rest }: { onOpenActivity: (day?: string) => void; onOpenPlan?: () => void; onOpenInsights?: () => void }) => (
       <>
+        <Text>{`Сегодня получает ещё: ${Object.keys(rest).join(",")}`}</Text>
         <Pressable accessibilityRole="button" onPress={() => onOpenActivity("2026-11-20")}>
           <Text>экран Сегодня</Text>
         </Pressable>
@@ -21,9 +22,12 @@ jest.mock("./screens/Today", () => {
 });
 jest.mock("./screens/Activity", () => {
   const { Text } = jest.requireActual("react-native");
-  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string; all?: boolean; at?: number } } }) => (
-      <Text>{`экран Операции ${route?.params?.day ?? route?.params?.category ?? (route?.params?.all ? `все ${typeof route.params.at}` : "")}`}</Text>
-    ),
+  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string; from?: string; to?: string; observation?: boolean; all?: boolean; at?: number } } }) => {
+      const p = route?.params;
+      // From the observation: its days and that it came from there, as «Операции» need them for the card (В7).
+      const seen = p?.observation ? ` ${p.from}..${p.to} наблюдение ${typeof p.at}` : "";
+      return <Text>{`экран Операции ${p?.day ?? p?.category ?? (p?.all ? `все ${typeof p.at}` : "")}${seen}`}</Text>;
+    },
   };
 });
 jest.mock("./screens/Plan", () => {
@@ -33,10 +37,22 @@ jest.mock("./screens/Plan", () => {
 jest.mock("./screens/Insights", () => {
   const { Pressable, Text } = jest.requireActual("react-native");
   return {
-    Insights: ({ onOpenCategory }: { onOpenCategory: (category: string, from: string, to: string) => void }) => (
-      <Pressable accessibilityRole="button" onPress={() => onOpenCategory("cafe", "2026-11-01", "2026-11-20")}>
-        <Text>экран Итоги</Text>
-      </Pressable>
+    Insights: ({
+      onOpenCategory,
+      onOpenObservation,
+      focused,
+    }: {
+      onOpenCategory: (category: string, from: string, to: string) => void;
+      onOpenObservation?: (category: string, from: string, to: string) => void;
+      focused?: boolean;
+    }) => (
+      <>
+        <Pressable accessibilityRole="button" onPress={() => onOpenCategory("cafe", "2026-11-01", "2026-11-20")}>
+          <Text>экран Итоги</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="наблюдение" onPress={() => onOpenObservation?.("groceries", "2026-11-14", "2026-11-20")} />
+        <Text>{focused ? "Итоги на экране" : "Итоги не на экране"}</Text>
+      </>
     ),
   };
 });
@@ -134,6 +150,28 @@ describe("MainTabs: the native tab bar", () => {
     await fireEvent.press(tab("Итоги"));
     await fireEvent.press(await screen.findByRole("button", { name: "экран Итоги" }));
     await waitFor(() => expect(screen.getByText("экран Операции cafe")).toBeTruthy());
+  });
+
+  it("today's observation on «Итоги» opens «Операции» on its category and days, as from the observation (Н1д)", async () => {
+    await renderWith(<MainTabs />, cash());
+    await fireEvent.press(tab("Итоги"));
+    await fireEvent.press(await screen.findByRole("button", { name: "наблюдение" }));
+    expect(await screen.findByText("экран Операции groceries 2026-11-14..2026-11-20 наблюдение number")).toBeTruthy();
+    expect(tab("Операции").props.accessibilityState.selected).toBe(true);
+  });
+
+  it("«Сегодня» is given no way to the observation any more (Н1д)", async () => {
+    await renderWith(<MainTabs />, cash());
+    expect(screen.getByText("Сегодня получает ещё: ")).toBeTruthy();
+  });
+
+  it("tells «Итоги» whether they are the tab on the screen: mounted at launch, they are not yet (Н1д)", async () => {
+    await renderWith(<MainTabs />, cash());
+    expect(screen.getByText("Итоги не на экране", { includeHiddenElements: true })).toBeTruthy();
+    await fireEvent.press(tab("Итоги"));
+    expect(await screen.findByText("Итоги на экране")).toBeTruthy();
+    await fireEvent.press(tab("План"));
+    await waitFor(() => expect(screen.getByText("Итоги не на экране", { includeHiddenElements: true })).toBeTruthy());
   });
 
   it("from a question the app cannot ask, opens «Операции» on everything, as a new arrival each time (ЯВ6)", async () => {

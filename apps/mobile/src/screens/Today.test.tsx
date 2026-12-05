@@ -145,10 +145,8 @@ describe("Today, normal mode", () => {
 
     it("an ordinary day: nothing under the sum, whatever yesterday was, and yesterday is not asked for (Н1в)", async () => {
       const calendar = jest.fn(async (month: string) => yesterdayWithin(month));
-      const observation = jest.fn(async () => null);
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ calendar, observation }));
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ calendar }));
       await screen.findByRole("tab", { name: "Ноябрь" });
-      await waitFor(() => expect(observation).toHaveBeenCalled());
       await act(async () => undefined);
       expect(screen.queryByTestId("day-phrase")).toBeNull();
       expect(screen.queryByText(/Вчера|позавчера|в лимите|Лимит сегодня/)).toBeNull();
@@ -448,131 +446,43 @@ describe("Today, normal mode", () => {
       expect(await screen.findByText("Займы")).toBeTruthy();
     });
 
-    describe("an observation (В7)", () => {
-      const spike = { kind: "spike" as const, period: "month" as const, category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-11-01", to: "2026-11-19" };
-      const subs = { kind: "subscriptions" as const, period: null, category: null, spent: null, usual: null, amount: 51_900, from: "2026-11-19", to: "2026-11-25" };
-      const SPIKE_TEXT = "Кафе и рестораны с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.";
-      const SUBS_TEXT = "На этой неделе спишутся подписки: около ₴519.";
-      const day19 = jest.fn(async () => todayFixture({ date: "2026-11-19", upcoming: [] }));
-      const calendar19 = jest.fn(async (month: string) =>
-        calendarFixture({ month, today: "2026-11-19", days: [{ date: "2026-11-18", limit: 100_000, spent: 66_000, status: "within" as const }] }),
-      );
+    describe("today's observation has left for «Итоги» (Н1д)", () => {
+      // A week's spike: one that «Итоги» do say on the fixture's day, 2 November.
+      const spike = { kind: "spike" as const, period: "week" as const, category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-10-27", to: "2026-11-02" };
+      const subs = { kind: "subscriptions" as const, period: null, category: null, spent: null, usual: null, amount: 51_900, from: "2026-11-02", to: "2026-11-08" };
+      const subscriptions = { monthly: 51_900, items: [{ key: "00000000000000a1", name: "Netflix", amount: 34_900, lastDate: "2026-10-22", raisedBy: 0, missed: 0 }] };
+      const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
+      const state = todayFixture().state;
+      const pace = { avgDaily: 460_000, runOutOn: "2026-11-04", incomeOn: "2026-11-07" };
+      const NOTICED = /Кафе и рестораны за неделю|спишутся подписки/;
 
-      it("is the line on a day with nothing to do, is marked shown once, and a tap opens that category's spending", async () => {
-        const onOpenObservation = jest.fn();
-        const observationShown = jest.fn(async () => spike);
-        const api = fakeApi({ today: day19, calendar: calendar19, observation: jest.fn(async () => spike), observationShown });
-        const { client, unmount } = await renderWith(<Today onOpenActivity={noop} onOpenObservation={onOpenObservation} />, api);
-        await fireEvent.press(await screen.findByText(SPIKE_TEXT));
-        expect(screen.queryByText(/^Вчера/)).toBeNull();
-        expect(onOpenObservation).toHaveBeenCalledWith("cafe", "2026-11-01", "2026-11-19");
-        await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
-        // Today shown again the same day does not mark it again.
-        await unmount();
-        await renderWith(<Today onOpenActivity={noop} />, api, client);
-        await screen.findByText(SPIKE_TEXT);
-        expect(observationShown).toHaveBeenCalledTimes(1);
-      });
-
-      it("waits behind a question, and is not marked shown while it waits", async () => {
-        const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
-        const observation = jest.fn(async () => spike);
-        const observationShown = jest.fn(async () => spike);
-        await renderWith(
-          <Today onOpenActivity={noop} />,
-          fakeApi({ today: jest.fn(async () => todayFixture({ date: "2026-11-19", upcoming: [], questions })), calendar: calendar19, observation, observationShown }),
-        );
-        expect(await screen.findByText("1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее.")).toBeTruthy();
-        await waitFor(() => expect(observation).toHaveBeenCalled());
-        expect(screen.queryByText(SPIKE_TEXT)).toBeNull();
-        expect(observationShown).not.toHaveBeenCalled();
-      });
-
-      it("an older server or a failed request: nothing under the sum", async () => {
-        const observation = jest.fn(async () => {
-          throw new ApiError(500);
-        });
-        await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: day19, calendar: calendar19, observation }));
-        await screen.findByRole("tab", { name: "Ноябрь" });
-        await waitFor(() => expect(observation).toHaveBeenCalled());
-        await act(async () => undefined);
-        expect(screen.queryByTestId("day-phrase")).toBeNull();
-        expect(screen.queryByText(/^Вчера/)).toBeNull();
-      });
-
-      it("another observation by the time it is marked (409): the phrase is asked for again, not kept", async () => {
-        const observation = jest.fn().mockResolvedValueOnce(spike).mockResolvedValue(null);
-        const observationShown = jest.fn(async () => {
-          throw new ApiError(409);
-        });
-        await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: day19, calendar: calendar19, observation, observationShown }));
-        // It was said, so it was marked; the server refused.
-        await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
-        await waitFor(() => expect(observation).toHaveBeenCalledTimes(2));
-        await waitFor(() => expect(screen.queryByText(SPIKE_TEXT)).toBeNull());
-        expect(screen.queryByTestId("day-phrase")).toBeNull();
-        expect(screen.queryByText(/^Вчера/)).toBeNull();
-      });
-
-      it("the subscriptions open their list, where «Не показывать такое» takes the line away", async () => {
-        const subscriptions = { monthly: 51_900, items: [{ key: "00000000000000a1", name: "Netflix", amount: 34_900, lastDate: "2026-10-22", raisedBy: 0, missed: 0 }] };
-        const observation = jest.fn().mockResolvedValueOnce(subs).mockResolvedValue(null);
-        const dismissObservation = jest.fn(async () => undefined);
-        const onOpenObservation = jest.fn();
-        const api = fakeApi({
-          today: day19,
-          calendar: calendar19,
-          observation,
-          observationShown: jest.fn(async () => subs),
-          dismissObservation,
-          insights: jest.fn(async () => insightsFixture({ subscriptions })),
-        });
-        await renderWith(<Today onOpenActivity={noop} onOpenObservation={onOpenObservation} />, api);
-        await fireEvent.press(await screen.findByText(SUBS_TEXT));
-        expect(await screen.findByText("Подписки")).toBeTruthy();
-        expect(screen.getByTestId("subscription-row")).toBeTruthy();
-        expect(onOpenObservation).not.toHaveBeenCalled();
-        await fireEvent.press(screen.getByRole("button", { name: "Не показывать такое" }));
-        expect(dismissObservation).toHaveBeenCalledWith({ kind: "subscriptions", category: null });
-        await waitFor(() => expect(screen.queryByText("Подписки")).toBeNull());
-        await waitFor(() => expect(screen.queryByText(SUBS_TEXT)).toBeNull());
-        expect(screen.queryByTestId("day-phrase")).toBeNull();
-        expect(screen.queryByText(/^Вчера/)).toBeNull();
-      });
-
-      describe("one thought a day (Я2): not on a day that already has bad news", () => {
-        const pace = { avgDaily: 460_000, runOutOn: "2026-11-20", incomeOn: "2026-12-01" };
-        const withState = (over: Partial<DailyStateDto>, more: Parameters<typeof todayFixture>[0] = {}) => {
-          const fixture = todayFixture({ date: "2026-11-19", upcoming: [], ...more });
-          return jest.fn(async () => ({ ...fixture, state: { ...fixture.state, ...over } }));
-        };
-
-        for (const [name, today] of [
-          ["an overspent day", withState({ dailyLimit: 95_000, leftToday: -60_100, level: 0 })],
-          ["a day with the pace line", withState({ dailyLimit: 100_000, leftToday: 40_000, level: 0.4 }, { pace })],
-        ] as const) {
-          it(`${name}: nothing is said instead, and the observation is not marked shown`, async () => {
-            const observation = jest.fn(async () => spike);
-            const observationShown = jest.fn(async () => spike);
-            await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today, calendar: calendar19, observation, observationShown }));
+      for (const [name, today, phrase] of [
+        ["an ordinary day", todayFixture({ upcoming: [] }), null],
+        ["a day with a question", todayFixture({ upcoming: [], questions }), "1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее."],
+        ["a hard day", todayFixture({ upcoming: [], pace }), null],
+        ["an overspent day", todayFixture({ upcoming: [], state: { ...state, leftToday: -12_000, level: 0 } }), null],
+      ] as const) {
+        for (const o of [spike, subs]) {
+          it(`${name}, the server has ${o.kind}: it is not said, not asked for and not marked shown`, async () => {
+            const api = fakeApi({
+              today: jest.fn(async () => today),
+              observation: jest.fn(async () => o),
+              observationShown: jest.fn(async () => o),
+              insights: jest.fn(async () => insightsFixture({ subscriptions })),
+            });
+            await renderWith(<Today onOpenActivity={noop} />, api);
             await screen.findByRole("tab", { name: "Ноябрь" });
-            await waitFor(() => expect(observation).toHaveBeenCalled());
             await act(async () => undefined);
-            expect(screen.queryByTestId("day-phrase")).toBeNull();
-            expect(screen.queryByText(/^Вчера/)).toBeNull();
-            expect(screen.queryByText(SPIKE_TEXT)).toBeNull();
-            expect(observationShown).not.toHaveBeenCalled();
+            expect(screen.queryByText(NOTICED)).toBeNull();
+            // The line under the sum is only the day's own request, when there is one.
+            if (phrase === null) expect(screen.queryByTestId("day-phrase")).toBeNull();
+            else expect(screen.getByTestId("day-phrase").props.accessibilityLabel).toBe(phrase);
+            expect(api.observation).not.toHaveBeenCalled();
+            expect(api.observationShown).not.toHaveBeenCalled();
+            expect(screen.queryByRole("button", { name: "Не показывать такое" })).toBeNull();
           });
         }
-
-        it("used up exactly, with no pace line, is not a bad-news day: the observation is said", async () => {
-          const observationShown = jest.fn(async () => spike);
-          const today = withState({ dailyLimit: 95_000, leftToday: 0, level: 0 });
-          await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today, calendar: calendar19, observation: jest.fn(async () => spike), observationShown }));
-          expect(await screen.findByText(SPIKE_TEXT)).toBeTruthy();
-          await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
-        });
-      });
+      }
     });
 
     it("a quiet day says nothing", async () => {
@@ -1073,8 +983,6 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
   /** A hard day with some of today's limit still left. */
   const hardWithin = (over: Parameters<typeof todayFixture>[0] = {}) =>
     fastDay({ state: { ...todayFixture().state, dailyLimit: 230_000, leftToday: 100_000, level: 0.43 }, ...over });
-  // A week's spike: a month's one is not said in the first days of the month, and the fixture's day is 2 November.
-  const spike = { kind: "spike" as const, period: "week" as const, category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-10-27", to: "2026-11-02" };
 
   describe("a hard day", () => {
     it("one tab: what is left at the limit as the figure, the sand pace line under it; the limit's line is not repeated", async () => {
@@ -1136,17 +1044,6 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       expect(screen.getByLabelText(FIGURE)).toBeTruthy();
     });
 
-    it("no category observation on a hard day, and it is not marked shown", async () => {
-      const observation = jest.fn(async () => spike);
-      const observationShown = jest.fn(async () => spike);
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin()), observation, observationShown }));
-      await screen.findByText(line);
-      await waitFor(() => expect(observation).toHaveBeenCalled());
-      await settle();
-      expect(screen.queryByText(/Кафе и рестораны/)).toBeNull();
-      expect(observationShown).not.toHaveBeenCalled();
-    });
-
     it("a ₴0 day under the limit card says only «завтра снова»", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fastDay()) }));
       await screen.findByText(line);
@@ -1184,18 +1081,6 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
         expect(screen.queryByRole("button", { name: /До дохода/ })).toBeNull();
         await unmount();
       }
-    });
-
-    it("with the bridge over-plan note instead of the pace line the day is still quiet: no observation", async () => {
-      const overPlan = { id: "bridge_over_plan:1", text: "Минус вышел за план моста на ₴100. Свободных денег уже нет." };
-      const observation = jest.fn(async () => spike);
-      const observationShown = jest.fn(async () => spike);
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => hardWithin({ badCases: [overPlan] })), observation, observationShown }));
-      expect(await screen.findByText(overPlan.text)).toBeTruthy();
-      await waitFor(() => expect(observation).toHaveBeenCalled());
-      await settle();
-      expect(screen.queryByText(/Кафе и рестораны/)).toBeNull();
-      expect(observationShown).not.toHaveBeenCalled();
     });
 
     it("another note does not hide the pace", async () => {
@@ -1353,28 +1238,6 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       expect(screen.queryByText(/останется|к доходу|не хватает/)).toBeNull();
       // Nothing under the chart either.
       expect(screen.queryByText("7 ноя")).toBeNull();
-    });
-
-    it("over the limit, no category observation either", async () => {
-      const observation = jest.fn(async () => spike);
-      const observationShown = jest.fn(async () => spike);
-      const state = { ...todayFixture().state, leftToday: -12_000, level: 0 };
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, upcoming: [] })), observation, observationShown }));
-      await screen.findByText("завтра снова ₴1,000");
-      await waitFor(() => expect(observation).toHaveBeenCalled());
-      await settle();
-      expect(screen.queryByText(/Кафе и рестораны/)).toBeNull();
-      expect(observationShown).not.toHaveBeenCalled();
-    });
-
-    it("within the limit, the observation is said as before", async () => {
-      const observationShown = jest.fn(async () => spike);
-      await renderWith(
-        <Today onOpenActivity={noop} />,
-        fakeApi({ today: jest.fn(async () => todayFixture({ upcoming: [] })), observation: jest.fn(async () => spike), observationShown }),
-      );
-      expect(await screen.findByText("Кафе и рестораны за неделю ₴4,820. Обычно около ₴3,100.")).toBeTruthy();
-      await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
     });
   });
 
@@ -2379,7 +2242,7 @@ describe("Today: the month (ЧЛ7, Н1б)", () => {
     expect(screen.queryByTestId("payments-section")).toBeNull();
   });
 
-  it("asks for «Итоги» of the current month once, on a day with no observation at all", async () => {
+  it("asks for «Итоги» of the current month once", async () => {
     const api = fakeApi();
     await renderWith(<Today onOpenActivity={noop} />, api);
     await screen.findByRole("tab", { name: "Ноябрь" });
@@ -2448,17 +2311,6 @@ describe("Today: the month (ЧЛ7, Н1б)", () => {
     await act(async () => undefined);
     expect(tabNames()).toEqual(["До дохода", "Платежи"]);
     expect(screen.queryByTestId("month-section")).toBeNull();
-  });
-
-  it("the subscriptions' observation reads the same request: «Итоги» are asked for once", async () => {
-    const subs = { kind: "subscriptions" as const, period: null, category: null, spent: null, usual: null, amount: 51_900, from: "2026-11-19", to: "2026-12-01" };
-    const subscriptions = { monthly: 51_900, items: [{ key: "00000000000000a1", name: "Netflix", amount: 34_900, lastDate: "2026-10-22", raisedBy: 0, missed: 0 }] };
-    const insights = jest.fn(async () => insightsFixture({ subscriptions }));
-    const api = fakeApi({ observation: jest.fn(async () => subs), observationShown: jest.fn(async () => subs), insights });
-    await renderWith(<Today onOpenActivity={noop} />, api);
-    await screen.findByRole("tab", { name: "Ноябрь" });
-    await waitFor(() => expect(api.observation).toHaveBeenCalled());
-    expect(insights).toHaveBeenCalledTimes(1);
   });
 
   it("a pull refreshes the month too, and the spinner does not wait for it", async () => {

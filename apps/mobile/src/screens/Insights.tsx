@@ -2,21 +2,38 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
-import type { InsightsMonthDto } from "@hale/contracts";
-import { useCategories, useInsights, useNotSubscription, useTransactionFilters } from "../api/queries";
+import type { InsightsMonthDto, ObservationRef } from "@hale/contracts";
+import {
+  useCategories,
+  useDismissObservation,
+  useInsights,
+  useMarkObservationShown,
+  useNotSubscription,
+  useObservation,
+  useTransactionFilters,
+} from "../api/queries";
 import { usePullRefresh } from "../usePullRefresh";
 import { formatMoney, inMonth, kyivDate, monthTitle } from "../format";
 import { categoryName, type CategoryList, wantLabel } from "../labels";
 import { categoryIconOf } from "../categoryIcon";
+import { observationRef, observationText } from "../observation";
 import { CategoriesSheet } from "../components/CategoriesSheet";
 import { ErrorText } from "../components/ErrorText";
 import { Glass } from "../components/Glass";
+import { Icon } from "../components/Icon";
 import { LAYOUT } from "../components/layout";
 import { InsetList, ListRow } from "../components/ListRow";
 import { PlacesCard } from "../components/PlacesCard";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Segmented } from "../components/Segmented";
-import { isActive, type NotSubscription, type OpenPlace, SubscriptionsList, subscriptionsSummary } from "../components/SubscriptionsSheet";
+import {
+  isActive,
+  type NotSubscription,
+  type OpenPlace,
+  SubscriptionsList,
+  SubscriptionsSheet,
+  subscriptionsSummary,
+} from "../components/SubscriptionsSheet";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -60,14 +77,26 @@ type Props = {
   onOpenOther?: (from: string, to: string) => void;
   /** Leads to every operation of a subscription's place (task Я8). */
   onOpenPlace?: OpenPlace;
+  /** Leads to the operations of the category and days of today's observation, as arrived from it (tasks В7, Н1д). */
+  onOpenObservation?: (category: string, from: string, to: string) => void;
+  /**
+   * Whether «Итоги» are the tab on the screen. Every tab is mounted at launch, so the observation's line may be drawn
+   * long before anyone sees it: the server is told it was shown only while this is true. On its own the screen is seen.
+   */
+  focused?: boolean;
 };
 
 /**
  * «Итоги» (task В2), in the iOS manner of the mockup's variant А: a large title with «Править» in the corner, the
  * month under it with its arrows, the month's sum, then a switch «Категории · Места · Подписки» over one list.
  * Earlier months are a step back with the arrows.
+ *
+ * Today's observation (task В7) is said here, not on «Сегодня» (task Н1д): one line between the month and its sum,
+ * only on the current month and only once the month is on the screen. It is drawn whatever kind of day «Сегодня» has.
+ * A spike leads to its category's operations over its own days; the subscriptions to come open their list in a sheet
+ * that ends with «Не показывать такое». No observation, an older server, a request still out or failed: no line.
  */
-export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace }: Props) {
+export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true }: Props) {
   const insets = useSafeAreaInsets();
   const today = kyivDate(now());
   const thisMonth = today.slice(0, 7);
@@ -94,6 +123,21 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   const data = query.data;
   const thisYear = today.slice(0, 4);
   const go = (by: number) => setBack(Math.max(0, back - by));
+
+  // Today's observation (В7, Н1д): about this week or this month, so it is said over the current month only.
+  const observation = useObservation();
+  const markShown = useMarkObservationShown();
+  const dismissObservation = useDismissObservation();
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
+  const seen = back === 0 && data ? (observation.data ?? null) : null;
+  const noticed = seen ? observationText(seen, list, today) : null;
+  const noticedRef = seen && noticed !== null ? observationRef(seen) : null;
+  const openObservation = () => {
+    if (!seen) return;
+    // A spike shows where it came from; the subscriptions are still to come, so their list, not past operations.
+    if (seen.kind === "subscriptions") setSubscriptionsOpen(true);
+    else if (seen.category !== null) onOpenObservation?.(seen.category, seen.from, seen.to);
+  };
 
   // Task ЯМ6: places marked «Не подписка» leave the list at once, before «Итоги» come again without them.
   const notSubscription = useNotSubscription();
@@ -159,6 +203,17 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
             <Arrow label="Следующий месяц" text="›" disabled={back === 0} onPress={() => go(1)} />
           </View>
         )}
+        {noticed !== null && noticedRef && (
+          <>
+            <Pressable testID="insights-observation" accessibilityRole="button" accessibilityLabel={noticed} onPress={openObservation} style={styles.observation}>
+              <Text style={styles.observationText}>{noticed}</Text>
+              <View testID="insights-observation-chevron">
+                <Icon name="chevron" color={color.list.chevron} size={14} />
+              </View>
+            </Pressable>
+            {focused && <MarkShown date={today} which={noticedRef} mark={markShown} />}
+          </>
+        )}
         {data === null ? (
           // An older server has no «Итоги» yet.
           <Text style={styles.quiet}>Итоги появятся после обновления сервера.</Text>
@@ -187,6 +242,17 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
         )}
         {editing && <CategoriesSheet onClose={() => setEditing(false)} />}
       </ScrollView>
+      {/* The same list and the same «Не показывать такое» as the phrase of «Сегодня» opened before Н1д. */}
+      {subscriptionsOpen && data?.subscriptions && (
+        <SubscriptionsSheet
+          subscriptions={data.subscriptions}
+          onClose={() => setSubscriptionsOpen(false)}
+          onDismiss={() => {
+            setSubscriptionsOpen(false);
+            dismissObservation.mutate({ kind: "subscriptions", category: null });
+          }}
+        />
+      )}
       {notice && (
         <Glass kind="floating" testID="insights-notice" style={[styles.notice, { bottom: LAYOUT.tabBar + insets.bottom + space.sm }]}>
           <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice.text}</Text>
@@ -199,6 +265,13 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
       )}
     </View>
   );
+}
+
+/** Tells the server, once a day, that «Итоги» showed this observation: from then on it is today's. */
+function MarkShown({ date, which, mark }: { date: string; which: ObservationRef; mark: (date: string, ref: ObservationRef) => void }) {
+  // `mark` is new on each render and keeps its own once-a-day memory: the observation is what the effect follows.
+  useEffect(() => mark(date, which), [date, which.kind, which.category]);
+  return null;
 }
 
 /** The floating line after «Не подписка» (task ЯМ6): with the place's key it offers «Вернуть». */
@@ -358,6 +431,10 @@ const styles = StyleSheet.create({
   arrowText: { ...type.body, color: color.fg.muted },
   off: { opacity: 0.3 },
   subtitle: { ...type.body, color: color.fg.muted },
+  // The look of the line under the sum of «Сегодня» (`DayPhraseRow`), from the left as everything here: plain text
+  // and a quiet chevron right after it, no surface of its own. A long phrase wraps and the chevron stays at its end.
+  observation: { minHeight: touchMin, flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: space.xs, paddingHorizontal: space.xs },
+  observationText: { ...type.body, color: color.fg.default, flexShrink: 1 },
   hero: { paddingHorizontal: space.xs },
   amount: { ...type.amount, color: color.fg.strong, fontVariant: ["tabular-nums"] },
   note: { ...type.label, fontWeight: "400", color: color.fg.muted, fontVariant: ["tabular-nums"] },

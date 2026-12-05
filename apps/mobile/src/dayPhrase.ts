@@ -1,6 +1,5 @@
-import type { ObservationDto, ObservationRef, TodayDto } from "@hale/contracts";
-import { dayMonth, dayMonthLong, formatMoney, pluralIndex } from "./format";
-import { categoryName, type CategoryList } from "./labels";
+import type { TodayDto } from "@hale/contracts";
+import { dayMonth, formatMoney, pluralIndex } from "./format";
 
 type Payment = TodayDto["upcoming"][number];
 
@@ -10,8 +9,7 @@ export type PhraseAction =
   | { kind: "loans" }
   | { kind: "pay"; payment: Payment }
   /** The «Платежи» tab of «Сегодня»: several payments are due today (task Н1в). */
-  | { kind: "payments" }
-  | { kind: "observation"; observation: ObservationDto };
+  | { kind: "payments" };
 export interface Phrase {
   text: string;
   action: PhraseAction;
@@ -27,45 +25,12 @@ export interface PhraseInput {
   loansDue?: NonNullable<TodayDto["loansDue"]>;
   /** «Сегодня» has a «Платежи» tab today, so the phrase about several payments has where to lead (task Н1в). */
   paymentsTab?: boolean;
-  /** Today's observation from the server (task В7); absent from an older server. */
-  observation?: ObservationDto | null;
-  /** For the observation's category name. */
-  categories?: CategoryList;
-  /**
-   * Task Я2: the screen already carries bad news (the pace line, or the day over its limit), so the observation,
-   * a third piece of it, is not said: one thought a day.
-   */
-  quiet?: boolean;
 }
 
 const date = (iso: string) => {
   const { day, month } = dayMonth(iso);
   return `${day} ${month}`;
 };
-
-/** Which observation it is, as the server is told it was shown or dismissed; null for an incomplete spike. */
-export function observationRef(o: ObservationDto): ObservationRef | null {
-  if (o.kind === "subscriptions") return { kind: "subscriptions", category: null };
-  return o.category === null ? null : { kind: "spike", category: o.category };
-}
-
-/** A month's spike right after the 1st («с начала декабря» on the 2nd) reads oddly: it waits until the 4th. */
-const EARLY_MONTH_DAYS = 3;
-
-/**
- * The observation as a whole phrase (task В7): what was spent and what is usual, never «больше» or «слишком».
- * Null when there is nothing to say well: a month's spike in the first days of the month, or missing figures.
- */
-export function observationText(o: ObservationDto, categories: CategoryList, today: string): string | null {
-  if (o.kind === "subscriptions") return o.amount === null ? null : `На этой неделе спишутся подписки: около ${formatMoney(o.amount)}.`;
-  if (o.category === null || o.spent === null || o.usual === null) return null;
-  const name = categoryName(o.category, categories);
-  if (o.period === "week") return `${name} за неделю ${formatMoney(o.spent)}. Обычно около ${formatMoney(o.usual)}.`;
-  if (Number(today.slice(8, 10)) <= EARLY_MONTH_DAYS) return null;
-  // The month in the genitive, «ноября», from the span's first day.
-  const month = dayMonthLong(o.from).split(" ")[1];
-  return `${name} с начала ${month} ${formatMoney(o.spent)}. Обычно к этому дню около ${formatMoney(o.usual)}.`;
-}
 
 /** Whole phrases, so they can be translated as they are (task Н1в). */
 const DUE_TODAY = "Сегодня платёж: {name}, {sum}";
@@ -74,9 +39,9 @@ const DUE_TODAY_MANY = ["Сегодня {n} платёж: {sum}", "Сегодн�
 
 /**
  * The one line under the sum (task Н1в): only what asks for something to be done, the most pressing first — the plan
- * that is needed, a payment that waits, a payment due today, a loan to return, the questions. Then an observation
- * (В7) unless the day is `quiet`: it is not a request, and stays here until the owner decides where it goes. Null
- * on a day with nothing to do: then nothing is written under the sum. How yesterday went is not said any more.
+ * that is needed, a payment that waits, a payment due today, a loan to return, the questions. Null on a day with
+ * nothing to do: then nothing is written under the sum. How yesterday went is not said any more, and today's
+ * observation (В7) is said in «Итоги» (task Н1д): it is not a request.
  *
  * A payment due today: the unpaid ones of `upcoming` without taxes, as the «Платежи» tab shows them. One is named
  * with its whole amount (as its row in the tab) and opens «Оплачено». Several are counted and summed in one phrase
@@ -114,7 +79,5 @@ export function dayPhrase(i: PhraseInput): Phrase | null {
     return { text: `${i.questions} ${words} ответа. Это пять секунд, и лимит станет точнее.`, action: { kind: "questions" } };
   }
 
-  const o = i.quiet ? null : i.observation;
-  const noticed = o ? observationText(o, i.categories, i.today) : null;
-  return o && noticed ? { text: noticed, action: { kind: "observation", observation: o } } : null;
+  return null;
 }
