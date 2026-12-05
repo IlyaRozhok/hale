@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
@@ -33,13 +33,18 @@ import { MonthSection } from "../components/today/MonthSection";
 import { PaymentsSection } from "../components/today/PaymentsSection";
 import { QuestionsSheet, openQuestions } from "../components/today/QuestionsSheet";
 import { TodayHeader, TodayHeaderProfileOnly } from "../components/today/TodayHeader";
+import { TodayTabs } from "../components/today/TodayTabs";
 import { UntilIncomeCard } from "../components/today/UntilIncomeCard";
 import { limitSheet } from "../limitSheet";
+import { monthSection } from "../monthSection";
+import { paymentsSection } from "../paymentsSection";
 import { useEntrance } from "../useEntrance";
 import { usePullRefresh } from "../usePullRefresh";
 import { Settings } from "./Settings";
 
 const { space } = tokens;
+/** The tabs under the sum (task Н1б), in their order on the screen. */
+type TabKey = "until" | "payments" | "month";
 type Props = {
   /** Opens the operations; with a date, those of that one day. */
   onOpenActivity: (day?: string) => void;
@@ -47,7 +52,7 @@ type Props = {
   onOpenObservation?: (category: string, from: string, to: string) => void;
   /** Opens the «План» tab, from «Ещё N» under the payments (task ЧЛ6); without it that row is plain text. */
   onOpenPlan?: () => void;
-  /** Opens the «Итоги» tab, from the header of the month (task ЧЛ7); without it that header is plain text. */
+  /** Opens the «Итоги» tab, from the month's panel (tasks ЧЛ7, Н1б); without it that panel is plain. */
   onOpenInsights?: () => void;
   /** Test seam for the current moment. */
   now?: () => Date;
@@ -57,6 +62,16 @@ type Props = {
  * «Сегодня», the shell: the data hooks, the state several sections share (which sheet is open, the answers hidden
  * while their call runs, the payment being marked paid, the settings) and the figures more than one section reads.
  * Each section lives in its own file in `components/today/` and says its contract there.
+ *
+ * Under the sum and the phrase stand three tabs (task Н1б) — «До дохода», «Платежи», the month — with one panel shown
+ * at a time:
+ * - A tab exists only when its section would draw something today: no runway (an older server) — no «До дохода»; no
+ *   payments before the income — no «Платежи»; no «Итоги» or nothing spent — no month. With one tab the row is still
+ *   drawn; with none there is no row and no panel.
+ * - The first existing tab is chosen when the screen opens. The choice lives while the screen is mounted; a chosen
+ *   tab that is gone after a refresh gives way to the first existing one.
+ * - Choosing a tab plays no entrance: a panel drawn by a touch is simply there.
+ * - The notes stand right under the panel, whatever tab is chosen.
  */
 export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
@@ -80,6 +95,10 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [sheet, setSheet] = useState<"bridge" | "questions" | "calendar" | "loans" | "subscriptions" | "pace" | "limit" | null>(null);
   const [paying, setPaying] = useState<TodayDto["upcoming"][number] | null>(null);
+  // The tab the owner chose; null until a touch, and until then the first existing tab is the one shown.
+  const [chosen, setChosen] = useState<TabKey | null>(null);
+  // The entrance keys that were live when a tab was last chosen: a panel that a touch brought in does not play them.
+  const [stale, setStale] = useState({ screen: 0, month: 0 });
   // Task ЯМ7 (the owner's «Все А»): settings open from the profile button in the header, not from «План».
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -106,6 +125,10 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const dismissObservation = useDismissObservation();
   // The subscriptions' list opens from the phrase with the figures «Итоги» show it with.
   const subscriptions = insights.data?.subscriptions ?? null;
+  // What the «Платежи» and the month's panels would draw, asked here only to know whether their tabs exist and what
+  // the month is called: the panels ask the same pure functions for what they show.
+  const hasPayments = useMemo(() => paymentsSection(data?.runway, data?.upcoming ?? [], data?.date ?? "") !== null, [data?.runway, data?.upcoming, data?.date]);
+  const monthTitle = useMemo(() => monthSection(insights.data, categories)?.title ?? null, [insights.data, categories]);
   const top = insets.top + space.sm;
   const closeSheet = () => setSheet(null);
   /** Closes the sheet only if it is still the one open: a late answer must not close another. */
@@ -173,6 +196,22 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   });
   /** «Оплачено» for a payment of `upcoming`; one it does not list opens nothing. */
   const pay = (id: string) => setPaying(data.upcoming.find((p) => p.id === id) ?? null);
+  // The confirmed plan of the shortage mode: «План до дохода» stands in the «До дохода» tab, next to «не хватает».
+  const plan = state.mode === "bridge" && state.bridge?.confirmed ? { dailyLimit: state.dailyLimit, onOpen: () => setSheet("bridge") } : null;
+  const tabs: { key: TabKey; title: string }[] = [
+    ...(runway ? [{ key: "until" as const, title: "До дохода" }] : []),
+    ...(hasPayments ? [{ key: "payments" as const, title: "Платежи" }] : []),
+    ...(monthTitle !== null ? [{ key: "month" as const, title: monthTitle }] : []),
+  ];
+  const tab = tabs.find((t) => t.key === chosen)?.key ?? tabs[0]?.key ?? null;
+  // A chosen tab that is gone is forgotten, so it does not come back by itself later.
+  if (chosen !== null && tab !== chosen) setChosen(null);
+  const choose = (key: TabKey) => {
+    setChosen(key);
+    setStale({ screen: entrance, month: monthEntrance });
+  };
+  const panelEntrance = entrance === stale.screen ? 0 : entrance;
+  const monthPanelEntrance = monthEntrance === stale.month ? 0 : monthEntrance;
   const act = (action: PhraseAction) => {
     if (action.kind === "pay") setPaying(action.payment);
     else if (action.kind === "observation") {
@@ -201,30 +240,30 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
           entrance={entrance}
         />
         {phrase && <DayPhraseRow phrase={phrase} date={data.date} onAct={act} markShown={markShown} />}
-        {state.mode === "bridge" && state.bridge?.confirmed && <BridgePlanRow dailyLimit={state.dailyLimit} onPress={() => setSheet("bridge")} />}
+        {/* With no runway (an older server) there is no «До дохода» tab to hold the plan's row: it stays here. */}
+        {plan && !runway && <BridgePlanRow dailyLimit={plan.dailyLimit} onPress={plan.onOpen} />}
 
-        {runway && (
+        {tab !== null && <TodayTabs tabs={tabs} chosen={tab} onChoose={choose} />}
+        {tab === "until" && runway && (
           <UntilIncomeCard
             runway={runway}
             pace={pace}
-            runwayLimit={runwayLimit}
             daysLeft={state.daysLeft}
             today={data.date}
+            plan={plan}
             onOpenPace={() => setSheet("pace")}
             onPay={pay}
-            entrance={entrance}
+            entrance={panelEntrance}
           />
         )}
-        {/* Draws nothing without a runway (an older server), an income date or payments. */}
-        <PaymentsSection runway={runway} upcoming={data.upcoming} today={data.date} onPay={pay} onOpenPlan={onOpenPlan} entrance={entrance} />
+        {tab === "payments" && (
+          <PaymentsSection runway={runway} upcoming={data.upcoming} today={data.date} onPay={pay} onOpenPlan={onOpenPlan} entrance={panelEntrance} />
+        )}
+        {tab === "month" && <MonthSection insights={insights.data} categories={categories} onOpenInsights={onOpenInsights} entrance={monthPanelEntrance} />}
+        {/* A note is a warning: it stands right under the panel, whatever tab is chosen. */}
         {notes.map((b) => (
           <BadCaseCard key={b.id} text={b.text} />
         ))}
-        {/*
-          The month comes last, under the notes: a note is a warning and stays where it was, right under the payments.
-          Draws nothing without «Итоги» (loading, failed, an older server) or in a month with nothing spent.
-        */}
-        <MonthSection insights={insights.data} categories={categories} onOpenInsights={onOpenInsights} entrance={monthEntrance} />
       </ScrollView>
 
       {/* A loan to return opens the same list as in Plan (task Б7). */}

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react-native";
+import { render, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import { ARC, ARC_HEIGHT, ARC_WIDTH } from "../metal/arc";
@@ -11,17 +11,19 @@ const { color, space, touchMin, type } = tokens;
  * The numbers of the loaded «Сегодня», copied here on purpose (task ЧЛ3а): the sections keep them as closed constants,
  * so the skeleton and this test repeat them. If one changes at its source, change it here and in `TodaySkeleton.tsx`.
  */
-/** `SECTION_GAP` in `components/today/LimitCard.tsx` and in `components/today/SectionHead.tsx`. */
+/** `SECTION_GAP` in `components/today/LimitCard.tsx` and in `components/today/TodayTabs.tsx`. */
 const SECTION_GAP = 26;
 /** `ARC_TO_HEADING` in `components/today/LimitCard.tsx`. */
 const ARC_TO_HEADING = 42;
 /** `HEIGHT` in `components/Runway.tsx`. */
 const RUNWAY_HEIGHT = 112;
+/** `FIGURE_LINE` in `components/today/PanelFigure.tsx`. */
+const FIGURE_LINE = 32;
 
 type Style = Record<string, unknown>;
 type Node = { props: { style?: unknown; testID?: string }; children: (Node | string)[] | null };
 
-const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as Style;
+const flat = (id: string) => (StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {}) as Style;
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 /** What a block adds to its column: the margin above it and its own height. */
 const takes = (id: string) => num(flat(id).marginTop) + num(flat(id).height);
@@ -107,25 +109,32 @@ describe("the loading skeleton of Today", () => {
     expect(flat("skeleton-phrase")).toMatchObject({ minHeight: touchMin, paddingHorizontal: space.xs });
   });
 
-  it("«До дохода» is a section without a card, as tall as the loaded one on a calm day", async () => {
+  it("the tab row stands under the phrase: three words in a row as tall as the loaded tabs (Н1б)", async () => {
     await render(<TodaySkeleton />);
-    // `SECTION_MARGIN` in `components/today/SectionHead.tsx`.
-    expect(flat("skeleton-until-income").marginTop).toBe(SECTION_GAP - space.md);
+    // `TodayTabs.tsx`: `SECTION_GAP` above the row, the screen's own gap included; each tab is `touchMin` tall.
+    expect(flat("skeleton-tabs")).toMatchObject({ marginTop: SECTION_GAP - space.md, height: touchMin, flexDirection: "row", columnGap: space.xl });
+    expect(flat("skeleton-tabs").backgroundColor).toBeUndefined();
+    expect(within(screen.getByTestId("skeleton-tabs")).getAllByTestId("skeleton-bar")).toHaveLength(3);
+    const ids = everyNode(screen.toJSON() as unknown as Node).map((n) => n.props.testID);
+    expect(ids.indexOf("skeleton-phrase")).toBeLessThan(ids.indexOf("skeleton-tabs"));
+    expect(ids.indexOf("skeleton-tabs")).toBeLessThan(ids.indexOf("skeleton-until-income"));
+  });
+
+  it("one panel in the new shape: the figure's line and the chart, as tall as the loaded «До дохода» on a calm day (Н1б)", async () => {
+    await render(<TodaySkeleton />);
+    // The panel follows the tab row at the screen's own gap: no margin and no fill of its own.
+    expect(flat("skeleton-until-income").marginTop).toBeUndefined();
     expect(flat("skeleton-until-income").backgroundColor).toBeUndefined();
-    // `UntilIncomeCard.tsx`, `styles.untilTop` (gap `space.xs`): the header (`SectionHead`, `type.label`), «К доходу
-    // останется» (`type.title`), «если держаться лимита» (`type.body`).
-    expect(flat("skeleton-until-head")).toMatchObject({ height: type.label.lineHeight });
-    expect(flat("skeleton-until-figure")).toMatchObject({ marginTop: space.xs, height: type.title.lineHeight });
-    expect(flat("skeleton-until-under")).toMatchObject({ marginTop: space.xs, height: type.body.lineHeight });
-    // `styles.section` (gap `space.md`), then `Runway.tsx`: the chart (`HEIGHT`), `styles.root` (gap `space.sm`), the axis (`type.caption`).
-    expect(flat("skeleton-until-chart")).toMatchObject({ marginTop: space.md, height: RUNWAY_HEIGHT });
-    expect(flat("skeleton-until-axis")).toMatchObject({ marginTop: space.sm, height: type.caption.lineHeight });
-    const loaded =
-      type.label.lineHeight + space.xs + type.title.lineHeight + space.xs + type.body.lineHeight +
-      space.md +
-      RUNWAY_HEIGHT + space.sm + type.caption.lineHeight;
-    expect(loaded).toBe(228);
-    const skeleton = ["head", "figure", "under", "chart", "axis"].reduce((sum, part) => sum + takes(`skeleton-until-${part}`), 0);
+    // `PanelFigure.tsx`: the figure at the left and the caption at the right, on one line.
+    expect(flat("skeleton-until-figure")).toMatchObject({ height: FIGURE_LINE, flexDirection: "row", justifyContent: "space-between" });
+    expect(within(screen.getByTestId("skeleton-until-figure")).getAllByTestId("skeleton-bar")).toHaveLength(2);
+    // `styles.section` in `UntilIncomeCard.tsx` (gap `space.sm`), then `Runway.tsx`: the chart (`HEIGHT`) and nothing under it.
+    expect(flat("skeleton-until-chart")).toMatchObject({ marginTop: space.sm, height: RUNWAY_HEIGHT });
+    // No header of the section, no second line and no axis any more.
+    for (const gone of ["head", "under", "axis"]) expect(screen.queryByTestId(`skeleton-until-${gone}`)).toBeNull();
+    const loaded = FIGURE_LINE + space.sm + RUNWAY_HEIGHT;
+    expect(loaded).toBe(152);
+    const skeleton = ["figure", "chart"].reduce((sum, part) => sum + takes(`skeleton-until-${part}`), 0);
     expect(skeleton).toBe(loaded);
   });
 });

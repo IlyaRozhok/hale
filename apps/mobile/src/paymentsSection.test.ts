@@ -55,6 +55,8 @@ describe("paymentsSection", () => {
     ];
     const s = paymentsSection(run(events), events.map((e) => due(e.id, e.date)), TODAY)!;
     expect(s.caption).toBe("5 до дохода · ₴25,300");
+    // The figure of the tab (Н1б): the same sum, as kopecks.
+    expect(s.total).toBe(2_530_000);
     expect(s.rows.map((r) => r.id)).toEqual(["1", "2", "3"]);
     expect(s.rows[0]).toMatchObject({ due: "сегодня", soon: true });
     expect(s.more).toEqual({ text: "Ещё 2 · ₴3,500" });

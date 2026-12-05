@@ -53,12 +53,17 @@ const dateOf = (iso: string) => {
  * `entrance` is an entrance key (task ЧЛ8; 0 or absent — no motion): with a new one the line draws itself from
  * today to the last day, and what is written on the chart fades in as the line comes to its end. The chart takes a
  * touch all the while.
+ *
+ * `quiet` (task Н1б, the «До дохода» tab of «Сегодня»): nothing is written on the chart or under it — no payment's
+ * label, no figure at the end, no axis. The sand «ноль» of a shortage, the touched day's note and what is said aloud
+ * stay; the screen names the reserve and the income's date itself.
  */
 export function Runway({
   runway,
   today,
   onPay,
   showHead = true,
+  quiet = false,
   entrance = 0,
 }: {
   runway: RunwayDto;
@@ -66,6 +71,8 @@ export function Runway({
   onPay?: (paymentId: string) => void;
   /** False when the screen says the reserve itself, in the words of «До дохода» (task ЯМ1). */
   showHead?: boolean;
+  /** No labels on the chart and no axis under it (task Н1б). */
+  quiet?: boolean;
   entrance?: number;
 }) {
   const [width, setWidth] = useState(0);
@@ -125,6 +132,7 @@ export function Runway({
   const inner = Math.max(0, width - EDGE * 2);
   const endText = runway.incomeOn && runway.reserve >= 0 ? formatMoney(runway.reserve) : null;
   const labels = useMemo(() => {
+    if (quiet) return { payments: [], end: null };
     // Where the «ноль» label is written, in the chart's own points, so nothing is put over it.
     const zeroWidth = zeroText === null ? 0 : textWidth(zeroText, ZERO_CHAR, inner);
     const zero: LabelBox[] =
@@ -146,7 +154,7 @@ export function Runway({
       end: endText === null ? null : { width: textWidth(endText, END_CHAR, inner) + END_AIR, height: type.caption.lineHeight },
       taken: zero,
     });
-  }, [chart, runway.points, runway.events, inner, endText, zeroText, zeroTurned]);
+  }, [quiet, chart, runway.points, runway.events, inner, endText, zeroText, zeroTurned]);
   const named = labels.payments.flatMap((l) => {
     const event = runway.events.find((e) => e.id === l.id);
     return event ? [{ ...l, event }] : [];
@@ -222,10 +230,12 @@ export function Runway({
               </Wipe>
             )}
           </View>
-          <View style={styles.axis}>
-            <Text style={styles.tick}>сегодня</Text>
-            <Text style={styles.tick}>{runway.incomeOn ? `${dateOf(runway.endOn)} · доход` : dateOf(runway.endOn)}</Text>
-          </View>
+          {!quiet && (
+            <View style={styles.axis}>
+              <Text style={styles.tick}>сегодня</Text>
+              <Text style={styles.tick}>{runway.incomeOn ? `${dateOf(runway.endOn)} · доход` : dateOf(runway.endOn)}</Text>
+            </View>
+          )}
           {/* Under the graph, so the line is never covered: the touched day, and its payments to press. */}
           {point && (
             <View style={styles.note}>

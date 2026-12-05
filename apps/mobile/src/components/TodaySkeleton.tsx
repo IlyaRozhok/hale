@@ -9,22 +9,24 @@ const { color, radius, space, touchMin, type } = tokens;
  * The loaded sections keep their sizes as closed constants, so the numbers are repeated here (task ЧЛ3а). Each names
  * its source: when one changes there, change it here and in `TodaySkeleton.test.tsx`.
  */
-/** `SECTION_GAP` in `components/today/LimitCard.tsx` and `components/today/SectionHead.tsx`: one section to the next. */
+/** `SECTION_GAP` in `components/today/LimitCard.tsx` and `components/today/TodayTabs.tsx`: one section to the next. */
 const SECTION_GAP = 26;
 /** `ARC_TO_HEADING` in `components/today/LimitCard.tsx`: the arc's top to the heading inside it. */
 const ARC_TO_HEADING = 42;
 /** `HEIGHT` in `components/Runway.tsx`: the chart. */
 const RUNWAY_HEIGHT = 112;
+/** `FIGURE_LINE` in `components/today/PanelFigure.tsx`: the first line of a tab's panel. */
+const FIGURE_LINE = 32;
 
 /**
  * Today while it loads for the first time. Same geometry as the loaded screen, so nothing jumps when data arrives:
- * the header's row, the limit (the arc with the label and the figure inside it), the phrase, «До дохода» (header, two
- * lines, chart, axis).
+ * the header's row, the limit (the arc with the label and the figure inside it), the phrase, the tab row and one
+ * panel — «До дохода», the tab the screen opens on (the figure's line and the chart; task Н1б).
  *
  * Contract: no card and no fill but the bars themselves — the loaded sections stand on the screen with none. Each
- * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. «До дохода» is sized
- * for a calm day with something left (the tallest plain top); «Платежи» and what follows have no placeholder, as
- * they may be absent. `testID="today-skeleton"` and the «Загрузка» label are what the screen's tests and VoiceOver use.
+ * block is a box as tall as the text line it stands for, with a lower bar in the middle of it. The panel is sized
+ * for a calm day (the figure and the chart, no plan's row and no pace line); the other tabs' panels have no
+ * placeholder. `testID="today-skeleton"` and the «Загрузка» label are what the screen's tests and VoiceOver use.
  */
 export function TodaySkeleton() {
   return (
@@ -48,22 +50,18 @@ export function TodaySkeleton() {
       <View testID="skeleton-phrase" style={styles.phrase}>
         <Bar width={240} height={14} />
       </View>
-      <View testID="skeleton-until-income" style={styles.until}>
-        <View testID="skeleton-until-head" style={styles.untilHead}>
-          <Bar width={90} height={12} />
-          <Bar width={48} height={12} />
-        </View>
+      {/* Three words, as on most days; the loaded row may have fewer. */}
+      <View testID="skeleton-tabs" style={styles.tabs}>
+        <Bar width={76} height={12} />
+        <Bar width={64} height={12} />
+        <Bar width={58} height={12} />
+      </View>
+      <View testID="skeleton-until-income">
         <View testID="skeleton-until-figure" style={styles.untilFigure}>
-          <Bar width={210} height={16} />
-        </View>
-        <View testID="skeleton-until-under" style={styles.untilUnder}>
-          <Bar width={250} height={14} />
+          <Bar width={120} height={22} />
+          <Bar width={96} height={12} />
         </View>
         <View testID="skeleton-until-chart" style={[styles.bar, styles.untilChart]} />
-        <View testID="skeleton-until-axis" style={styles.untilAxis}>
-          <Bar width={52} height={10} />
-          <Bar width={84} height={10} />
-        </View>
       </View>
     </View>
   );
@@ -101,15 +99,10 @@ const styles = StyleSheet.create({
   limitFigure: { marginTop: space.xs, height: type.hero.lineHeight, justifyContent: "center" },
   // `styles.phraseRow` in `components/today/DayPhraseRow.tsx`.
   phrase: { minHeight: touchMin, justifyContent: "center", paddingHorizontal: space.xs },
-  // `SECTION_MARGIN` in `components/today/SectionHead.tsx`, `styles.section` in `UntilIncomeCard.tsx`.
-  until: { marginTop: SECTION_GAP - space.md },
-  // `SectionHead`: the title at the left, the days at the right, `type.label`.
-  untilHead: { height: type.label.lineHeight, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  // `styles.untilTop` (gap `space.xs`), `styles.calmText` (`type.title`) and `styles.untilUnder` (`type.body`) in `UntilIncomeCard.tsx`.
-  untilFigure: { marginTop: space.xs, height: type.title.lineHeight, justifyContent: "center" },
-  untilUnder: { marginTop: space.xs, height: type.body.lineHeight, justifyContent: "center" },
-  // `styles.section` in `UntilIncomeCard.tsx` (gap `space.md`), then the chart of `Runway.tsx`.
-  untilChart: { marginTop: space.md, height: RUNWAY_HEIGHT },
-  // `styles.root` (gap `space.sm`) and `styles.axis` (`type.caption`) in `Runway.tsx`.
-  untilAxis: { marginTop: space.sm, height: type.caption.lineHeight, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  // `styles.row` and `styles.tab` in `components/today/TodayTabs.tsx`: `SECTION_GAP` above, the words `space.xl` apart, each `touchMin` tall.
+  tabs: { marginTop: SECTION_GAP - space.md, height: touchMin, flexDirection: "row", alignItems: "center", columnGap: space.xl },
+  // `styles.row` in `components/today/PanelFigure.tsx`: the figure at the left, the caption at the right.
+  untilFigure: { height: FIGURE_LINE, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  // `styles.section` in `UntilIncomeCard.tsx` (gap `space.sm`), then the chart of `Runway.tsx`; nothing under it.
+  untilChart: { marginTop: space.sm, height: RUNWAY_HEIGHT },
 });
