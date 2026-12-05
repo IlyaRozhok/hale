@@ -1215,8 +1215,9 @@ export type CapitalItemDto = z.infer<typeof capitalItemDto>;
  * All the money on one Kyiv day, as the server last saw it that day; hryvnia kopecks. `cards`, `fop`, `binance` and
  * `cash` are own money as the day's limit counts it and add up to it: `cards` is balance less credit limit, so it is
  * below zero by the used credit. `creditUsed` is that used credit, already inside own money: never take it off again.
- * `setAside` is money kept out of own money, `loans` what is still owed on open loans. `total` is the server's rule
- * for all the money; draw it, do not add the parts up in the app. Not strict: a newer server may add a field.
+ * `setAside` is money kept out of own money, `loans` what is left to repay of every loan taken and not repaid.
+ * `total` is the server's rule for all the money (own money + set aside − loans); draw it, do not add the parts up in
+ * the app. Not strict: a newer server may add a field.
  */
 export const capitalDayDto = z
   .object({

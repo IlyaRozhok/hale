@@ -86,8 +86,6 @@ interface Facts {
   end: string;
   /** The open loans that lower free money now (task Б7). */
   loans: Loan[];
-  /** Every open loan of the tracked period, in the limit or not: what is owed, for the day's money (К1). */
-  openLoans: Loan[];
   loansDue: NonNullable<TodayDto["loansDue"]>;
   basis: string;
   plan: Plan | null;
@@ -221,10 +219,20 @@ export class TodayService {
    * All the money of the day (К1), written or replaced with the latest figures every time the day is fixed — by the
    * jobs or after a change by the person's hand — so the row holds what the server last saw that day. Unlike the
    * limit, which keeps its morning figures, this is the money as it is now: nothing is added back. The row is the
-   * day's own (`f.date` is today by the clock), so a past day's row is never rewritten. The figures are the ones the
-   * limit is computed from (`f.input`, `f.slots`); the rule for the total is not applied here (domain/capital.ts).
+   * day's own (`f.date` is today by the clock), so a past day's row is never rewritten. Own money and money set aside
+   * are the figures the limit is computed from (`f.input`, `f.slots`); the rule for the total is not applied here
+   * (domain/capital.ts).
+   *
+   * What is owed is read here on its own, NOT taken from the limit's loans (`f.loans`, `borrowed`, `loanReserve`):
+   * those hold only the loans that lower free money now — a monthly bank loan leaves them once an income comes, a
+   * loan with a far return date is not in them yet, one from before tracking never is — and the debt is owed all the
+   * same. So: what is left of every loan taken and not repaid, whatever its day, return date or kind. Nothing the
+   * limit reads is changed by this.
    */
   private async writeCapital(m: EntityManager, f: Facts): Promise<void> {
+    const owed: { remaining: number }[] = await m.query(
+      `SELECT (amount - repaid_amount)::float8 AS remaining FROM loans WHERE repaid_at IS NULL ORDER BY id`,
+    );
     const p = capitalParts({
       cardsMoney: f.input.cardsMoney,
       fopMoney: f.input.fopMoney,
@@ -232,7 +240,7 @@ export class TodayService {
       cash: f.slots.cash,
       items: f.slots.items,
       setAside: f.slots.setAside,
-      loans: f.openLoans,
+      loans: owed,
     });
     await m.query(
       `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
@@ -758,7 +766,6 @@ export class TodayService {
       slots: { own: cards + fop + binance, fop, binance, cash: wallet.balance, items, setAside },
       cashStart: wallet.start,
       loans,
-      openLoans: open,
       loansDue,
       basis,
       upcoming,

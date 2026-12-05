@@ -12,7 +12,9 @@ import { TodayService } from "../src/today/today.service";
 /**
  * Task К1: all the money by day. Wherever the day is fixed (the single recalculation point of Б3 and Б4), the day's
  * row of `capital_snapshots` is written or replaced with the latest figures, by kind; a past day's row is never
- * touched; reading (`GET /today`, `GET /capital`) writes nothing. The total is the rule of domain/capital.ts.
+ * touched; reading (`GET /today`, `GET /capital`) writes nothing. The total is the rule of domain/capital.ts (the
+ * owner's decision of 5 December): own money, the credit card's debt inside it once, plus money set aside, less what is
+ * left to repay of every loan taken — not only the loans the limit counts at the moment.
  */
 
 let app: INestApplication;
@@ -25,6 +27,7 @@ const http = () => app.getHttpServer();
 const api = {
   get: (p: string) => request(http()).get(p).set("Authorization", auth),
   post: (p: string, b: object = {}) => request(http()).post(p).set("Authorization", auth).send(b),
+  patch: (p: string, b: object = {}) => request(http()).patch(p).set("Authorization", auth).send(b),
 };
 const at = (iso: string) => {
   clock.fixed = new Date(iso);
@@ -87,8 +90,41 @@ const rows = async (): Promise<Row[]> =>
 /** Every row as stored, to see that nothing at all moved. */
 const raw = async (): Promise<string[]> =>
   ((await ds.query(`SELECT row_to_json(c)::text AS r FROM capital_snapshots c ORDER BY local_date`)) as { r: string }[]).map((x) => x.r);
-const partsOwn = async (date = TODAY): Promise<number> =>
-  ((await ds.query(`SELECT parts FROM daily_snapshots WHERE local_date=$1`, [date])) as { parts: { own: number } }[])[0]!.parts.own;
+interface LimitParts { own: number; borrowed: number; obligationsDue: number; free: number; dailyLimit: number }
+const limitParts = async (date = TODAY): Promise<LimitParts> =>
+  ((await ds.query(`SELECT parts FROM daily_snapshots WHERE local_date=$1`, [date])) as { parts: LimitParts }[])[0]!.parts;
+const partsOwn = async (date = TODAY): Promise<number> => (await limitParts(date)).own;
+/** The day's limit rows as stored, parts and all. */
+const limitRows = async (): Promise<string[]> =>
+  ((await ds.query(`SELECT row_to_json(d)::text AS r FROM daily_snapshots d ORDER BY local_date`)) as { r: string }[]).map((x) => x.r);
+
+async function tx(accountId: number, amount: number, type: string, over: { date?: string; needsLabel?: boolean; description?: string; mcc?: number } = {}): Promise<number> {
+  seq++;
+  const date = over.date ?? TODAY;
+  return (
+    await ds.query(
+      `INSERT INTO transactions (external_id, account_id, occurred_at, local_date, description, amount, amount_uah, type, needs_label, mcc, raw)
+       VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,'{}') RETURNING id`,
+      [`tx-${seq}`, accountId, `${date}T08:00:00Z`, date, over.description ?? "x", amount, type, over.needsLabel ?? false, over.mcc ?? null],
+    )
+  )[0].id;
+}
+/** An income expected on `on`; `receivedAt` marks it received by the owner's hand at that moment. */
+async function income(on: string, receivedAt: string | null = null): Promise<void> {
+  const exp = (
+    await ds.query(
+      `INSERT INTO expected_incomes (source, pays_fop_tax, crypto, amount, currency, window_start_day, window_end_day) VALUES ('fop', true, false, 500000,'UAH',1,28) RETURNING id`,
+    )
+  )[0].id;
+  await ds.query(`INSERT INTO income_events (expected_income_id, period, expected_on, status, received_at) VALUES ($1,$2,$3,$4,$5)`, [
+    exp, on.slice(0, 7), on, receivedAt ? "received" : "expected", receivedAt,
+  ]);
+}
+/** A monthly bank loan from a bank row (`kind` 'other'), with no return date. */
+async function bankLoan(card: number, amount: number, on: string): Promise<void> {
+  const t = await tx(card, amount, "loan_in", { date: on });
+  await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id, kind) VALUES ($1,$2,$3,'other')`, [amount, on, t]);
+}
 
 const ensure = () => app.get(TodayService).ensureSnapshot();
 const days = async (from: string, to: string): Promise<CapitalDayDto[]> => {
@@ -180,17 +216,20 @@ describe("money set aside and what is owed", () => {
     await account("jar", 1_000_000, { title: "На отпуск" });
     await ds.query(`INSERT INTO manual_balances (name, amount, currency, counts_as_own) VALUES ('Депозит', 100000, 'USD', false)`);
     await usdRate();
+    // Partly repaid: what is left of it is owed.
     await ds.query(`INSERT INTO loans (amount, received_on, repaid_amount) VALUES (300000, '2026-10-20', 100000)`);
-    // Repaid, and taken before tracking began: neither is owed in the server's books.
-    await ds.query(`INSERT INTO loans (amount, received_on, repaid_at) VALUES (700000, '2026-10-21', '2026-10-25T10:00:00Z')`);
+    // Fully repaid: nothing is owed.
+    await ds.query(`INSERT INTO loans (amount, received_on, repaid_amount, repaid_at) VALUES (700000, '2026-10-21', 700000, '2026-10-25T10:00:00Z')`);
+    // Taken before tracking began and not repaid: never in the limit, and owed all the same.
     await ds.query(`INSERT INTO loans (amount, received_on) VALUES (900000, '2025-12-01')`);
   }
+  const OWED = 200_000 + 900_000;
 
   it("are stored apart from own money", async () => {
     await fixture();
     await ensure();
     const r = (await rows())[0]!;
-    expect(r).toMatchObject({ cards: -500_000, fop: 300_000, binance: 0, cash: 0, set_aside: 1_000_000 + 4_150_000, credit_used: 500_000, loans: 200_000 });
+    expect(r).toMatchObject({ cards: -500_000, fop: 300_000, binance: 0, cash: 0, set_aside: 1_000_000 + 4_150_000, credit_used: 500_000, loans: OWED });
     // Own money is the limit's, used credit included.
     expect(r.cards + r.fop + r.binance + r.cash).toBe(await partsOwn());
     expect(r.items).toEqual([
@@ -201,13 +240,13 @@ describe("money set aside and what is owed", () => {
     ]);
   });
 
-  it("GET /capital gives the day with its total: own money plus set aside less the loans, the used credit taken off once", async () => {
+  it("GET /capital gives the day with its total: own money plus set aside less the loans, the card's debt counted once", async () => {
     await fixture();
     await ensure();
     expect(await days(TODAY, TODAY)).toEqual([
       {
-        date: TODAY, cards: -500_000, fop: 300_000, binance: 0, cash: 0, setAside: 5_150_000, creditUsed: 500_000, loans: 200_000,
-        total: -500_000 + 300_000 + 5_150_000 - 200_000,
+        date: TODAY, cards: -500_000, fop: 300_000, binance: 0, cash: 0, setAside: 5_150_000, creditUsed: 500_000, loans: OWED,
+        total: -500_000 + 300_000 + 5_150_000 - OWED,
         items: [
           { group: "own", kind: "black", name: "Чёрная карта", uah: -500_000 },
           { group: "own", kind: "fop", name: "Счёт ФОП", uah: 300_000 },
@@ -217,6 +256,124 @@ describe("money set aside and what is owed", () => {
         writtenAt: `${TODAY}T10:00:00.000Z`,
       },
     ]);
+  });
+});
+
+describe("what is owed is every loan taken and not repaid, not only the loans the limit counts", () => {
+  it("a monthly bank loan with no return date is owed the same before and after the income that takes it out of the limit", async () => {
+    const card = await account("black", 5_000_000);
+    await bankLoan(card, 500_000, "2026-10-25");
+    await income(TODAY);
+    at(`${YESTERDAY}T10:00:00Z`);
+    await ensure();
+    // The day before the income the limit holds the loan back too.
+    expect((await limitParts(YESTERDAY)).borrowed).toBe(500_000);
+
+    // The income comes: the limit lets the loan go (Б7), nothing was repaid, and the money is still on the card.
+    await ds.query(`UPDATE income_events SET status='received', received_at=$1`, [`${TODAY}T07:00:00Z`]);
+    at(`${TODAY}T10:00:00Z`);
+    await ensure();
+    expect((await limitParts(TODAY)).borrowed).toBe(0);
+    expect(await rows()).toMatchObject([
+      { date: YESTERDAY, cards: 5_000_000, loans: 500_000 },
+      { date: TODAY, cards: 5_000_000, loans: 500_000 },
+    ]);
+    const [before, after] = await days(YESTERDAY, TODAY);
+    expect(before!.total).toBe(4_500_000);
+    expect(after!.total).toBe(before!.total);
+  });
+
+  it("a person's loan with a return date after the next income is owed from the day it is taken, while the limit does not reserve it yet", async () => {
+    await account("black", 1_000_000);
+    await income("2026-11-12");
+    await ds.query(`INSERT INTO loans (amount, received_on, due_on) VALUES (200000, $1, '2026-11-20')`, [TODAY]);
+    await ensure();
+    expect(await limitParts()).toMatchObject({ borrowed: 0, obligationsDue: 0, free: 1_000_000 });
+    expect(await rows()).toMatchObject([{ date: TODAY, cards: 1_000_000, loans: 200_000 }]);
+    expect((await days(TODAY, TODAY))[0]!.total).toBe(800_000);
+  });
+
+  it("the day's limit and its parts are the same with these loans and without them", async () => {
+    const card = await account("black", 5_000_000);
+    await income("2026-10-20", "2026-10-20T09:00:00Z");
+    await income("2026-11-12");
+    const fixedWith = async (loans: boolean): Promise<{ limit: string[]; owed: number }> => {
+      await ds.query(`TRUNCATE loans, daily_snapshots, capital_snapshots RESTART IDENTITY CASCADE`);
+      if (loans) {
+        await bankLoan(card, 500_000, "2026-10-05"); // monthly, from before the last income
+        await ds.query(`INSERT INTO loans (amount, received_on, due_on) VALUES (200000, '2026-10-25', '2026-11-20')`); // due after the income
+        await ds.query(`INSERT INTO loans (amount, received_on) VALUES (900000, '2025-12-01')`); // before tracking
+      }
+      await ensure();
+      return { limit: await limitRows(), owed: (await rows())[0]!.loans };
+    };
+    const without = await fixedWith(false);
+    const withLoans = await fixedWith(true);
+    expect(without.owed).toBe(0);
+    expect(withLoans.owed).toBe(500_000 + 200_000 + 900_000);
+    expect(withLoans.limit).toEqual(without.limit);
+  });
+
+  it("a loan given to someone is in no part: there is no figure for what is owed to the person", async () => {
+    const card = await account("black", 1_000_000);
+    await ensure();
+    const was = (await days(TODAY, TODAY))[0]!;
+    // ₴3,000 lent: the money left the card, and the operation is typed as a loan given.
+    await tx(card, -300_000, "loan_out");
+    await setBalance(card, 700_000);
+    await ensure();
+    const now = (await days(TODAY, TODAY))[0]!;
+    expect(now).toMatchObject({ cards: 700_000, loans: 0, setAside: 0, total: 700_000 });
+    expect(Object.keys(now).sort()).toEqual(Object.keys(was).sort());
+    expect(Object.keys(now).sort()).toEqual(["binance", "cards", "cash", "creditUsed", "date", "fop", "items", "loans", "setAside", "total", "writtenAt"]);
+  });
+});
+
+describe("the owner's check: a credit card, an open loan and hryvnias exchanged for Solana", () => {
+  it("the card's debt and the loan are each counted once; the exchange leaves the total as it was once the asset is entered", async () => {
+    // A card with a ₴30,000 limit and ₴20,000 on it; Solana kept by hand as $500 at ₴40; ₴5,000 left of a loan taken.
+    const card = await account("black", 2_000_000, { creditLimit: 3_000_000 });
+    await ds.query(`INSERT INTO fx_rates (currency, fetched_at, rate) VALUES ('USD', '2026-11-02T08:00:00Z', 40)`);
+    const solana = (
+      await ds.query(`INSERT INTO manual_balances (name, amount, currency, counts_as_own) VALUES ('Solana', 50000, 'USD', false) RETURNING id`)
+    )[0].id as number;
+    await ds.query(`INSERT INTO loans (amount, received_on, repaid_amount) VALUES (800000, '2026-10-20', 300000)`);
+    const day = async () => (await days(TODAY, TODAY))[0]!;
+
+    // (i) Before the exchange.
+    await ensure();
+    const i = await day();
+    expect(i).toMatchObject({ cards: -1_000_000, fop: 0, binance: 0, cash: 0, setAside: 2_000_000, creditUsed: 1_000_000, loans: 500_000, total: 500_000 });
+    // The card's debt is inside own money, the limit's own money, and nowhere else: not in the loans, not taken off again.
+    expect(i.cards + i.fop + i.binance + i.cash).toBe(await partsOwn());
+    expect(i.total).toBe(i.cards + i.fop + i.binance + i.cash + i.setAside - i.loans);
+    expect(i.items).toEqual([
+      { group: "own", kind: "black", name: "Чёрная карта", uah: -1_000_000 },
+      { group: "setAside", kind: "manual", name: "Solana", uah: 2_000_000 },
+    ]);
+
+    // (ii) ₴4,000 leave the card to buy Solana; the owner answers «Это мой счёт». The Solana balance is not raised yet.
+    const transfer = await tx(card, -400_000, "person_transfer", { needsLabel: true, description: "545708****4563", mcc: 4829 });
+    await setBalance(card, 1_600_000);
+    const asked = ((await api.get("/today").expect(200)).body.questions as { id: string; kind: string }[]).find((q) => q.kind === "recipient_label")!;
+    await api.post("/recipients/label", { counterKey: asked.id.split(":")[1], label: "own_account" }).expect(201);
+    expect(await ds.query(`SELECT type FROM transactions WHERE id=$1`, [transfer])).toEqual([{ type: "own_transfer" }]);
+    at(`${TODAY}T10:15:00Z`);
+    await ensure();
+    const ii = await day();
+    expect(ii).toMatchObject({ cards: -1_400_000, setAside: 2_000_000, creditUsed: 1_400_000, loans: 500_000, total: 100_000 });
+    // A dip of exactly the transfer: not a loss, the asset is simply not entered yet.
+    expect(ii.total).toBe(i.total - 400_000);
+
+    // (iii) The Solana balance is raised by the same value: $100 at ₴40.
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 60_000 }).expect(200);
+    at(`${TODAY}T10:30:00Z`);
+    await ensure();
+    const iii = await day();
+    expect(iii).toMatchObject({ cards: -1_400_000, setAside: 2_400_000, creditUsed: 1_400_000, loans: 500_000, total: 500_000 });
+    expect(iii.total).toBe(i.total);
+    // One row for the day throughout: each moment replaced the one before.
+    expect(await rows()).toHaveLength(1);
   });
 });
 

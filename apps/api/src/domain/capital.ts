@@ -20,7 +20,10 @@ export interface CapitalParts {
   setAside: Minor;
   /** How far bank accounts are below zero: the used part of the credit limits. Already inside `cards` (and `fop`). */
   creditUsed: Minor;
-  /** What is still owed on the open loans taken. */
+  /**
+   * What is left to repay of every loan taken and not repaid (amount less what was repaid), whatever its day, return
+   * date or kind: more loans than the limit counts at a given moment.
+   */
   loans: Minor;
 }
 
@@ -52,7 +55,7 @@ export interface CapitalInput {
   items: readonly Place[];
   /** The places kept out of own money. */
   setAside: readonly Place[];
-  /** Every open loan taken, with what is still owed on it. */
+  /** Every loan taken and not repaid, with what is still owed on it; one below zero counts as nothing owed. */
   loans: readonly { remaining: Minor }[];
 }
 
@@ -75,14 +78,22 @@ export function capitalParts(i: CapitalInput): CapitalParts {
 }
 
 /**
- * THE RULE FOR «ВСЕ ДЕНЬГИ», in this one place (task К1). It is the lead agent's proposal, NOT the owner's decision:
- * what counts as capital (whether money set aside and Solana enter it, whether loans and the used credit limit are
- * taken off) is still to be asked. Days are stored as parts, so changing this function changes every day's total.
+ * THE RULE FOR «ВСЕ ДЕНЬГИ», in this one place (task К1). It is the owner's decision of 5 December 2026:
+ * «Из капитала вычитаем остаток основного долга, который ты должен и который ещё не учтён в «своих деньгах». …
+ * Отложенное, включая Solana, входит в капитал. Долг по кредитке учитывается один раз.»
  *
- *   total = own money (cards, fop, Binance, cash; the credit card's debt is already in it) + money set aside − open loans
+ *   total = own money (cards, fop, Binance, cash) + money set aside − what is left to repay on loans taken
  *
- * The used credit is inside `cards` already (own money is balance less credit limit), so it must NOT be subtracted
- * here: that would count the same debt twice. `creditUsed` is stored only to say how much of own money it took.
+ * - The credit card's debt is inside `cards` already (own money is balance less credit limit), so it must NOT be
+ *   subtracted here: that would count one debt twice. `creditUsed` only says how much of own money it took.
+ * - A loan taken is not inside own money: its money came onto a card or into the pocket and raised own money, and
+ *   nothing lowers own money for the debt. So it is subtracted here, once.
+ * - Not subtracted: unpaid planned payments, instalments, the tax reserve and unpaid taxes. They are obligations
+ *   ahead, not money already borrowed.
+ * - What others owe the person («Мне должны») is kept out of the total by the same decision. The server has no figure
+ *   for it today (a loan given is only an operation's type, with no record of what came back), so there is no part.
+ *
+ * Days are stored as parts, so changing this function changes every day's total.
  */
 export function capitalTotal(p: CapitalParts): Minor {
   return p.cards + p.fop + p.binance + p.cash + p.setAside - p.loans;
