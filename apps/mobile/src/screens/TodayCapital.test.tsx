@@ -413,38 +413,50 @@ describe("«Обзор»: Today with the capital (К3)", () => {
   });
 
   describe("the transition to the nearest payments", () => {
-    it("«Платежи до дохода» leads to the upcoming payments («Впереди»), and opens no sheet", async () => {
-      const onOpenPayments = jest.fn();
+    it("«Платежи до дохода» opens the nearest payments in a sheet: each with its day and amount, and «Оплачено» one touch away", async () => {
       const onOpenPlan = jest.fn();
-      await renderWith(<Today onOpenActivity={noop} onOpenPlan={onOpenPlan} onOpenPayments={onOpenPayments} />, fakeApi({ capital: capitalOf(history()) }));
-      await fireEvent.press(await screen.findByTestId("capital-row-payments"));
-      expect(onOpenPayments).toHaveBeenCalledTimes(1);
-      expect(onOpenPlan).not.toHaveBeenCalled();
-      expect(screen.queryByTestId("sheet-panel")).toBeNull();
-      expect(screen.queryByTestId("payments-section")).toBeNull();
-    });
-
-    it("the other two rows do not leave the screen: they open their sheets", async () => {
-      const onOpenPayments = jest.fn();
-      await renderWith(<Today onOpenActivity={noop} onOpenPayments={onOpenPayments} />, fakeApi({ capital: capitalOf(history()) }));
-      await fireEvent.press(await screen.findByTestId("capital-row-until"));
-      expect(await screen.findByTestId("until-income")).toBeTruthy();
-      expect(onOpenPayments).not.toHaveBeenCalled();
-    });
-
-    it("with nowhere to lead (the screen alone) the row opens the payments' sheet; a payment pressed there opens «Оплачено» in the sheet's place", async () => {
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      await renderWith(<Today onOpenActivity={noop} onOpenPlan={onOpenPlan} />, fakeApi({ capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-payments"));
       const sheet = within(await screen.findByTestId("sheet-panel"));
       expect(sheet.getByText("Платежи до дохода")).toBeTruthy();
       const section = within(sheet.getByTestId("payments-section"));
+      expect(section.getByText("6 ноя")).toBeTruthy();
+      expect(section.getByText("Квартплата")).toBeTruthy();
+      // The row does not leave the screen by itself.
+      expect(onOpenPlan).not.toHaveBeenCalled();
       await fireEvent.press(section.getByRole("button", { name: /Квартплата.*отметить оплату/ }));
       await waitFor(() => expect(screen.queryByTestId("payments-section")).toBeNull());
-      // «Оплачено» for that payment: its name as the title, the amount and the day under it.
+      // «Оплачено» for that payment, in the sheet's place: its name as the title, the amount and the day under it.
       expect(await screen.findByText(/^₴17,000 · /)).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
     });
 
-    it("several payments due today: the line of action opens the payments' sheet, where each can be marked paid", async () => {
+    it("with more payments than the sheet lists, «Ещё N» leads on to «Впереди», and the sheet closes", async () => {
+      const names = ["Квартплата", "Интернет", "Телефон", "Страховка", "Спортзал"];
+      const upcoming = names.map((name, i) => ({ id: String(i + 1), name, amount: 100_000 * (i + 1), dueOn: `2026-11-0${i + 3}`, kind: "obligation", currency: "UAH" }));
+      const runway = { ...todayFixture().runway!, events: upcoming.map((p) => ({ id: p.id, date: p.dueOn, name: p.name, amount: p.amount })) };
+      const onOpenPlan = jest.fn();
+      await renderWith(<Today onOpenActivity={noop} onOpenPlan={onOpenPlan} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) }));
+      expect(await screen.findByTestId("capital-row-note-payments")).toHaveTextContent("Ближайший — завтра");
+      expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("₴15,000");
+      await fireEvent.press(screen.getByTestId("capital-row-payments"));
+      const section = within(await screen.findByTestId("payments-section"));
+      const more = section.getByRole("button", { name: "Ещё 2 · ₴9,000" });
+      expect(more.props.accessibilityHint).toBe("Открывает «Впереди»");
+      await fireEvent.press(more);
+      expect(onOpenPlan).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByTestId("payments-section")).toBeNull());
+    });
+
+    it("the screen takes no other way out for the row: `onOpenPayments` is gone", async () => {
+      const stray = jest.fn();
+      await renderWith(<Today onOpenActivity={noop} {...({ onOpenPayments: stray } as object)} />, fakeApi({ capital: capitalOf(history()) }));
+      await fireEvent.press(await screen.findByTestId("capital-row-payments"));
+      expect(await screen.findByTestId("payments-section")).toBeTruthy();
+      expect(stray).not.toHaveBeenCalled();
+    });
+
+    it("several payments due today: the line of action opens the same sheet", async () => {
       const upcoming = [
         { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
         { id: "2", name: "Интернет", amount: 30_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
@@ -456,14 +468,9 @@ describe("«Обзор»: Today with the capital (К3)", () => {
           { id: "2", date: TODAY, name: "Интернет", amount: 30_000 },
         ],
       };
-      const onOpenPayments = jest.fn();
-      await renderWith(
-        <Today onOpenActivity={noop} onOpenPayments={onOpenPayments} />,
-        fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) }),
-      );
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByText("Сегодня 2 платежа: ₴17,300"));
       expect(await screen.findByTestId("payments-section")).toBeTruthy();
-      expect(onOpenPayments).not.toHaveBeenCalled();
     });
   });
 
@@ -620,8 +627,8 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       const api = await nextDay(async () => ({ days: history().filter((d) => d.date >= "2026-10-04") }));
       await act(async () => undefined);
       expectDated("2 ноя", "₴212,400");
-      // The answer's span starts on 4 October: there is no row for 3 October in it, so no change is counted.
-      expect(screen.getByTestId("capital-change")).toHaveTextContent("");
+      // The span that ends on 2 November starts on 3 October; that row is known from the earlier answer.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴8,200 за месяц");
       await pull();
       await waitFor(() => expect(api.today).toHaveBeenCalledTimes(3));
       expectDated("2 ноя", "₴212,400");
@@ -659,6 +666,89 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(hung), capital: jest.fn(hung) }), client);
       expectDated("2 ноя", "₴212,400");
+    });
+  });
+
+  describe("of two known totals of one day the one the server wrote later is shown, everywhere", () => {
+    /** Today's row as the server wrote it at `time`, with `total`. */
+    const todayAt = (total: number, time: string) => capitalDayFixture(TODAY, total, { writtenAt: `${TODAY}T${time}:00.000Z` });
+    /**
+     * The reviewer's sequence: «Месяц» with ₴212,400 → «Неделя» → money moves and a pull brings ₴200,000 → back to
+     * «Месяц», whose own refetch is `month`'s second answer.
+     */
+    const backToMonth = async (month: () => Promise<CapitalDto | null>) => {
+      const past = history().slice(0, 4);
+      let fresh = false;
+      let monthCalls = 0;
+      const capital = jest.fn((from: string): Promise<CapitalDto | null> => {
+        const days = [...past.filter((d) => d.date >= from), fresh ? todayAt(20_000_000, "12:30") : todayAt(21_240_000, "08:00")];
+        if (from === "2026-10-03" && ++monthCalls > 1) return month();
+        return Promise.resolve({ days });
+      });
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
+      await layCanvas();
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      await fireEvent.press(period("Неделя"));
+      await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-26", TODAY));
+      fresh = true;
+      await act(async () => screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh());
+      await waitFor(() => expect(screen.getByTestId("capital-total")).toHaveTextContent("₴200,000"));
+      await fireEvent.press(period("Месяц"));
+      await waitFor(() => expect(monthCalls).toBe(2));
+      await act(async () => undefined);
+    };
+    /** The head, the change, the chart's last day and «Из чего состоит» all say the later total. */
+    const expectFresh = async () => {
+      expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴200,000");
+      // 3 October was ₴204,200.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("−₴4,200 за месяц");
+      expect(screen.getByTestId("capital-head").props.accessibilityLabel).toBe("Мои деньги ₴200,000, −₴4,200 за месяц");
+      expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 3 окт по 2 ноя: было ₴204,200, стало ₴200,000.");
+      const canvas = screen.getByTestId("capital-canvas");
+      await touch(canvas, "responderGrant", 400);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("2 ноя");
+      expect(screen.getByTestId("capital-tip-sum", HIDDEN)).toHaveTextContent("₴200,000");
+      await touch(canvas, "responderRelease");
+      expect(line()).toBe("days:4 runs:own4 selected:null");
+      expect(screen.queryByText(/212,400/, HIDDEN)).toBeNull();
+      await fireEvent.press(screen.getByTestId("capital-head"));
+      expect(within(await screen.findByTestId("capital-parts")).getByLabelText("Итого с учётом долгов: ₴200,000")).toBeTruthy();
+    };
+
+    it("back on «Месяц» with its refetch hung: the head stays ₴200,000, not the month's older ₴212,400", async () => {
+      await backToMonth(() => new Promise<never>(() => undefined));
+      await expectFresh();
+    });
+
+    it("the same when that refetch fails", async () => {
+      await backToMonth(() => Promise.reject(new ApiError(500)));
+      await expectFresh();
+    });
+  });
+
+  describe("a restored row as the figure itself (К2)", () => {
+    const backfilled = () => [
+      capitalDayFixture("2026-10-02", 20_000_000, { restored: true, carried: ["binance"] }),
+      capitalDayFixture("2026-11-01", 21_000_000, { restored: true, carried: ["binance"], cards: 17_000_000, binance: 4_000_000 }),
+    ];
+
+    it("is marked as an estimate over the figure, aloud, and in «Из чего состоит»", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(backfilled()) }));
+      expect(await screen.findByTestId("capital-title")).toHaveTextContent("Мои деньги на 1 ноя · оценка");
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴210,000");
+      // The month that ends on 1 November starts on 2 October, a day before the span asked for: no change is counted.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("");
+      expect(screen.getByTestId("capital-head").props.accessibilityLabel).toBe("Мои деньги на 1 ноя, оценка: ₴210,000");
+      await fireEvent.press(screen.getByTestId("capital-head"));
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByText("на 1 ноя · оценка")).toBeTruthy();
+    });
+
+    it("a day of the server's own is not", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      expect(await screen.findByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      expect(screen.queryByText(/оценка/, HIDDEN)).toBeNull();
     });
   });
 

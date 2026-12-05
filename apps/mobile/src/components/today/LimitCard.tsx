@@ -37,8 +37,14 @@ export function limitLabel(state: DailyStateDto): string {
 export const limitHint = (opensParts: boolean, streak: number): string =>
   opensParts ? PARTS_HINT : streak > 0 ? `Открывает календарь. ${streakLabel(streak)}` : "Открывает календарь";
 
-/** What was spent on a day with no limit, in kopecks: the section and the row say it under their note. */
-export const spentWithoutLimit = (state: DailyStateDto): number => (state.dailyLimit > 0 ? 0 : Math.max(0, state.dailyLimit - state.leftToday));
+/** A whole phrase, so it can be translated as it is. */
+const SPENT = "Потрачено {sum}";
+
+/** What was spent on a day with no limit, as the section and the row say it under their note; null with a limit or nothing spent. */
+export function spentWithoutLimit(state: DailyStateDto): string | null {
+  const spent = state.dailyLimit > 0 ? 0 : Math.max(0, state.dailyLimit - state.leftToday);
+  return spent > 0 ? SPENT.replace("{sum}", formatMoney(spent)) : null;
+}
 
 /**
  * The limit section of «Сегодня» (task Н1а, the sum in the arc): «Сегодня можно» and the amount left stand centred
@@ -77,7 +83,7 @@ export function LimitCard({
   const level = state.leftToday > 0 ? Math.min(1, Math.max(0, state.level)) : 0;
   const hasLimit = state.dailyLimit > 0;
   const over = isOverLimit(state);
-  const spent = Math.max(0, state.dailyLimit - state.leftToday);
+  const spentNote = spentWithoutLimit(state);
   const shownLeft = over ? -state.leftToday : Math.max(0, state.leftToday);
   // Owner's choice: an overspent day looks like any day; only the arc's spark turns red.
   const heading = HEADING;
@@ -112,7 +118,7 @@ export function LimitCard({
         {!hasLimit && (
           <View style={styles.notes}>
             <Text style={styles.note}>{noLimitNote}</Text>
-            {spent > 0 && <Text style={styles.subtle}>Потрачено {formatMoney(spent)}</Text>}
+            {spentNote !== null && <Text style={styles.subtle}>{spentNote}</Text>}
           </View>
         )}
       </Pressable>

@@ -43,7 +43,8 @@ const MIN_SPREAD = 0.01;
  * the chart shows how the money moves, not how far it is from nothing.
  */
 export function capitalScale(points: readonly CapitalPoint[]): CapitalScale {
-  const values = points.map((p) => p.value);
+  // A total that is not a number is not a value of the scale: with one the search for a step would never end.
+  const values = points.map((p) => p.value).filter((v) => Number.isFinite(v));
   let lo = values.length > 0 ? Math.min(...values) : 0;
   let hi = values.length > 0 ? Math.max(...values) : 0;
   const least = Math.max(Math.abs(hi) * MIN_SPREAD, UNIT);

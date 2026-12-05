@@ -302,7 +302,7 @@ function CardCash({
 /** What changing a «Вывод с Binance» answer does to the Binance balance, in one calm sentence. */
 const BINANCE_NOTE: Record<"returns" | "untouched", string> = {
   returns: "Сумма, которую списал этот ответ, вернётся на Binance — если вы уже поправляли баланс руками, проверьте его после смены ответа.",
-  untouched: "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его в «Плане».",
+  untouched: "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его во «Впереди».",
 };
 
 /** A cash deposit: the same choice as «Откуда наличные?», already answered and changeable (task Б21). */

@@ -17,8 +17,8 @@ export const CAPITAL_LAYOUT = {
   changeLine: type.label.lineHeight,
   /** The chart's canvas. */
   chart: 180,
-  /** The column of the scale's captions, left of the canvas. */
-  scale: 64,
+  /** The column of the scale's captions, left of the canvas: room for ten characters of `type.caption` («−98.76 млн»). */
+  scale: 76,
   /** From the canvas to the dates under it. */
   axisGap: space.xs,
   /** The dates under the chart. */

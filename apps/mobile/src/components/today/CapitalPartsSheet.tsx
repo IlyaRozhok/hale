@@ -1,8 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CapitalDayDto } from "@hale/contracts";
-import { PARTS_ON, PARTS_TITLE, capitalParts } from "../../capital";
-import { shortDate } from "../../format";
+import { PARTS_TITLE, capitalParts } from "../../capital";
 import { Sheet } from "../Sheet";
 
 const { color, space, touchMin, type } = tokens;
@@ -13,13 +12,14 @@ const { color, space, touchMin, type } = tokens;
  * Contract: `capitalParts` decides the rows — the server's parts that are not zero, the loans with a minus — and the
  * total is the server's own; nothing is added up here. The used credit is already inside «Карты»: it stands under
  * that row as a quiet line for reference and is never taken off again. The last row is the total, named as what is
- * left after the debts. Each row is read aloud as one thing. With `dated` (the figure is an earlier day's, not the
- * day the screen shows) the day stands under the title: «на 2 ноя».
+ * left after the debts. Each row is read aloud as one thing, by `capitalParts`' own phrase. `note` is the quiet line
+ * under the title (`partsNote`): the day when the figure is an earlier day's («на 2 ноя»), and «оценка» for a
+ * restored day.
  */
-export function CapitalPartsSheet({ day, dated = false, onClose }: { day: CapitalDayDto; dated?: boolean; onClose: () => void }) {
+export function CapitalPartsSheet({ day, note = null, onClose }: { day: CapitalDayDto; note?: string | null; onClose: () => void }) {
   const parts = capitalParts(day);
   return (
-    <Sheet title={PARTS_TITLE} subtitle={dated ? PARTS_ON.replace("{date}", shortDate(day.date)) : undefined} onClose={onClose}>
+    <Sheet title={PARTS_TITLE} subtitle={note ?? undefined} onClose={onClose}>
       <View testID="capital-parts">
         {parts.rows.map((row, i) => {
           const credit = row.key === "cards" ? parts.credit : null;
@@ -28,7 +28,7 @@ export function CapitalPartsSheet({ day, dated = false, onClose }: { day: Capita
               key={row.key}
               testID={`capital-part-${row.key}`}
               accessible
-              accessibilityLabel={credit ? `${row.label}: ${row.value}, ${credit}` : `${row.label}: ${row.value}`}
+              accessibilityLabel={row.spoken}
               style={[styles.row, i > 0 && styles.divided]}
             >
               <View style={styles.names}>
@@ -39,7 +39,7 @@ export function CapitalPartsSheet({ day, dated = false, onClose }: { day: Capita
             </View>
           );
         })}
-        <View testID="capital-part-total" accessible accessibilityLabel={`${parts.total.label}: ${parts.total.value}`} style={[styles.row, parts.rows.length > 0 && styles.divided]}>
+        <View testID="capital-part-total" accessible accessibilityLabel={parts.total.spoken} style={[styles.row, parts.rows.length > 0 && styles.divided]}>
           <Text style={styles.totalLabel}>{parts.total.label}</Text>
           <Text style={styles.totalValue}>{parts.total.value}</Text>
         </View>

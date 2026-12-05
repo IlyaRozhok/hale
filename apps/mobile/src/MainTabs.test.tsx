@@ -7,7 +7,7 @@ import { fakeApi, renderWith } from "./testing";
 jest.mock("./screens/Today", () => {
   const { Pressable, Text } = jest.requireActual("react-native");
   return {
-    Today: ({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsights, ...rest }: { onOpenActivity: (day?: string) => void; onOpenPlan?: () => void; onOpenPayments?: () => void; onOpenInsights?: () => void }) => (
+    Today: ({ onOpenActivity, onOpenPlan, onOpenInsights, ...rest }: { onOpenActivity: (day?: string) => void; onOpenPlan?: () => void; onOpenInsights?: () => void }) => (
       <>
         <Text>{`Сегодня получает ещё: ${Object.keys(rest).join(",")}`}</Text>
         <Pressable accessibilityRole="button" onPress={() => onOpenActivity("2026-11-20")}>
@@ -15,7 +15,6 @@ jest.mock("./screens/Today", () => {
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="неизвестный вопрос" onPress={() => onOpenActivity()} />
         <Pressable accessibilityRole="button" accessibilityLabel="ещё платежи" onPress={() => onOpenPlan?.()} />
-        <Pressable accessibilityRole="button" accessibilityLabel="платежи до дохода" onPress={() => onOpenPayments?.()} />
         <Pressable accessibilityRole="button" accessibilityLabel="месяц" onPress={() => onOpenInsights?.()} />
       </>
     ),
@@ -119,14 +118,6 @@ describe("MainTabs: the native tab bar", () => {
   it("«Ещё N» under the payments of «Сегодня» opens the «План» tab (ЧЛ6)", async () => {
     await renderWith(<MainTabs />, cash());
     await fireEvent.press(screen.getByRole("button", { name: "ещё платежи" }));
-    expect(await screen.findByText("экран План")).toBeTruthy();
-    expect(tab("Впереди").props.accessibilityState.selected).toBe(true);
-  });
-
-  it("«Платежи до дохода» on «Обзор» opens the «Впереди» tab, where the payments before the income are listed (К3)", async () => {
-    await renderWith(<MainTabs />, cash());
-    expect(screen.queryByText("экран План")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "платежи до дохода" }));
     expect(await screen.findByText("экран План")).toBeTruthy();
     expect(tab("Впереди").props.accessibilityState.selected).toBe(true);
   });

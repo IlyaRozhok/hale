@@ -27,9 +27,6 @@ function TodayTab({ navigation }: { navigation: NavigationProp<ParamListBase> })
       onOpenActivity={(day) => navigation.navigate("Activity", day ? { day, at: Date.now() } : { all: true, at: Date.now() })}
       // «Ещё N» under the payments (ЧЛ6): the tab opens as it was left, with no scroll to its «До дохода».
       onOpenPlan={() => navigation.navigate("Plan")}
-      // «Платежи до дохода» on «Обзор» (К3): «Впереди», whose first section lists the payments before the income.
-      // It opens as it was left: that screen is not changed by this task, so nothing scrolls it to its top.
-      onOpenPayments={() => navigation.navigate("Plan")}
       // The header of the month (ЧЛ7): «Итоги» open as they were left.
       onOpenInsights={() => navigation.navigate("Insights")}
     />

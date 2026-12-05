@@ -33,24 +33,48 @@ export function capitalRange(to: string, key: PeriodKey): { from: string; to: st
   return { from: shiftDate(to, -periodOf(key).days), to };
 }
 
+/** An answer of `GET /capital` at hand, with the moment it was received (ms; a query's `dataUpdatedAt`). */
+export interface CapitalAnswer {
+  dto: CapitalDto | null | undefined;
+  updatedAt: number;
+}
+
+/** When the server wrote a row, in ms; null when the text is not a moment. */
+const writtenMs = (row: CapitalDayDto): number | null => {
+  const ms = Date.parse(row.writtenAt);
+  return Number.isFinite(ms) ? ms : null;
+};
+
 /**
- * The latest row known, not after `day` (the day «Обзор» shows), with the answer it came in. `answers` are whatever
- * answers of `GET /capital` are at hand — the current span's first, then the others in memory or restored from the
- * device; of two with the same latest row the first given wins. Null when nothing was ever received (an older
- * server's null, no answers, no rows): only then is there no capital to show.
+ * Everything known about the capital, as one row a day, oldest first, none after `day` (the day «Обзор» shows).
+ * `answers` are whatever answers of `GET /capital` are at hand: the spans asked for in this session and what the
+ * device kept. Empty when nothing was ever received (an older server's null, no answers, no rows): only then is
+ * there no capital to show.
  *
- * The row's own `date` says which day the figure is of. When it is not `day`, the screen says the date beside the
- * figure: an earlier figure is never shown as the day's.
+ * The same day can be in several answers — the month's and the week's — received at different times, and a refetch
+ * renews only the span on the screen. Of two rows of one day the one the server wrote later wins (`writtenAt`); when
+ * that does not tell them apart, the row of the answer received later; then the first given. So the head, the
+ * change, the chart and «Из чего состоит» all read one row a day, and it is the freshest known.
+ *
+ * The last row is the screen's figure. Its own `date` says which day it is of: when that is not `day`, the screen
+ * says the date beside the figure, so an earlier figure is never shown as the day's.
  */
-export function lastKnown(answers: readonly (CapitalDto | null | undefined)[], day: string): { dto: CapitalDto; day: CapitalDayDto } | null {
-  let best: { dto: CapitalDto; day: CapitalDayDto } | null = null;
-  for (const dto of answers) {
+export function knownDays(answers: readonly CapitalAnswer[], day: string): CapitalDayDto[] {
+  const best = new Map<string, { row: CapitalDayDto; written: number | null; updatedAt: number }>();
+  for (const { dto, updatedAt } of answers) {
     if (!dto) continue;
-    // ISO dates compare as text.
-    const latest = dto.days.reduce<CapitalDayDto | null>((max, d) => (d.date <= day && (max === null || d.date > max.date) ? d : max), null);
-    if (latest && (best === null || latest.date > best.day.date)) best = { dto, day: latest };
+    for (const row of dto.days) {
+      // ISO dates compare as text.
+      if (row.date > day) continue;
+      const written = writtenMs(row);
+      const held = best.get(row.date);
+      const later =
+        held === undefined ||
+        (written !== null && held.written !== null && written !== held.written ? written > held.written : updatedAt > held.updatedAt);
+      if (later) best.set(row.date, { row, written, updatedAt });
+    }
   }
-  return best;
+  return [...best.values()].map((b) => b.row).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**
@@ -81,29 +105,41 @@ export function changeLine(change: { delta: number; estimate: boolean }, key: Pe
   return { amount, template, up: amount.startsWith("+"), label: template.replace("{sum}", amount) };
 }
 
-/** Whole phrases, so they can be translated as they are. */
-const TITLE = "Мои деньги";
-const TITLE_ON = "Мои деньги на {date}";
-const HEAD = "Мои деньги {sum}";
-const HEAD_CHANGE = "Мои деньги {sum}, {change}";
-const HEAD_ON = "Мои деньги на {date}: {sum}";
-const HEAD_ON_CHANGE = "Мои деньги на {date}: {sum}, {change}";
+/**
+ * Whole phrases, so they can be translated as they are. The first of a pair is for a row the server saw on its day,
+ * the second for one restored from the operations later (К2): an estimate, and said to be one.
+ */
+const TITLE = ["Мои деньги", "Мои деньги · оценка"] as const;
+const TITLE_ON = ["Мои деньги на {date}", "Мои деньги на {date} · оценка"] as const;
+const HEAD = ["Мои деньги {sum}", "Мои деньги, оценка: {sum}"] as const;
+const HEAD_CHANGE = ["Мои деньги {sum}, {change}", "Мои деньги, оценка: {sum}, {change}"] as const;
+const HEAD_ON = ["Мои деньги на {date}: {sum}", "Мои деньги на {date}, оценка: {sum}"] as const;
+const HEAD_ON_CHANGE = ["Мои деньги на {date}: {sum}, {change}", "Мои деньги на {date}, оценка: {sum}, {change}"] as const;
+const PARTS_ON = ["на {date}", "на {date} · оценка"] as const;
+const PARTS_ESTIMATE = "оценка";
 
-/** What stands over the figure. `on` is the figure's own day when it is not the day shown, else null. */
-export const headTitle = (on: string | null): string => (on === null ? TITLE : TITLE_ON.replace("{date}", shortDate(on)));
+/**
+ * What stands over the figure. `on` is the figure's own day when it is not the day shown, else null; `estimate`
+ * when the figure's row was restored.
+ */
+export const headTitle = (on: string | null, estimate: boolean): string => (on === null ? TITLE : TITLE_ON)[estimate ? 1 : 0].replace("{date}", on === null ? "" : shortDate(on));
 
-/** The head said aloud: the total, its own date when it is an earlier day's, and the change when there is one. */
-export function headLabel(total: number, change: ChangeLine | null, on: string | null): string {
-  const template = on === null ? (change ? HEAD_CHANGE : HEAD) : change ? HEAD_ON_CHANGE : HEAD_ON;
-  return template
+/** The head said aloud: the total, its own date when it is an earlier day's, that it is an estimate, and the change when there is one. */
+export function headLabel(total: number, change: ChangeLine | null, on: string | null, estimate: boolean): string {
+  const pair = on === null ? (change ? HEAD_CHANGE : HEAD) : change ? HEAD_ON_CHANGE : HEAD_ON;
+  return pair[estimate ? 1 : 0]
     .replace("{date}", on === null ? "" : shortDate(on))
     .replace("{sum}", formatMoney(total))
     .replace("{change}", change?.label ?? "");
 }
 
+/** The quiet line under the title of «Из чего состоит»: the figure's own date, and that it is an estimate; null with neither. */
+export function partsNote(on: string | null, estimate: boolean): string | null {
+  if (on !== null) return PARTS_ON[estimate ? 1 : 0].replace("{date}", shortDate(on));
+  return estimate ? PARTS_ESTIMATE : null;
+}
+
 export const PARTS_TITLE = "Из чего состоит";
-/** The date under the title of «Из чего состоит», when the figure is an earlier day's. */
-export const PARTS_ON = "на {date}";
 const PARTS: readonly { key: "cards" | "fop" | "binance" | "cash" | "setAside"; label: string }[] = [
   { key: "cards", label: "Карты" },
   { key: "fop", label: "ФОП" },
@@ -114,15 +150,18 @@ const PARTS: readonly { key: "cards" | "fop" | "binance" | "cash" | "setAside"; 
 const LOANS = "Займы";
 const CREDIT = "в том числе долг по кредитке {sum}";
 const TOTAL = "Итого с учётом долгов";
+const PART_SPOKEN = "{label}: {value}";
+const PART_SPOKEN_CREDIT = "{label}: {value}, {credit}";
 
 /** A part that would read «₴0» is not shown. */
 const reads = (kopecks: number): boolean => Math.round(Math.abs(kopecks) / 100) > 0;
 
 export interface CapitalParts {
-  rows: { key: string; label: string; value: string }[];
+  /** `spoken` is the row said aloud; the cards' row with the credit that is inside it. */
+  rows: { key: string; label: string; value: string; spoken: string }[];
   /** The used credit, already inside «Карты»: a quiet line for reference, never taken off again. Null when there is none. */
   credit: string | null;
-  total: { label: string; value: string };
+  total: { label: string; value: string; spoken: string };
 }
 
 /**
@@ -130,13 +169,16 @@ export interface CapitalParts {
  * named as what is left after the debts. Nothing is added up here.
  */
 export function capitalParts(day: CapitalDayDto): CapitalParts {
-  const rows = PARTS.filter((p) => reads(day[p.key])).map((p) => ({ key: p.key as string, label: p.label, value: formatMoney(day[p.key]) }));
-  if (reads(day.loans)) rows.push({ key: "loans", label: LOANS, value: formatMoney(-day.loans) });
-  return {
-    rows,
-    credit: reads(day.creditUsed) ? CREDIT.replace("{sum}", formatMoney(day.creditUsed)) : null,
-    total: { label: TOTAL, value: formatMoney(day.total) },
+  const credit = reads(day.creditUsed) ? CREDIT.replace("{sum}", formatMoney(day.creditUsed)) : null;
+  const part = (key: string, label: string, value: string) => {
+    const withCredit = key === "cards" && credit !== null;
+    const spoken = (withCredit ? PART_SPOKEN_CREDIT : PART_SPOKEN).replace("{label}", label).replace("{value}", value).replace("{credit}", credit ?? "");
+    return { key, label, value, spoken };
   };
+  const rows = PARTS.filter((p) => reads(day[p.key])).map((p) => part(p.key, p.label, formatMoney(day[p.key])));
+  if (reads(day.loans)) rows.push(part("loans", LOANS, formatMoney(-day.loans)));
+  const total = part("total", TOTAL, formatMoney(day.total));
+  return { rows, credit, total: { label: total.label, value: total.value, spoken: total.spoken } };
 }
 
 const FREE = "Свободно до дохода";
@@ -226,18 +268,31 @@ export function capitalRows(i: {
 
 const THOUSANDS = "{n} тыс.";
 const MILLIONS = "{n} млн";
-const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** A caption is at most this long, so it stands in its column whole (`CAPITAL_LAYOUT.scale`). */
+const CAPTION_MAX = 10;
 
 /**
- * A caption of the chart's scale: `value` kopecks on a scale whose lines stand `step` kopecks apart. Whole thousands
- * of hryvnias read «216 тыс.», whole millions «2 млн»; a finer scale, and zero, are plain money. Never a fraction.
+ * A caption of the chart's scale: `value` kopecks on a scale whose lines stand `step` kopecks apart.
+ * - From a million hryvnias up: «1.2 млн» — as many decimals as the step needs (a step of ₴100,000 one, of ₴10,000
+ *   two, finer three), fewer where more would not fit, and no trailing zeros.
+ * - Below that, on a scale of whole thousands: «216 тыс.».
+ * - A finer scale below a million, and zero: plain money.
+ * Whole phrases with the number in its place. Never longer than `CAPTION_MAX` characters up to ₴10 milliard.
  */
 export function compactMoney(value: number, step: number): string {
   if (value === 0) return formatMoney(0);
   const sign = value < 0 ? "−" : "";
   const hryvnias = Math.abs(value) / 100;
-  if (step % 100_000_000 === 0 && hryvnias % 1_000_000 === 0) return MILLIONS.replace("{n}", `${sign}${group(hryvnias / 1_000_000)}`);
-  if (step % 100_000 === 0 && hryvnias % 1_000 === 0) return THOUSANDS.replace("{n}", `${sign}${group(hryvnias / 1_000)}`);
+  const stepHryvnias = Math.abs(step) / 100;
+  if (hryvnias >= 1_000_000) {
+    const millions = hryvnias / 1_000_000;
+    const needed = stepHryvnias % 1_000_000 === 0 ? 0 : stepHryvnias % 100_000 === 0 ? 1 : stepHryvnias % 10_000 === 0 ? 2 : 3;
+    const whole = `${sign}${Math.floor(millions)}`;
+    const room = CAPTION_MAX - MILLIONS.replace("{n}", "").length - whole.length - 1;
+    const text = millions.toFixed(Math.max(0, Math.min(needed, room)));
+    return MILLIONS.replace("{n}", `${sign}${text.includes(".") ? text.replace(/\.?0+$/, "") : text}`);
+  }
+  if (stepHryvnias % 1_000 === 0 && hryvnias % 1_000 === 0) return THOUSANDS.replace("{n}", `${sign}${hryvnias / 1_000}`);
   return formatMoney(value);
 }
 

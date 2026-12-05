@@ -13,7 +13,8 @@ import {
   compactMoney,
   headLabel,
   headTitle,
-  lastKnown,
+  partsNote,
+  knownDays,
   pointNote,
 } from "./capital";
 
@@ -81,29 +82,45 @@ describe("the periods of the chart", () => {
   });
 });
 
-describe("lastKnown", () => {
-  const dto = (...days: CapitalDayDto[]): CapitalDto => ({ days });
+describe("knownDays", () => {
+  const at = (date: string, total: number, writtenAt: string, over: Partial<CapitalDayDto> = {}) => day(date, total, { writtenAt, ...over });
+  const answer = (updatedAt: number, ...days: CapitalDayDto[]) => ({ dto: { days } as CapitalDto, updatedAt });
 
-  it("is the latest row known, not after the day shown, from whichever answer has it", () => {
-    const month = dto(day("2026-12-03", 100), day("2026-12-04", 200));
-    const week = dto(day("2026-12-04", 200), day("2026-12-05", 300));
-    expect(lastKnown([month, week], "2026-12-05")).toEqual({ dto: week, day: week.days[1] });
-    expect(lastKnown([week, month], "2026-12-05")?.day.total).toBe(300);
-    // A row of a later day than the one on the screen is not shown.
-    expect(lastKnown([week], "2026-12-04")?.day.date).toBe("2026-12-04");
+  it("is one row a day from every answer at hand, oldest first, none after the day shown", () => {
+    const month = answer(1, day("2026-12-03", 100), day("2026-12-04", 200));
+    const week = answer(2, day("2026-12-04", 200), day("2026-12-05", 300), day("2026-12-06", 999));
+    expect(knownDays([month, week], "2026-12-05").map((d) => [d.date, d.total])).toEqual([
+      ["2026-12-03", 100],
+      ["2026-12-04", 200],
+      ["2026-12-05", 300],
+    ]);
+    // The last of them is the figure of the screen; on an earlier day than the one shown it is said with its date.
+    expect(knownDays([month], "2026-12-05").at(-1)?.date).toBe("2026-12-04");
   });
 
-  it("of two answers with the same latest row the first given is taken: the screen names its own span's answer first", () => {
-    const a = dto(day("2026-12-05", 300));
-    const b = dto(day("2026-12-01", 1), day("2026-12-05", 300));
-    expect(lastKnown([a, b], "2026-12-05")?.dto).toBe(a);
-    expect(lastKnown([b, a], "2026-12-05")?.dto).toBe(b);
+  it("of two rows of one day the one the server wrote later wins, whichever answer is given first", () => {
+    const stale = answer(5, at("2026-12-05", 21_240_000, "2026-12-05T08:00:00.000Z"));
+    const fresh = answer(1, at("2026-12-05", 20_000_000, "2026-12-05T12:30:00.000Z"));
+    expect(knownDays([stale, fresh], "2026-12-05").at(-1)?.total).toBe(20_000_000);
+    expect(knownDays([fresh, stale], "2026-12-05").at(-1)?.total).toBe(20_000_000);
   });
 
-  it("is nothing when nothing was ever received: no answers, an older server's null, answers with no rows", () => {
-    expect(lastKnown([], "2026-12-05")).toBeNull();
-    expect(lastKnown([null, undefined, dto()], "2026-12-05")).toBeNull();
-    expect(lastKnown([dto(day("2026-12-06", 1))], "2026-12-05")).toBeNull();
+  it("rows written at the same moment, or with no readable moment: the answer received later wins; then the first given", () => {
+    const same = "2026-12-05T08:00:00.000Z";
+    const early = answer(10, at("2026-12-05", 1, same));
+    const late = answer(20, at("2026-12-05", 2, same));
+    expect(knownDays([early, late], "2026-12-05").at(-1)?.total).toBe(2);
+    expect(knownDays([late, early], "2026-12-05").at(-1)?.total).toBe(2);
+    const unread = answer(30, at("2026-12-05", 3, "когда-то"));
+    expect(knownDays([late, unread], "2026-12-05").at(-1)?.total).toBe(3);
+    // A readable moment beats an unreadable one only by the answers' own times.
+    expect(knownDays([answer(20, at("2026-12-05", 4, same)), answer(20, at("2026-12-05", 5, same))], "2026-12-05").at(-1)?.total).toBe(4);
+  });
+
+  it("is empty when nothing was ever received: no answers, an older server's null, answers with no rows", () => {
+    expect(knownDays([], "2026-12-05")).toEqual([]);
+    expect(knownDays([{ dto: null, updatedAt: 1 }, { dto: undefined, updatedAt: 0 }, answer(1)], "2026-12-05")).toEqual([]);
+    expect(knownDays([answer(1, day("2026-12-06", 1))], "2026-12-05")).toEqual([]);
   });
 });
 
@@ -149,18 +166,35 @@ describe("changeLine", () => {
 });
 
 describe("the head", () => {
-  it("is «Мои деньги»; a figure that is not of the day shown is named with its own date", () => {
-    expect(headTitle(null)).toBe("Мои деньги");
-    expect(headTitle("2026-11-02")).toBe("Мои деньги на 2 ноя");
+  it("is «Мои деньги»; a figure that is not of the day shown is named with its own date, and a restored one as an estimate", () => {
+    expect(headTitle(null, false)).toBe("Мои деньги");
+    expect(headTitle("2026-11-02", false)).toBe("Мои деньги на 2 ноя");
+    expect(headTitle("2026-11-01", true)).toBe("Мои деньги на 1 ноя · оценка");
+    expect(headTitle(null, true)).toBe("Мои деньги · оценка");
   });
 
   it("is said aloud by a whole phrase: the total, its date when it is an earlier one, the change when there is one", () => {
     const change = changeLine({ delta: 820_000, estimate: false }, "month");
-    expect(headLabel(21_240_000, change, null)).toBe("Мои деньги ₴212,400, +₴8,200 за месяц");
-    expect(headLabel(21_240_000, null, null)).toBe("Мои деньги ₴212,400");
-    expect(headLabel(-100_000, null, null)).toBe("Мои деньги −₴1,000");
-    expect(headLabel(21_240_000, null, "2026-11-02")).toBe("Мои деньги на 2 ноя: ₴212,400");
-    expect(headLabel(21_240_000, change, "2026-11-02")).toBe("Мои деньги на 2 ноя: ₴212,400, +₴8,200 за месяц");
+    expect(headLabel(21_240_000, change, null, false)).toBe("Мои деньги ₴212,400, +₴8,200 за месяц");
+    expect(headLabel(21_240_000, null, null, false)).toBe("Мои деньги ₴212,400");
+    expect(headLabel(-100_000, null, null, false)).toBe("Мои деньги −₴1,000");
+    expect(headLabel(21_240_000, null, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: ₴212,400");
+    expect(headLabel(21_240_000, change, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: ₴212,400, +₴8,200 за месяц");
+  });
+
+  it("a restored figure is said as an estimate", () => {
+    const change = changeLine({ delta: 820_000, estimate: true }, "month");
+    expect(headLabel(21_000_000, null, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: ₴210,000");
+    expect(headLabel(21_000_000, change, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: ₴210,000, +₴8,200 за месяц · оценка");
+    expect(headLabel(21_000_000, null, null, true)).toBe("Мои деньги, оценка: ₴210,000");
+    expect(headLabel(21_000_000, change, null, true)).toBe("Мои деньги, оценка: ₴210,000, +₴8,200 за месяц · оценка");
+  });
+
+  it("«Из чего состоит» says the same under its title", () => {
+    expect(partsNote(null, false)).toBeNull();
+    expect(partsNote("2026-11-02", false)).toBe("на 2 ноя");
+    expect(partsNote("2026-11-01", true)).toBe("на 1 ноя · оценка");
+    expect(partsNote(null, true)).toBe("оценка");
   });
 });
 
@@ -169,15 +203,16 @@ describe("capitalParts", () => {
     const parts = capitalParts(
       day("2026-12-05", 500_000, { cards: -1_000_000, fop: 300_000, binance: 0, cash: 200_000, setAside: 2_000_000, loans: 500_000, creditUsed: 1_000_000, total: 1_000_000 }),
     );
+    // Each row is said aloud by a whole phrase; the cards' with the credit inside them.
     expect(parts.rows).toEqual([
-      { key: "cards", label: "Карты", value: "−₴10,000" },
-      { key: "fop", label: "ФОП", value: "₴3,000" },
-      { key: "cash", label: "Наличные", value: "₴2,000" },
-      { key: "setAside", label: "Отложено", value: "₴20,000" },
-      { key: "loans", label: "Займы", value: "−₴5,000" },
+      { key: "cards", label: "Карты", value: "−₴10,000", spoken: "Карты: −₴10,000, в том числе долг по кредитке ₴10,000" },
+      { key: "fop", label: "ФОП", value: "₴3,000", spoken: "ФОП: ₴3,000" },
+      { key: "cash", label: "Наличные", value: "₴2,000", spoken: "Наличные: ₴2,000" },
+      { key: "setAside", label: "Отложено", value: "₴20,000", spoken: "Отложено: ₴20,000" },
+      { key: "loans", label: "Займы", value: "−₴5,000", spoken: "Займы: −₴5,000" },
     ]);
     expect(parts.credit).toBe("в том числе долг по кредитке ₴10,000");
-    expect(parts.total).toEqual({ label: "Итого с учётом долгов", value: "₴10,000" });
+    expect(parts.total).toEqual({ label: "Итого с учётом долгов", value: "₴10,000", spoken: "Итого с учётом долгов: ₴10,000" });
   });
 
   it("the total is the server's own, not the sum of the rows; no credit line without used credit", () => {
@@ -256,18 +291,37 @@ describe("capitalRows", () => {
 });
 
 describe("compactMoney", () => {
-  it("whole thousands of hryvnias are «N тыс.», whole millions «N млн»: whole phrases, the number in its place", () => {
+  it("whole thousands of hryvnias are «N тыс.»: a whole phrase, the number in its place", () => {
     expect(compactMoney(21_600_000, 800_000)).toBe("216 тыс.");
     expect(compactMoney(20_000_000, 800_000)).toBe("200 тыс.");
     expect(compactMoney(-400_000, 200_000)).toBe("−4 тыс.");
-    expect(compactMoney(123_400_000, 100_000)).toBe("1,234 тыс.");
-    expect(compactMoney(200_000_000, 100_000_000)).toBe("2 млн");
+    expect(compactMoney(99_900_000, 100_000)).toBe("999 тыс.");
   });
 
-  it("a finer scale, and zero, are plain money", () => {
+  it("from a million up it is «N млн», with as many decimals as the scale's step needs and no trailing zeros", () => {
+    expect(compactMoney(200_000_000, 100_000_000)).toBe("2 млн");
+    expect(compactMoney(120_000_000, 10_000_000)).toBe("1.2 млн");
+    expect(compactMoney(100_000_000, 10_000_000)).toBe("1 млн");
+    expect(compactMoney(125_000_000, 5_000_000)).toBe("1.25 млн");
+    expect(compactMoney(123_400_000, 100_000)).toBe("1.234 млн");
+    expect(compactMoney(-120_000_000, 20_000_000)).toBe("−1.2 млн");
+    expect(compactMoney(1_234_000_000, 2_000_000)).toBe("12.34 млн");
+  });
+
+  it("a finer scale below a million, and zero, are plain money", () => {
     expect(compactMoney(21_240_000, 20_000)).toBe("₴212,400");
     expect(compactMoney(0, 800_000)).toBe("₴0");
     expect(compactMoney(50_000, 50_000)).toBe("₴500");
+  });
+
+  it("a caption is never longer than ten characters, so it fits its column whole: large and negative values too", () => {
+    const cases: [number, number][] = [
+      [-99_999_900, 100], [99_999_900, 100], [-99_900_000, 100_000], [-120_000_000, 20_000_000], [-123_400_000, 100_000],
+      [-1_234_000_000, 2_000_000], [-9_876_400_000, 400_000], [-99_990_000_000, 1_000_000_000], [-45_000, 100],
+    ];
+    for (const [value, step] of cases) expect([compactMoney(value, step), compactMoney(value, step).length <= 10]).toEqual([compactMoney(value, step), true]);
+    // Where the step would need more decimals than fit, the caption is rounded rather than cut.
+    expect(compactMoney(-9_876_400_000, 400_000)).toBe("−98.76 млн");
   });
 });
 

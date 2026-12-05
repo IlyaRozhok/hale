@@ -4,7 +4,8 @@ import { Modal, RefreshControl, ScrollView, StyleSheet, View } from "react-nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { CapitalDto, TodayDto } from "@hale/contracts";
-import { DEFAULT_PERIOD, capitalChange, capitalRange, capitalRows, changeLine, lastKnown, type CapitalRowKey, type PeriodKey } from "../capital";
+import type { CapitalAnswer } from "../capital";
+import { DEFAULT_PERIOD, capitalChange, capitalRange, capitalRows, changeLine, knownDays, partsNote, type CapitalRowKey, type PeriodKey } from "../capital";
 import { dayPhrase, type PhraseAction } from "../dayPhrase";
 import { CAPITAL_KEY, useCapital, useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
@@ -49,11 +50,6 @@ type Props = {
   onOpenActivity: (day?: string) => void;
   /** Opens the «План» tab, from «Ещё N» under the payments (task ЧЛ6); without it that row is plain text. */
   onOpenPlan?: () => void;
-  /**
-   * Opens the upcoming payments (the «Впереди» tab, whose first section lists them), from the row «Платежи до дохода»
-   * of the capital screen; without it that row opens the payments' sheet.
-   */
-  onOpenPayments?: () => void;
   /** Opens the «Итоги» tab, from the month's panel (tasks ЧЛ7, Н1б); without it that panel is plain. */
   onOpenInsights?: () => void;
   /** Test seam for the current moment. */
@@ -86,10 +82,12 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  * The capital screen («Обзор», task К3) takes the place of the limit's arc and the tabs whenever any capital is known:
  * «Мои деньги» with a day's total and its change over the chosen period, one chart of the past, the period switch,
  * the line of action, and up to three rows. The figure opens «Из чего состоит».
- * - What is shown is the latest row known (`lastKnown`): from the answer for the current span, or from any other
- *   answer of `GET /capital` in memory or restored from the device (`api/persist.ts`). It is derived on every render
- *   from the query cache, with no state of the screen's own, so a refetch, a failure or a hung request cannot bring
- *   back something else.
+ * - What is shown is everything known about the capital, one row a day (`knownDays`): from the answer for the current
+ *   span and from every other answer of `GET /capital` in memory or restored from the device (`api/persist.ts`). Of
+ *   two rows of one day the one the server wrote later is taken, so a total renewed under one period is not undone by
+ *   the other period's older answer. The figure, its change, the chart and «Из чего состоит» all read these same rows.
+ *   They are derived on every render from the query cache, with no state of the screen's own, so a refetch, a failure
+ *   or a hung request cannot bring back something else.
  * - When that row is not of the day «Сегодня» names — the new day's request is running, failed, or the server has no
  *   row for the day yet — the figure stays and is named with its own date («Мои деньги на 2 ноя»), the chart ends on
  *   that date, and the change is counted inside the span that ends on it. An earlier figure is never shown as the
@@ -97,10 +95,10 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  * - The arc screen is the fallback only when no capital was ever received: an older server (no `GET /capital`), or
  *   the first answer is still on its way or failed with nothing in memory or on the device.
  * - A screen that can be drawn is never replaced by the skeleton: that is only for «Сегодня» itself having nothing.
- * - «Платежи до дохода» leads to the upcoming payments (`onOpenPayments`); the other two rows open their sections in
- *   a sheet. The capital screen plays no entrance.
+ * - Each row opens its section in a sheet; the payments' sheet lists the nearest ones, each one touch from «Оплачено»,
+ *   and its «Ещё N» leads on to «Впереди». The capital screen plays no entrance.
  */
-export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsights, now = () => new Date() }: Props) {
+export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
   const today = useToday();
   // «Итоги» of the current month, for the month section (ЧЛ7). The screen never waits for it: no answer, a failed
@@ -114,12 +112,20 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsigh
   const range = useMemo(() => (day === undefined ? null : capitalRange(day, period)), [day, period]);
   const capital = useCapital(range);
   const refetchCapital = capital.refetch;
-  // Every answer about the capital at hand: this span's first, then whatever else is in the cache (another period,
-  // an earlier day, what the device kept). The latest row among them is what the screen shows, under its own date.
+  // Every answer about the capital at hand — this span's, another period's, an earlier day's, what the device kept —
+  // as one row a day, the freshest of each. The last row is the screen's figure, under its own date.
   const client = useQueryClient();
-  const known = day === undefined ? null : lastKnown([capital.data, ...client.getQueriesData<CapitalDto | null>({ queryKey: CAPITAL_KEY }).map(([, dto]) => dto)], day);
-  const capitalDto = known?.dto ?? null;
-  const capitalDay = known?.day ?? null;
+  // The hook's own answer goes first: reading it here is also what draws the screen again when it changes.
+  const answers: CapitalAnswer[] = [
+    { dto: capital.data, updatedAt: capital.dataUpdatedAt },
+    ...client
+      .getQueryCache()
+      .findAll({ queryKey: CAPITAL_KEY })
+      .map((query) => ({ dto: query.state.data as CapitalDto | null | undefined, updatedAt: query.state.dataUpdatedAt })),
+  ];
+  // Counted on every render: a few dozen rows.
+  const capitalDays = day === undefined ? [] : knownDays(answers, day);
+  const capitalDay = capitalDays[capitalDays.length - 1] ?? null;
   /** The span on the screen: the chosen period ending on the day of the figure, which is not always «Сегодня»'s day. */
   const span = useMemo(() => (capitalDay ? capitalRange(capitalDay.date, period) : null), [capitalDay, period]);
   // A pull asks for the month and the capital again as well; the spinner follows «Сегодня» alone.
@@ -249,14 +255,10 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsigh
     closeSheet();
     pay(id);
   };
-  const change = capitalDto && span ? capitalChange(capitalDto.days, span.from, span.to) : null;
+  const change = span ? capitalChange(capitalDays, span.from, span.to) : null;
   /** The figure's own day, when it is not the day shown: said beside the figure. */
   const capitalOn = capitalDay && capitalDay.date !== data.date ? capitalDay.date : null;
-  const openRow = (key: CapitalRowKey) => {
-    // The upcoming payments are listed in «Впереди»; the other rows open their sections here.
-    if (key === "payments" && onOpenPayments) onOpenPayments();
-    else setSheet(key);
-  };
+  const capitalEstimate = capitalDay?.restored === true;
 
   return (
     <View style={styles.root}>
@@ -268,10 +270,16 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsigh
       >
         <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
         <Freshness data={data} offlineSince={offlineSince} now={now()} />
-        {capitalDay && capitalDto && span ? (
+        {capitalDay && span ? (
           <>
-            <CapitalHead total={capitalDay.total} on={capitalOn} change={change === null ? null : changeLine(change, period)} onOpenParts={() => setSheet("parts")} />
-            <CapitalChart days={capitalDto.days} from={span.from} to={span.to} />
+            <CapitalHead
+              total={capitalDay.total}
+              on={capitalOn}
+              estimate={capitalEstimate}
+              change={change === null ? null : changeLine(change, period)}
+              onOpenParts={() => setSheet("parts")}
+            />
+            <CapitalChart days={capitalDays} from={span.from} to={span.to} />
             <PeriodSwitch chosen={period} onChoose={setPeriod} />
           </>
         ) : (
@@ -284,7 +292,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsigh
           />
         )}
         {phrase && <DayPhraseRow phrase={phrase} onAct={act} />}
-        {capitalDay && <CapitalRows rows={rows} onOpen={openRow} />}
+        {capitalDay && <CapitalRows rows={rows} onOpen={setSheet} />}
         {/* With no runway (an older server) there is no «До дохода» section to hold the plan's row: it stays here. */}
         {plan && !runway && <BridgePlanRow dailyLimit={plan.dailyLimit} onPress={plan.onOpen} />}
 
@@ -312,7 +320,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenPayments, onOpenInsigh
       </ScrollView>
 
       {/* The capital screen's sheets (task К3): what the sum is made of, and each row's section as it is. */}
-      {sheet === "parts" && capitalDay && <CapitalPartsSheet day={capitalDay} dated={capitalOn !== null} onClose={closeSheet} />}
+      {sheet === "parts" && capitalDay && <CapitalPartsSheet day={capitalDay} note={partsNote(capitalOn, capitalEstimate)} onClose={closeSheet} />}
       {sheet === "until" && capitalDay && (
         <Sheet title={UNTIL_TITLE} onClose={closeSheet}>
           {runway && (

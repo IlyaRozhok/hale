@@ -647,7 +647,7 @@ describe("TxEditSheet: «Эта покупка» — нужное или жел�
 describe("TxEditSheet: the answer to «Откуда наличные?» can be changed (Б21)", () => {
   const deposit = (cashAnswer: TransactionDto["cashAnswer"]) =>
     txFixture({ id: 12, type: "own_transfer", category: "own", amount: 2_950_000, amountUah: 2_950_000, description: "Термінал City24", cashAnswer });
-  const UNTOUCHED = "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его в «Плане».";
+  const UNTOUCHED = "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его во «Впереди».";
   const RETURNS = "Сумма, которую списал этот ответ, вернётся на Binance — если вы уже поправляли баланс руками, проверьте его после смены ответа.";
 
   it("shows the same three choices as the question, the current one selected", async () => {

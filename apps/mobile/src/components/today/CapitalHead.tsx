@@ -18,20 +18,34 @@ const HINT = "Открывает состав суммы";
  * - `total` is the server's total of a day, in kopecks, shown as it is; below zero it gets a real minus.
  * - `on` is that day when it is not the day the screen shows (no fresh row yet): the title then reads «Мои деньги на
  *   2 ноя», so an earlier figure is never taken for the day's. Null when the figure is the day's own.
+ * - `estimate`: the figure's row was restored from the operations (К2), not seen by the server on its day; the title
+ *   says «оценка».
  * - `change` is the line under the figure, or null when there is nothing to compare with: then nothing is written,
  *   and the line keeps its height so the chart does not move when the period is switched.
  * - A rise is sage, a fall is the plain quiet text. Nothing here is red or sand.
  * - The whole head is one button that calls `onOpenParts` («Из чего состоит»), named with the figure and the change.
  * - The figure is one line: a long amount is drawn smaller, never cut.
  */
-export function CapitalHead({ total, on = null, change, onOpenParts }: { total: number; on?: string | null; change: ChangeLine | null; onOpenParts: () => void }) {
+export function CapitalHead({
+  total,
+  on = null,
+  estimate = false,
+  change,
+  onOpenParts,
+}: {
+  total: number;
+  on?: string | null;
+  estimate?: boolean;
+  change: ChangeLine | null;
+  onOpenParts: () => void;
+}) {
   const figure = formatMoney(total);
   const minus = figure.startsWith("−");
   return (
-    <Pressable testID="capital-head" accessibilityRole="button" accessibilityLabel={headLabel(total, change, on)} accessibilityHint={HINT} onPress={onOpenParts} style={styles.head}>
+    <Pressable testID="capital-head" accessibilityRole="button" accessibilityLabel={headLabel(total, change, on, estimate)} accessibilityHint={HINT} onPress={onOpenParts} style={styles.head}>
       <View style={styles.titleRow}>
         <Text testID="capital-title" style={styles.label}>
-          {headTitle(on)}
+          {headTitle(on, estimate)}
         </Text>
         <Icon name="chevron" color={color.fg.subtle} size={14} />
       </View>

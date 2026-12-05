@@ -1,7 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { DailyStateDto } from "@hale/contracts";
-import { formatMoney } from "../../format";
 import { Icon } from "../Icon";
 import { limitHint, limitLabel, spentWithoutLimit } from "./LimitCard";
 
@@ -33,7 +32,7 @@ export function LimitRow({ state, streak, onOpenCalendar, onOpenParts }: { state
     >
       <View style={styles.texts}>
         <Text style={styles.text}>{text}</Text>
-        {spent > 0 && <Text style={styles.text}>Потрачено {formatMoney(spent)}</Text>}
+        {spent !== null && <Text style={styles.text}>{spent}</Text>}
       </View>
       <Icon name="chevron" color={color.list.chevron} size={14} />
     </Pressable>

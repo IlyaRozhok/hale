@@ -38,6 +38,14 @@ describe("capitalScale", () => {
   });
 });
 
+describe("capitalScale, totals that are not numbers", () => {
+  it("are left out, so the scale is always found", () => {
+    const broken = [point("a", Number.NaN), point("b", Number.POSITIVE_INFINITY), point("c", 21_240_000)];
+    expect(capitalScale(broken)).toEqual(capitalScale([point("c", 21_240_000)]));
+    expect(capitalScale([point("a", Number.NaN)])).toMatchObject({ lo: -100, hi: 100, step: 100 });
+  });
+});
+
 describe("capitalChart", () => {
   const scale = { lo: 0, hi: 400, step: 200, ticks: [0, 200, 400] as [number, number, number] };
 
