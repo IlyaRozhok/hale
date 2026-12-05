@@ -1,5 +1,5 @@
-import type { CalendarDayDto, ObservationDto, ObservationRef, TodayDto } from "@hale/contracts";
-import { dayMonth, dayMonthLong, formatMoney, pluralIndex, shiftDate } from "./format";
+import type { ObservationDto, ObservationRef, TodayDto } from "@hale/contracts";
+import { dayMonth, dayMonthLong, formatMoney, pluralIndex } from "./format";
 import { categoryName, type CategoryList } from "./labels";
 
 type Payment = TodayDto["upcoming"][number];
@@ -7,9 +7,10 @@ type Payment = TodayDto["upcoming"][number];
 export type PhraseAction =
   | { kind: "bridge" }
   | { kind: "questions" }
-  | { kind: "calendar" }
   | { kind: "loans" }
   | { kind: "pay"; payment: Payment }
+  /** The «Платежи» tab of «Сегодня»: several payments are due today (task Н1в). */
+  | { kind: "payments" }
   | { kind: "observation"; observation: ObservationDto };
 export interface Phrase {
   text: string;
@@ -18,17 +19,14 @@ export interface Phrase {
 
 export interface PhraseInput {
   today: string;
-  dailyLimit: number;
   /** The money does not reach the income and no plan is confirmed yet. */
   needsPlan: boolean;
   questions: number;
   upcoming: Payment[];
   /** Loans whose return date is today or past; absent from an older server. */
   loansDue?: NonNullable<TodayDto["loansDue"]>;
-  yesterday: CalendarDayDto | null;
-  /** The day before yesterday (task А24), for a step closer to the limit; absent when it is not loaded. */
-  dayBefore?: CalendarDayDto | null;
-  streak: number;
+  /** «Сегодня» has a «Платежи» tab today, so the phrase about several payments has where to lead (task Н1в). */
+  paymentsTab?: boolean;
   /** Today's observation from the server (task В7); absent from an older server. */
   observation?: ObservationDto | null;
   /** For the observation's category name. */
@@ -69,11 +67,21 @@ export function observationText(o: ObservationDto, categories: CategoryList, tod
   return `${name} с начала ${month} ${formatMoney(o.spent)}. Обычно к этому дню около ${formatMoney(o.usual)}.`;
 }
 
+/** Whole phrases, so they can be translated as they are (task Н1в). */
+const DUE_TODAY = "Сегодня платёж: {name}, {sum}";
+/** One per plural form. */
+const DUE_TODAY_MANY = ["Сегодня {n} платёж: {sum}", "Сегодня {n} платежа: {sum}", "Сегодня {n} платежей: {sum}"] as const;
+
 /**
- * The one thing worth saying today, the most important first: a decision that is waiting, an overdue
- * payment, a loan to return, the questions, then an observation (В7) in its place unless the day is `quiet`, else
- * how yesterday went. Null on a day with nothing to say. A payment due today or tomorrow is not said here since
- * ЧЛ6: the «Платежи» section of «Сегодня» says it.
+ * The one line under the sum (task Н1в): only what asks for something to be done, the most pressing first — the plan
+ * that is needed, a payment that waits, a payment due today, a loan to return, the questions. Then an observation
+ * (В7) unless the day is `quiet`: it is not a request, and stays here until the owner decides where it goes. Null
+ * on a day with nothing to do: then nothing is written under the sum. How yesterday went is not said any more.
+ *
+ * A payment due today: the unpaid ones of `upcoming` without taxes, as the «Платежи» tab shows them. One is named
+ * with its whole amount (as its row in the tab) and opens «Оплачено». Several are counted and summed in one phrase
+ * that opens the tab; with no tab to open (`paymentsTab` false) the first of them is named instead. A payment due
+ * tomorrow or later is the tab's to say (ЧЛ6).
  */
 export function dayPhrase(i: PhraseInput): Phrase | null {
   if (i.needsPlan) return { text: "Нужен план до дохода. Это пара минут: выберите сумму на день.", action: { kind: "bridge" } };
@@ -81,6 +89,16 @@ export function dayPhrase(i: PhraseInput): Phrase | null {
   const byDate = [...i.upcoming].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const late = byDate.find((p) => p.dueOn < i.today);
   if (late) return { text: `${late.name} ждёт с ${date(late.dueOn)}. Отметьте, если уже оплачено.`, action: { kind: "pay", payment: late } };
+
+  const dueToday = byDate.filter((p) => p.dueOn === i.today && p.kind !== "tax");
+  if (dueToday.length > 1 && i.paymentsTab) {
+    const sum = dueToday.reduce((total, p) => total + p.amount, 0);
+    const text = DUE_TODAY_MANY[pluralIndex(dueToday.length)].replace("{n}", String(dueToday.length)).replace("{sum}", formatMoney(sum));
+    return { text, action: { kind: "payments" } };
+  }
+  const due = dueToday[0];
+  // The name goes in last: it is the owner's own text and may hold anything.
+  if (due) return { text: DUE_TODAY.replace("{sum}", formatMoney(due.amount)).replace("{name}", () => due.name), action: { kind: "pay", payment: due } };
 
   const loan = [...(i.loansDue ?? [])].sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
   if (loan) {
@@ -98,34 +116,5 @@ export function dayPhrase(i: PhraseInput): Phrase | null {
 
   const o = i.quiet ? null : i.observation;
   const noticed = o ? observationText(o, i.categories, i.today) : null;
-  if (o && noticed) return { text: noticed, action: { kind: "observation", observation: o } };
-
-  const y = i.yesterday;
-  if (!y || y.limit === null || y.date !== shiftDate(i.today, -1)) return null;
-  const left = y.limit - y.spent;
-  if (left < 0 && closerThanDayBefore(y, i.dayBefore ?? null, i.today)) {
-    return { text: "Вчера — ближе к лимиту, чем позавчера.", action: { kind: "calendar" } };
-  }
-  if (left < 0) return { text: `Вчера вышло на ${formatMoney(-left)} больше лимита. Сегодня новый день.`, action: { kind: "calendar" } };
-  const first = left === 0 ? "Вчера ровно в лимит." : `Вчера осталось ${formatMoney(left)}.`;
-  const grew = i.dailyLimit - y.limit;
-  const second =
-    grew >= 100
-      ? ` Лимит сегодня на ${formatMoney(grew)} больше.`
-      : i.streak >= 2
-        ? ` Уже ${i.streak} ${["день", "дня", "дней"][pluralIndex(i.streak)]} в лимите.`
-        : "";
-  return { text: first + second, action: { kind: "calendar" } };
-}
-
-/** A day the server judged against a limit: not a day without one, and not the day the shortage mode came on. */
-const judged = (d: CalendarDayDto) => d.status !== "no_limit" && d.limit !== null && !d.shortageStart;
-
-/**
- * Task А24: yesterday went over its limit by less than the day before went over its own. Each day is set against
- * its own limit, so a day before within the limit is never «further».
- */
-function closerThanDayBefore(y: CalendarDayDto, d: CalendarDayDto | null, today: string): boolean {
-  if (!d || d.date !== shiftDate(today, -2) || !judged(y) || !judged(d)) return false;
-  return y.spent - y.limit! < d.spent - d.limit!;
+  return o && noticed ? { text: noticed, action: { kind: "observation", observation: o } } : null;
 }
