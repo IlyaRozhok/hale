@@ -16,7 +16,12 @@ const SECTION_GAP = 26;
  * - With one tab the row is still drawn, so the screen keeps its shape; with none nothing is drawn.
  * - Each tab is at least `touchMin` tall, has the role of a tab and says whether it is chosen. The row's role is
  *   `tabbar`: in React Native 0.88 it is the only tab role iOS gets a trait for (`RCTViewManager.m` maps `tab` and
- *   `tablist` to none), and with it VoiceOver says a tab is a tab and which of how many.
+ *   `tablist` to none).
+ * - The row is `collapsable={false}` (task Н1г). Known from the React Native source: a plain `View` with a `testID`
+ *   and a role forms a native view but not a stacking context (`ViewShadowNode.cpp`), so its children are mounted
+ *   beside it, not inside it (`sliceChildShadowNodeViewPairs.cpp`), and the view with the tab-bar trait would be an
+ *   empty leaf; `collapsable={false}` makes it the tabs' real container. Not known: what VoiceOver says. The aim is
+ *   "tab" and which of how many; nobody has heard it on a device, with the prop or without.
  * - A tab is as wide as its word, and takes a touch half the gap further on each side: a short month («Май») is
  *   still a full target, and neighbours' areas meet without overlapping.
  * - A word keeps its weight when chosen, so the others do not move. At a large text size the words wrap to a
@@ -25,7 +30,7 @@ const SECTION_GAP = 26;
 export function TodayTabs<K extends string>({ tabs, chosen, onChoose }: { tabs: readonly { key: K; title: string }[]; chosen: K; onChoose: (key: K) => void }) {
   if (tabs.length === 0) return null;
   return (
-    <View testID="today-tabs" accessibilityRole="tabbar" style={styles.row}>
+    <View testID="today-tabs" accessibilityRole="tabbar" collapsable={false} style={styles.row}>
       {tabs.map((tab) => {
         const selected = tab.key === chosen;
         return (

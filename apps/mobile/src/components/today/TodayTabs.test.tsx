@@ -15,8 +15,11 @@ const THREE = [
 describe("TodayTabs (Н1б)", () => {
   it("plain words in the order given, each a tab that says whether it is chosen", async () => {
     await render(<TodayTabs tabs={THREE} chosen="payments" onChoose={jest.fn()} />);
-    // `tabbar` is the role iOS has a trait for: with it VoiceOver names a tab as a tab and its place in the row.
+    // `tabbar` is the one tab role iOS gets a trait for. Whether VoiceOver then says "tab" and the place in the row
+    // is not known: nobody has heard it on a device (Н1г).
     expect(row().props.accessibilityRole).toBe("tabbar");
+    // Without this the native row is an empty leaf: React Native mounts the tabs beside it, not inside it.
+    expect(row().props.collapsable).toBe(false);
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.props.accessibilityLabel)).toEqual(["До дохода", "Платежи", "Декабрь"]);
     expect(tabs.map((t) => t.props.accessibilityState)).toEqual([{ selected: false }, { selected: true }, { selected: false }]);
