@@ -4,7 +4,7 @@ import { focusManager } from "@tanstack/react-query";
 import { tokens } from "@hale/tokens";
 import type { CapitalDayDto, CapitalDto, DailyStateDto, TodayDto } from "@hale/contracts";
 import { Today } from "./Today";
-import { capitalDayFixture, fakeApi, insightsFixture, renderWith, todayFixture } from "../testing";
+import { capitalDayFixture, fakeApi, insightsFixture, makeClient, renderWith, todayFixture } from "../testing";
 import { ApiError } from "../api/client";
 
 jest.mock("../metal", () => {
@@ -93,7 +93,8 @@ describe("Today with the capital (К3)", () => {
     expect(screen.getByRole("tab", { name: "Месяц", selected: true })).toBeTruthy();
 
     await screen.findByTestId("capital-row-month");
-    expect(screen.getByRole("button", { name: "Свободно до дохода: ₴13,280" })).toBeTruthy();
+    // The free money (`state.free`), not the runway's reserve (₴13,280 in this fixture).
+    expect(screen.getByRole("button", { name: "Свободно до дохода: ₴18,000" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Платежи до дохода: 1, ₴17,000" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Потрачено в ноябре: ₴18,220" })).toBeTruthy();
     expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("1 · ₴17,000");
@@ -199,6 +200,28 @@ describe("Today with the capital (К3)", () => {
     await screen.findByTestId("capital-row-month");
     expect(screen.queryByTestId("capital-row-until")).toBeNull();
     expect(screen.queryByTestId("capital-row-payments")).toBeNull();
+  });
+
+  it("the mockup's numbers: ₴16,000 free over 8 days leaves a reserve of ₴0, and the row still says ₴16,000; its sheet keeps its own figure", async () => {
+    const state: DailyStateDto = { ...todayFixture().state, daysLeft: 8, free: 1_600_000, dailyLimit: 200_000, leftToday: 200_000, level: 1 };
+    const runway = { ...todayFixture().runway!, reserve: 0, events: [] };
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway, upcoming: [] })), capital: capitalOf(history()) }));
+    expect(await screen.findByRole("button", { name: "Свободно до дохода: ₴16,000" })).toBeTruthy();
+    expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
+    await fireEvent.press(screen.getByTestId("capital-row-until"));
+    // The sheet says what is left by the income if the limit is held, in its own exact words.
+    const sheet = within(await screen.findByTestId("sheet-panel"));
+    expect(sheet.getByLabelText("До дохода 8 дней. ₴0 к доходу, 7 ноя.")).toBeTruthy();
+    expect(sheet.getByText("около ₴2,000 в день")).toBeTruthy();
+  });
+
+  it("a little over the limit today is not a shortage: the reserve is below zero, the row is not sand", async () => {
+    const state: DailyStateDto = { ...todayFixture().state, free: 1_550_000 };
+    const runway = { ...todayFixture().runway!, reserve: -50_000 };
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway })), capital: capitalOf(history()) }));
+    expect(await screen.findByRole("button", { name: "Свободно до дохода: ₴15,500" })).toBeTruthy();
+    expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
+    expect(screen.queryByText(/Не хватает/)).toBeNull();
   });
 
   it("first days, nothing planned and nothing spent: the figure and the chart, and only the first row", async () => {
@@ -389,16 +412,81 @@ describe("Today with the capital (К3)", () => {
     });
   });
 
-  it("while the capital loads for the first time the skeleton stays: the old screen does not flash", async () => {
-    let release: (dto: CapitalDto) => void = noop;
-    const capital = jest.fn(() => new Promise<CapitalDto>((done) => (release = done)));
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
-    await waitFor(() => expect(capital).toHaveBeenCalled());
-    expect(screen.getByTestId("today-skeleton")).toBeTruthy();
-    expect(screen.queryByText("Сегодня можно")).toBeNull();
-    await act(async () => release({ days: history() }));
-    expect(await screen.findByTestId("capital-head")).toBeTruthy();
-    expect(screen.queryByTestId("today-skeleton")).toBeNull();
+  describe("a screen that can be drawn is never replaced by the skeleton", () => {
+    it("«Сегодня» is here and the capital is still on its way (a slow or hung request): the screen it was is drawn at once, and gives way when the capital arrives", async () => {
+      let release: (dto: CapitalDto) => void = noop;
+      const capital = jest.fn(() => new Promise<CapitalDto>((done) => (release = done)));
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
+      expect(await screen.findByText("Сегодня можно")).toBeTruthy();
+      await waitFor(() => expect(capital).toHaveBeenCalled());
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+      expect(screen.queryByTestId("capital-head")).toBeNull();
+      // Everything of the screen is reachable while the request hangs.
+      expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
+      expect(screen.getByTestId("today-scroll").props.refreshControl).toBeTruthy();
+      await act(async () => release({ days: history() }));
+      expect(await screen.findByTestId("capital-head")).toBeTruthy();
+      expect(screen.queryByText("Сегодня можно")).toBeNull();
+    });
+
+    it("a cold start with «Сегодня» and the capital both in the cache draws the capital screen at once, before any answer", async () => {
+      const client = makeClient();
+      client.setQueryData(["today"], todayFixture());
+      // As the cache stores it: the default period's rows, without their items.
+      client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
+      const hung = () => new Promise<never>(() => undefined);
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(hung), capital: jest.fn(hung) }), client);
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴8,200 за 30 дней");
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+      await fireEvent.press(screen.getByTestId("capital-head"));
+      expect(within(await screen.findByTestId("capital-parts")).getByLabelText("Капитал: ₴212,400")).toBeTruthy();
+    });
+
+    /** «Сегодня» of 2 November is on the screen; the next answer is for 3 November, and the capital for that day is held. */
+    const nextDay = async (answer: () => Promise<CapitalDto | null>) => {
+      const first = capitalOf(history());
+      const capital = jest.fn((from: string, to: string) => (to === TODAY ? first(from, to) : answer()));
+      const today = jest.fn(async () => todayFixture());
+      const api = fakeApi({ today, capital });
+      await renderWith(<Today onOpenActivity={noop} />, api);
+      await screen.findByTestId("capital-head");
+      today.mockResolvedValue(todayFixture({ date: "2026-11-03" }));
+      await act(async () => screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh());
+      await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-04", "2026-11-03"));
+      return api;
+    };
+
+    it("a new day begins while the screen is open: yesterday's capital stays on the screen until the new day's arrives", async () => {
+      let release: (dto: CapitalDto) => void = noop;
+      await nextDay(() => new Promise<CapitalDto>((done) => (release = done)));
+      expect(screen.getByTestId("capital-head")).toBeTruthy();
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+      expect(screen.queryByText("Сегодня можно")).toBeNull();
+      expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
+      await act(async () => release({ days: [...history(), capitalDayFixture("2026-11-03", 21_500_000)] }));
+      await waitFor(() => expect(screen.getByTestId("capital-total")).toHaveTextContent("₴215,000"));
+    });
+
+    it("the new day's capital did not come (the request failed, or the server has no row yet): the screen is the one it was, not yesterday's figure under today's name", async () => {
+      await nextDay(() => Promise.reject(new ApiError(500)));
+      expect(await screen.findByText("Сегодня можно")).toBeTruthy();
+      expect(screen.queryByTestId("capital-head")).toBeNull();
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+    });
+  });
+
+  it("whatever asks for «Сегодня» again after a change asks for the capital too: «Оплачено» for a payment", async () => {
+    const api = fakeApi({ capital: capitalOf(history()) });
+    await renderWith(<Today onOpenActivity={noop} />, api);
+    await fireEvent.press(await screen.findByTestId("capital-row-payments"));
+    await fireEvent.press(within(await screen.findByTestId("payments-section")).getByRole("button", { name: /Квартплата.*отметить оплату/ }));
+    expect(api.capital).toHaveBeenCalledTimes(1);
+    await fireEvent.press(await screen.findByRole("button", { name: "Оплачено" }));
+    await waitFor(() => expect(api.markPaid).toHaveBeenCalled());
+    await waitFor(() => expect(api.capital).toHaveBeenCalledTimes(2));
+    expect(api.today).toHaveBeenCalledTimes(2);
   });
 
   it("a pull asks for the capital again, and so does coming back to the app", async () => {

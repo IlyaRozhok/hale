@@ -7,20 +7,20 @@ import { paymentsSection } from "./paymentsSection";
 // Pure: what the capital screen of «Сегодня» shows and says (task К3). No native imports.
 //
 // Nothing here counts money. Every figure is the server's: the day's capital and its parts (`GET /capital`), the
-// reserve and the payments of the runway (`GET /today`), the month's spending (`GET /insights/month`). The only
+// free money and the runway's payments (`GET /today`), the month's spending (`GET /insights/month`). The only
 // arithmetic is the difference of two of the server's totals, for the change over a period.
 
 export type PeriodKey = "week" | "month" | "quarter" | "year";
 
 /**
- * The periods of the chart, in the order of the switch. `days` is how far back the period starts from today; `over`
- * is the whole phrase that follows the change, so it can be translated as it is.
+ * The periods of the chart, in the order of the switch. `days` is how far back the period starts from today; `change`
+ * is the whole phrase about the change over it, with the amount's place marked, so it can be translated as it is.
  */
-export const PERIODS: readonly { key: PeriodKey; title: string; days: number; over: string }[] = [
-  { key: "week", title: "Неделя", days: 7, over: "за 7 дней" },
-  { key: "month", title: "Месяц", days: 30, over: "за 30 дней" },
-  { key: "quarter", title: "3 месяца", days: 90, over: "за 90 дней" },
-  { key: "year", title: "Год", days: 365, over: "за год" },
+export const PERIODS: readonly { key: PeriodKey; title: string; days: number; change: string }[] = [
+  { key: "week", title: "Неделя", days: 7, change: "{sum} за 7 дней" },
+  { key: "month", title: "Месяц", days: 30, change: "{sum} за 30 дней" },
+  { key: "quarter", title: "3 месяца", days: 90, change: "{sum} за 90 дней" },
+  { key: "year", title: "Год", days: 365, change: "{sum} за год" },
 ];
 export const DEFAULT_PERIOD: PeriodKey = "month";
 
@@ -52,8 +52,8 @@ export function capitalChange(days: readonly CapitalDayDto[], from: string, toda
 export interface ChangeLine {
   /** «+₴8,200», «−₴3,100», «₴0». */
   amount: string;
-  /** «за 30 дней». */
-  over: string;
+  /** The period's whole phrase, «{sum} за 30 дней»: the head draws the amount in its place, in its own colour. */
+  template: string;
   /** A rise that reads above «₴0»: the amount is sage. A fall is plain text, never red. */
   up: boolean;
   label: string;
@@ -61,12 +61,18 @@ export interface ChangeLine {
 
 export function changeLine(delta: number, key: PeriodKey): ChangeLine {
   const amount = formatSignedMoney(delta);
-  const { over } = periodOf(key);
-  return { amount, over, up: amount.startsWith("+"), label: `${amount} ${over}` };
+  const template = periodOf(key).change;
+  return { amount, template, up: amount.startsWith("+"), label: template.replace("{sum}", amount) };
 }
 
 /** Whole phrases, so they can be translated as they are. */
 export const CAPITAL = "Капитал";
+const HEAD = "Капитал {sum}";
+const HEAD_CHANGE = "Капитал {sum}, {change}";
+
+/** The head said aloud: the day's total, and the change when there is one. */
+export const headLabel = (total: number, change: ChangeLine | null): string =>
+  (change ? HEAD_CHANGE.replace("{change}", change.label) : HEAD).replace("{sum}", formatMoney(total));
 export const PARTS_TITLE = "Из чего состоит";
 const PARTS: readonly { key: "cards" | "fop" | "binance" | "cash" | "setAside"; label: string }[] = [
   { key: "cards", label: "Карты" },
@@ -122,12 +128,13 @@ const SPENT_IN = [
 export const spentInMonth = (month: number): string => SPENT_IN[month - 1]!;
 
 const FREE = "Свободно до дохода";
-const RESERVE_30 = "Запас на 30 дней";
+const FREE_30 = "Свободно на 30 дней";
 const SHORT = "Не хватает до дохода";
 const SHORT_30 = "Не хватает на 30 дней";
 const PAYMENTS = "Платежи до дохода";
 const PAYMENTS_VALUE = "{n} · {sum}";
 const PAYMENTS_SPOKEN = "{n}, {sum}";
+const ROW_SPOKEN = "{label}: {value}";
 
 export type CapitalRowKey = "until" | "payments" | "month";
 
@@ -143,14 +150,20 @@ export interface CapitalRow {
 
 /**
  * The rows under the chart, each the short form of a section «Сегодня» already has and opens on a touch:
- * - «Свободно до дохода» — `runway.reserve`, the figure of the «До дохода» section; below zero it is what is missing,
- *   in sand («Не хватает до дохода»). With no income date the runway is 30 days long and the row says so.
+ * - «Свободно до дохода» — `state.free` of `GET /today`: the free money the day's limit is a share of (the «свободно»
+ *   of «Как посчитан лимит»). Below zero it is what is missing, in sand («Не хватает до дохода»). It is not the
+ *   runway's reserve: that is what is left on the income's day if every day spends its limit — about ₴0 by
+ *   construction when the limit is the free money's share, and below zero after a day a little over the limit. The
+ *   sheet the row opens shows the reserve under its own exact caption («к доходу, 7 ноя»). With no income date the
+ *   stretch is 30 days long and the row says so. The row needs a runway, because its sheet does.
  * - «Платежи до дохода» — how many unpaid payments stand before the income and their sum, as `paymentsSection` counts.
  * - «Потрачено в декабре» — the month's spending, as `monthSection` and «Итоги» show it.
  * A row with nothing to say is left out, as its section would be: no runway (an older server), no payments, no
  * «Итоги» or nothing spent.
  */
 export function capitalRows(i: {
+  /** `state.free` of `GET /today`, in kopecks. */
+  free: number;
   runway: RunwayDto | null | undefined;
   upcoming: TodayDto["upcoming"];
   today: string;
@@ -158,13 +171,14 @@ export function capitalRows(i: {
   categories: CategoryList;
 }): CapitalRow[] {
   const rows: CapitalRow[] = [];
-  const row = (key: CapitalRowKey, label: string, value: string, spoken = value, sand = false) => rows.push({ key, label, value, sand, spoken: `${label}: ${spoken}` });
+  const row = (key: CapitalRowKey, label: string, value: string, spoken = value, sand = false) =>
+    rows.push({ key, label, value, sand, spoken: ROW_SPOKEN.replace("{label}", label).replace("{value}", spoken) });
   if (i.runway) {
     const income = i.runway.incomeOn !== null;
-    // A shortage is what the figure itself would show with a minus, as in the «До дохода» section.
-    const short = formatMoney(i.runway.reserve).startsWith("−");
-    const value = formatMoney(Math.abs(i.runway.reserve));
-    row("until", short ? (income ? SHORT : SHORT_30) : income ? FREE : RESERVE_30, value, value, short);
+    // A shortage is what the figure itself would show with a minus: a few kopecks under zero read «₴0».
+    const short = formatMoney(i.free).startsWith("−");
+    const value = formatMoney(Math.abs(i.free));
+    row("until", short ? (income ? SHORT : SHORT_30) : income ? FREE : FREE_30, value, value, short);
   }
   const payments = paymentsSection(i.runway, i.upcoming, i.today);
   if (payments && i.runway) {

@@ -82,9 +82,15 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  * chosen period, one chart (the past solid, dashes to the income), the period switch, the line of action, and up to
  * three rows that open the sections above in a sheet. The figure opens «Из чего состоит».
  * - An older server (no `GET /capital`), a failed request and a day with no row leave the screen exactly as it was.
- * - While the capital loads for the first time the skeleton stays, so the old screen does not flash before the new.
+ * - A screen that can be drawn is never replaced by the skeleton: the skeleton is only for «Сегодня» itself having
+ *   nothing to draw. While the first answer about the capital is on its way the screen is the one it was, and it
+ *   gives way when the answer comes. The capital of the opening period is kept on the device with «Сегодня»
+ *   (`api/persist.ts`), so a cold start usually has both and draws the capital screen at once.
  * - A period whose request is still running, or failed, is drawn from the rows last received: the screen never
  *   falls back to the old one because of a switch.
+ * - A new day (the next `GET /today` names another date) asks for a new span. Until that answer comes the capital
+ *   screen stays as it is, with the last day's figure; if the request fails or the answer has no row for the new
+ *   day, the screen is the one it was — never yesterday's figure left under today's name.
  * - The capital screen plays no entrance.
  */
 export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
@@ -101,14 +107,22 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const range = useMemo(() => (day === undefined ? null : capitalRange(day, period)), [day, period]);
   const capital = useCapital(range);
   const refetchCapital = capital.refetch;
-  // The rows last received, whatever period they were for: what is drawn while another period loads or after its
-  // request failed. An older server's null is an answer too.
-  const [received, setReceived] = useState<CapitalDto | null>(null);
-  if (capital.data !== undefined && capital.data !== received) setReceived(capital.data);
-  const capitalDto = capital.data !== undefined ? capital.data : received;
-  const capitalDay = day === undefined ? null : capitalToday(capitalDto, day);
-  // The first answer about the capital is still on its way: neither screen is drawn yet.
-  const capitalLoading = capitalDay === null && capital.isLoading;
+  // The answer last received and the day it was for, whatever its period: an older server's null is an answer too.
+  const [received, setReceived] = useState<{ dto: CapitalDto | null; day: string } | null>(null);
+  if (capital.data !== undefined && day !== undefined && (received?.dto !== capital.data || received.day !== day)) setReceived({ dto: capital.data, day });
+  // What the capital screen is drawn from. The span's own answer when there is one. Without it, the last answer:
+  // for the same day always (another period is loading, or its request failed); for a day before only while the new
+  // day's request is still running — after that yesterday's figure is not shown as today's.
+  const capitalOf =
+    capital.data !== undefined && day !== undefined
+      ? { dto: capital.data, day }
+      : received !== null && (received.day === day || capital.isLoading)
+        ? received
+        : null;
+  const capitalDto = capitalOf?.dto ?? null;
+  /** The day the capital on the screen is for: «Сегодня»'s own, but for the moments a new day's capital is on its way. */
+  const capitalDate = capitalOf?.day ?? "";
+  const capitalDay = capitalToday(capitalDto, capitalDate);
   // A pull asks for the month and the capital again as well; the spinner follows «Сегодня» alone.
   const refetchAll = useCallback(() => {
     void refetchInsights();
@@ -120,7 +134,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   // data, and 0 the rest of the time — on a background refetch, a sheet, a re-render, under reduce motion. The tab
   // stays mounted while another is open, so coming back to it is none of these moments. The month has a key of its
   // own: its request is separate and may answer later than the rest.
-  const entrance = useEntrance({ shown: today.data !== undefined && !capitalLoading, stamp: today.dataUpdatedAt, pulling: pull.refreshing, fetching: today.isFetching });
+  const entrance = useEntrance({ shown: today.data !== undefined, stamp: today.dataUpdatedAt, pulling: pull.refreshing, fetching: today.isFetching });
   const monthEntrance = useEntrance({ shown: insights.data != null, stamp: insights.dataUpdatedAt, pulling: pull.refreshing, fetching: insights.isFetching });
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [sheet, setSheet] = useState<SheetName | null>(null);
@@ -147,8 +161,8 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const hasPayments = useMemo(() => paymentsSection(data?.runway, data?.upcoming ?? [], data?.date ?? "") !== null, [data?.runway, data?.upcoming, data?.date]);
   const monthTitle = useMemo(() => monthSection(insights.data, categories)?.title ?? null, [insights.data, categories]);
   const rows = useMemo(
-    () => capitalRows({ runway: data?.runway, upcoming: data?.upcoming ?? [], today: data?.date ?? "", insights: insights.data, categories }),
-    [data?.runway, data?.upcoming, data?.date, insights.data, categories],
+    () => capitalRows({ free: data?.state.free ?? 0, runway: data?.runway, upcoming: data?.upcoming ?? [], today: data?.date ?? "", insights: insights.data, categories }),
+    [data?.state.free, data?.runway, data?.upcoming, data?.date, insights.data, categories],
   );
   const top = insets.top + space.sm;
   const closeSheet = () => setSheet(null);
@@ -167,13 +181,13 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
     </Modal>
   );
 
-  if (!data || capitalLoading) {
+  if (!data) {
     return (
       <View style={styles.root}>
         <View style={[styles.content, { paddingTop: top }]}>
           {/* Settings, and «Выйти» with them, stay reachable when the data does not load. */}
-          {!data && today.isError && <TodayHeaderProfileOnly onOpenSettings={openSettings} />}
-          {!data && today.isError ? <LoadError onRetry={() => void today.refetch()} /> : <TodaySkeleton />}
+          {today.isError && <TodayHeaderProfileOnly onOpenSettings={openSettings} />}
+          {today.isError ? <LoadError onRetry={() => void today.refetch()} /> : <TodaySkeleton />}
         </View>
         {settings}
       </View>
@@ -236,7 +250,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
     closeSheet();
     pay(id);
   };
-  const delta = capitalDay && capitalDto && range ? capitalChange(capitalDto.days, range.from, data.date) : null;
+  const delta = capitalDay && capitalDto && range ? capitalChange(capitalDto.days, range.from, capitalDate) : null;
 
   return (
     <View style={styles.root}>
@@ -251,7 +265,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
         {capitalDay && capitalDto && range ? (
           <>
             <CapitalHead total={capitalDay.total} change={delta === null ? null : changeLine(delta, period)} onOpenParts={() => setSheet("parts")} />
-            <CapitalChart days={capitalDto.days} from={range.from} today={data.date} runway={runway} />
+            <CapitalChart days={capitalDto.days} from={range.from} today={capitalDate} runway={runway} />
             <PeriodSwitch chosen={period} onChoose={setPeriod} />
           </>
         ) : (

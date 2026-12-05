@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CapitalDayDto, InsightsMonthDto, RunwayDto } from "@hale/contracts";
 import { CAPITAL_MAX_DAYS, capitalQuery } from "@hale/contracts";
-import { DEFAULT_PERIOD, PERIODS, capitalChange, capitalParts, capitalRange, capitalRows, capitalToday, changeLine, chartLabel, spentInMonth } from "./capital";
+import { DEFAULT_PERIOD, PERIODS, capitalChange, capitalParts, capitalRange, capitalRows, capitalToday, changeLine, chartLabel, headLabel, spentInMonth } from "./capital";
 
 const day = (date: string, total: number, over: Partial<CapitalDayDto> = {}): CapitalDayDto => ({
   date,
@@ -98,10 +98,17 @@ describe("capitalChange", () => {
 
 describe("changeLine", () => {
   it("says a rise with a plus and a fall with a real minus, in the period's own words", () => {
-    expect(changeLine(820_000, "month")).toEqual({ amount: "+₴8,200", over: "за 30 дней", up: true, label: "+₴8,200 за 30 дней" });
-    expect(changeLine(-310_000, "week")).toEqual({ amount: "−₴3,100", over: "за 7 дней", up: false, label: "−₴3,100 за 7 дней" });
-    expect(changeLine(100, "quarter").over).toBe("за 90 дней");
-    expect(changeLine(100, "year").over).toBe("за год");
+    // The phrase is one whole template per period; the amount's place in it is the translator's to choose.
+    expect(changeLine(820_000, "month")).toEqual({ amount: "+₴8,200", template: "{sum} за 30 дней", up: true, label: "+₴8,200 за 30 дней" });
+    expect(changeLine(-310_000, "week")).toEqual({ amount: "−₴3,100", template: "{sum} за 7 дней", up: false, label: "−₴3,100 за 7 дней" });
+    expect(changeLine(100_000, "quarter").label).toBe("+₴1,000 за 90 дней");
+    expect(changeLine(100_000, "year").label).toBe("+₴1,000 за год");
+  });
+
+  it("the head is said aloud by a whole phrase, with the change or without", () => {
+    expect(headLabel(21_240_000, changeLine(820_000, "month"))).toBe("Капитал ₴212,400, +₴8,200 за 30 дней");
+    expect(headLabel(21_240_000, null)).toBe("Капитал ₴212,400");
+    expect(headLabel(-100_000, null)).toBe("Капитал −₴1,000");
   });
 
   it("a change that rounds to no hryvnia is «₴0», not a rise", () => {
@@ -162,9 +169,9 @@ describe("spentInMonth", () => {
 
 describe("capitalRows", () => {
   const upcoming = [{ id: "1", name: "Квартплата", amount: 1_000_000, dueOn: "2026-12-07", kind: "obligation" as const, currency: "UAH" }];
-  const all = () => capitalRows({ runway: runway(), upcoming, today: "2026-12-05", insights: insights(), categories: [] });
+  const all = () => capitalRows({ free: 1_600_000, runway: runway(), upcoming, today: "2026-12-05", insights: insights(), categories: [] });
 
-  it("three rows from what «Сегодня» already has: the reserve, the payments before the income, the month's spending", () => {
+  it("three rows from what «Сегодня» already has: the free money, the payments before the income, the month's spending", () => {
     expect(all()).toEqual([
       { key: "until", label: "Свободно до дохода", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000" },
       { key: "payments", label: "Платежи до дохода", value: "2 · ₴17,400", sand: false, spoken: "Платежи до дохода: 2, ₴17,400" },
@@ -172,30 +179,44 @@ describe("capitalRows", () => {
     ]);
   });
 
-  it("a shortage is said in sand as what is missing, with no minus", () => {
-    const rows = capitalRows({ runway: runway({ reserve: -1_197_000 }), upcoming, today: "2026-12-05", insights: null, categories: [] });
+  it("the first row is the free money (`state.free`), not the runway's reserve: the mockup's ₴16,000 = 8 days × ₴2,000 leaves a reserve of ₴0", () => {
+    // What the server gives for own money ₴16,000 and 8 days under the `share` rule: free 1,600,000, reserve 0.
+    const rows = capitalRows({ free: 1_600_000, runway: runway({ reserve: 0, events: [] }), upcoming: [], today: "2026-12-05", insights: null, categories: [] });
+    expect(rows).toEqual([{ key: "until", label: "Свободно до дохода", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000" }]);
+  });
+
+  it("a day spent a little over its limit is not a shortage: the reserve dips below zero, the free money does not", () => {
+    const rows = capitalRows({ free: 1_550_000, runway: runway({ reserve: -50_000 }), upcoming, today: "2026-12-05", insights: null, categories: [] });
+    expect(rows[0]).toEqual({ key: "until", label: "Свободно до дохода", value: "₴15,500", sand: false, spoken: "Свободно до дохода: ₴15,500" });
+  });
+
+  it("free money below zero is the shortage: what is missing, in sand, with no minus", () => {
+    const rows = capitalRows({ free: -1_197_000, runway: runway({ reserve: -1_197_000 }), upcoming, today: "2026-12-05", insights: null, categories: [] });
     expect(rows[0]).toEqual({ key: "until", label: "Не хватает до дохода", value: "₴11,970", sand: true, spoken: "Не хватает до дохода: ₴11,970" });
     // A few kopecks under zero read «₴0»: that is not a shortage.
-    expect(capitalRows({ runway: runway({ reserve: -30 }), upcoming, today: "2026-12-05", insights: null, categories: [] })[0]).toMatchObject({
+    expect(capitalRows({ free: -30, runway: runway(), upcoming, today: "2026-12-05", insights: null, categories: [] })[0]).toMatchObject({
       label: "Свободно до дохода",
       value: "₴0",
       sand: false,
     });
   });
 
-  it("with no income date the first row is the reserve for 30 days, and there are no payments «до дохода»", () => {
+  it("with no income date the first row says the money is for 30 days, and there are no payments «до дохода»", () => {
     const open = runway({ incomeOn: null });
-    const rows = capitalRows({ runway: open, upcoming, today: "2026-12-05", insights: null, categories: [] });
-    expect(rows).toEqual([{ key: "until", label: "Запас на 30 дней", value: "₴16,000", sand: false, spoken: "Запас на 30 дней: ₴16,000" }]);
-    expect(capitalRows({ runway: { ...open, reserve: -500_000 }, upcoming, today: "2026-12-05", insights: null, categories: [] })[0]).toMatchObject({
+    const rows = capitalRows({ free: 1_600_000, runway: open, upcoming, today: "2026-12-05", insights: null, categories: [] });
+    expect(rows).toEqual([{ key: "until", label: "Свободно на 30 дней", value: "₴16,000", sand: false, spoken: "Свободно на 30 дней: ₴16,000" }]);
+    expect(capitalRows({ free: -500_000, runway: open, upcoming, today: "2026-12-05", insights: null, categories: [] })[0]).toMatchObject({
       label: "Не хватает на 30 дней",
+      value: "₴5,000",
       sand: true,
     });
   });
 
   it("a row with nothing to say is not there: no runway, no payments, no «Итоги», nothing spent", () => {
-    expect(capitalRows({ runway: null, upcoming, today: "2026-12-05", insights: undefined, categories: [] })).toEqual([]);
-    expect(capitalRows({ runway: runway({ events: [] }), upcoming: [], today: "2026-12-05", insights: insights({ spent: 0 }), categories: [] }).map((r) => r.key)).toEqual(["until"]);
+    expect(capitalRows({ free: 1_600_000, runway: null, upcoming, today: "2026-12-05", insights: undefined, categories: [] })).toEqual([]);
+    expect(
+      capitalRows({ free: 1_600_000, runway: runway({ events: [] }), upcoming: [], today: "2026-12-05", insights: insights({ spent: 0 }), categories: [] }).map((r) => r.key),
+    ).toEqual(["until"]);
   });
 });
 

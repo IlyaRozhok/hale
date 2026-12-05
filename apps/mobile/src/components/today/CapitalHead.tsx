@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from "react-native";
 import { tokens } from "@hale/tokens";
-import { CAPITAL, type ChangeLine } from "../../capital";
+import { CAPITAL, headLabel, type ChangeLine } from "../../capital";
 import { formatMoney } from "../../format";
 import { CAPITAL_LAYOUT } from "./capitalLayout";
 
@@ -28,7 +28,7 @@ export function CapitalHead({ total, change, onOpenParts }: { total: number; cha
     <Pressable
       testID="capital-head"
       accessibilityRole="button"
-      accessibilityLabel={change ? `${CAPITAL} ${figure}, ${change.label}` : `${CAPITAL} ${figure}`}
+      accessibilityLabel={headLabel(total, change)}
       accessibilityHint={HINT}
       onPress={onOpenParts}
       style={styles.head}
@@ -41,17 +41,23 @@ export function CapitalHead({ total, change, onOpenParts }: { total: number; cha
       </Text>
       <Text testID="capital-change" style={styles.change} numberOfLines={1}>
         {change && (
+          // The period's whole phrase, with the amount drawn in its place.
           <>
+            {before(change)}
             <Text testID="capital-change-amount" style={change.up ? styles.up : undefined}>
               {change.amount}
             </Text>
-            {` ${change.over}`}
+            {after(change)}
           </>
         )}
       </Text>
     </Pressable>
   );
 }
+
+const SUM = "{sum}";
+const before = (change: ChangeLine) => change.template.slice(0, Math.max(0, change.template.indexOf(SUM)));
+const after = (change: ChangeLine) => change.template.slice(change.template.indexOf(SUM) + SUM.length);
 
 const styles = StyleSheet.create({
   head: { marginTop: CAPITAL_LAYOUT.headTop },
