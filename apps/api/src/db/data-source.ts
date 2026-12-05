@@ -43,6 +43,7 @@ import { IncomeSources1796860800000 } from "./migrations/0039-income-sources";
 import { NotSubscriptions1796947200000 } from "./migrations/0040-not-subscriptions";
 import { GoalPlace1797033600000 } from "./migrations/0041-goal-place";
 import { LimitParts1797120000000 } from "./migrations/0042-limit-parts";
+import { CapitalSnapshots1797206400000 } from "./migrations/0043-capital-snapshots";
 
 export const migrations = [
   Init1793577600000,
@@ -87,6 +88,7 @@ export const migrations = [
   NotSubscriptions1796947200000,
   GoalPlace1797033600000,
   LimitParts1797120000000,
+  CapitalSnapshots1797206400000,
 ];
 
 export function createDataSource(url: string): DataSource {

@@ -196,6 +196,26 @@ export class DailySnapshot {
   @Column({ type: "jsonb", nullable: true }) parts!: unknown;
 }
 
+/**
+ * All the money on a Kyiv day (К1): the day's latest figures by kind, in hryvnia kopecks. The total is not stored: its
+ * rule is `capitalTotal` in domain/capital.ts.
+ */
+@Entity("capital_snapshots")
+export class CapitalSnapshot {
+  @PrimaryColumn({ type: "date" }) local_date!: string;
+  /** Own money on bank accounts other than fop, balance less credit limit: below zero by the used credit. */
+  @money() cards!: number;
+  @money() fop!: number;
+  @money() binance!: number;
+  @money() cash!: number;
+  @money() set_aside!: number;
+  /** How far the accounts are below zero; already inside `cards`. */
+  @money() credit_used!: number;
+  @money() loans!: number;
+  @Column({ type: "jsonb", default: () => "'[]'::jsonb" }) items!: unknown;
+  @Column({ type: "timestamptz" }) written_at!: Date;
+}
+
 @Entity("fx_rates")
 export class FxRate {
   @PrimaryColumn({ type: "text" }) currency!: string;
@@ -261,6 +281,6 @@ export class Category {
 
 export const entities = [
   Account, Transaction, Rule, ExpectedIncome, IncomeEvent, ScheduledPayment, RecurringPayment,
-  ManualBalance, Loan, Settings, BridgePlan, DailySnapshot, FxRate, Job,
+  ManualBalance, Loan, Settings, BridgePlan, DailySnapshot, CapitalSnapshot, FxRate, Job,
   Device, NotificationLog, Goal, Category,
 ];

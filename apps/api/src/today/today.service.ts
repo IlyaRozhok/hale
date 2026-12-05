@@ -3,6 +3,7 @@ import { Cron } from "@nestjs/schedule";
 import { limitParts, type BridgePreviewDto, type CalendarDto, type IncomeSchedule, type LimitPartsDto, type OwnMoneyItemDto, type SettingsPreviewDto, type TodayDto } from "@hale/contracts";
 import { DataSource, type EntityManager } from "typeorm";
 import { currentStreak, dayStatus } from "../domain/calendar";
+import { capitalItems, capitalParts } from "../domain/capital";
 import { leftForGoalsMonthly } from "../domain/goals";
 import { paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
@@ -185,6 +186,7 @@ export class TodayService {
     const now = this.clock.now();
     const f = await this.load(kyivDate(now), now, m);
     const r = await this.resolve(m, f);
+    await this.writeCapital(m, f);
     if (r.closePlan) {
       await m.query(`UPDATE bridge_plans SET closed_on=$1 WHERE id=$2 AND closed_on IS NULL`, [f.date, r.closePlan.id]);
     } else if (r.replan) {
@@ -214,7 +216,44 @@ export class TodayService {
   }
 
   /**
-   * Reads only: no row of `daily_snapshots` or `bridge_plans` is written here. With the day's row present the
+   * All the money of the day (К1), written or replaced with the latest figures every time the day is fixed — by the
+   * jobs or after a change by the person's hand — so the row holds what the server last saw that day. Unlike the
+   * limit, which keeps its morning figures, this is the money as it is now: nothing is added back. The row is the
+   * day's own (`f.date` is today by the clock), so a past day's row is never rewritten. Own money and money set aside
+   * are the figures the limit is computed from (`f.input`, `f.slots`); the rule for the total is not applied here
+   * (domain/capital.ts).
+   *
+   * What is owed is read here on its own, NOT taken from the limit's loans (`f.loans`, `borrowed`, `loanReserve`):
+   * those hold only the loans that lower free money now — a monthly bank loan leaves them once an income comes, a
+   * loan with a far return date is not in them yet, one from before tracking never is — and the debt is owed all the
+   * same. So: what is left of every loan taken and not repaid, whatever its day, return date or kind. Nothing the
+   * limit reads is changed by this.
+   */
+  private async writeCapital(m: EntityManager, f: Facts): Promise<void> {
+    const owed: { remaining: number }[] = await m.query(
+      `SELECT (amount - repaid_amount)::float8 AS remaining FROM loans WHERE repaid_at IS NULL ORDER BY id`,
+    );
+    const p = capitalParts({
+      cardsMoney: f.input.cardsMoney,
+      fopMoney: f.input.fopMoney,
+      binanceMoney: f.input.binanceMoney,
+      cash: f.slots.cash,
+      items: f.slots.items,
+      setAside: f.slots.setAside,
+      loans: owed,
+    });
+    await m.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
+       ON CONFLICT (local_date) DO UPDATE SET cards=EXCLUDED.cards, fop=EXCLUDED.fop, binance=EXCLUDED.binance, cash=EXCLUDED.cash,
+         set_aside=EXCLUDED.set_aside, credit_used=EXCLUDED.credit_used, loans=EXCLUDED.loans, items=EXCLUDED.items,
+         written_at=EXCLUDED.written_at`,
+      [f.date, p.cards, p.fop, p.binance, p.cash, p.setAside, p.creditUsed, p.loans, JSON.stringify(capitalItems(f.slots.items, f.slots.setAside)), f.now],
+    );
+  }
+
+  /**
+   * Reads only: no row of `daily_snapshots`, `capital_snapshots` or `bridge_plans` is written here. With the day's row present the
    * limit is the fixed one; without it (the first request after midnight, before any writer ran) the figures are
    * the ones `ensureSnapshot` will persist from the same facts, computed the same way and not saved.
    * The parts of the limit (ЧЛ2) come from wherever the limit shown does: the row's limit — the row's parts (none when

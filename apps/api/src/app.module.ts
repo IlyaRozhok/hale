@@ -15,6 +15,7 @@ import { TransactionsModule } from "./transactions/transactions.module";
 import { InsightsModule } from "./insights/insights.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { ObservationsModule } from "./observations/observations.module";
+import { CapitalModule } from "./capital/capital.module";
 // Last: it reaches into today/ and cash/, which must load in their usual order first.
 import { CheckModule } from "./check/check.module";
 
@@ -41,6 +42,7 @@ export class AppModule {
         InsightsModule,
         CategoriesModule,
         ObservationsModule,
+        CapitalModule,
         CheckModule,
       ],
       controllers: [HealthController],
