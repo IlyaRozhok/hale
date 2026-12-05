@@ -3,7 +3,7 @@ import { Cron } from "@nestjs/schedule";
 import { limitParts, type BridgePreviewDto, type CalendarDto, type IncomeSchedule, type LimitPartsDto, type OwnMoneyItemDto, type SettingsPreviewDto, type TodayDto } from "@hale/contracts";
 import { DataSource, type EntityManager } from "typeorm";
 import { currentStreak, dayStatus } from "../domain/calendar";
-import { capitalItems, capitalParts } from "../domain/capital";
+import { type CapitalParts, capitalItems, capitalParts } from "../domain/capital";
 import { leftForGoalsMonthly } from "../domain/goals";
 import { paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
@@ -230,18 +230,7 @@ export class TodayService {
    * limit reads is changed by this.
    */
   private async writeCapital(m: EntityManager, f: Facts): Promise<void> {
-    const owed: { remaining: number }[] = await m.query(
-      `SELECT (amount - repaid_amount)::float8 AS remaining FROM loans WHERE repaid_at IS NULL ORDER BY id`,
-    );
-    const p = capitalParts({
-      cardsMoney: f.input.cardsMoney,
-      fopMoney: f.input.fopMoney,
-      binanceMoney: f.input.binanceMoney,
-      cash: f.slots.cash,
-      items: f.slots.items,
-      setAside: f.slots.setAside,
-      loans: owed,
-    });
+    const p = await this.capitalOf(m, f);
     await m.query(
       `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)
@@ -250,6 +239,32 @@ export class TodayService {
          written_at=EXCLUDED.written_at`,
       [f.date, p.cards, p.fop, p.binance, p.cash, p.setAside, p.creditUsed, p.loans, JSON.stringify(capitalItems(f.slots.items, f.slots.setAside)), f.now],
     );
+  }
+
+  /** The day's money by kind from its facts: the figures `writeCapital` stores, computed in this one place. */
+  private async capitalOf(m: EntityManager, f: Facts): Promise<CapitalParts> {
+    const owed: { remaining: number }[] = await m.query(
+      `SELECT (amount - repaid_amount)::float8 AS remaining FROM loans WHERE repaid_at IS NULL ORDER BY id`,
+    );
+    return capitalParts({
+      cardsMoney: f.input.cardsMoney,
+      fopMoney: f.input.fopMoney,
+      binanceMoney: f.input.binanceMoney,
+      cash: f.slots.cash,
+      items: f.slots.items,
+      setAside: f.slots.setAside,
+      loans: owed,
+    });
+  }
+
+  /**
+   * Today's money by kind as fixing the day would store it now, without storing it (К2): what the owner's backfill
+   * command works back from while no day has a row of its own. Reads only.
+   */
+  async capitalNow(): Promise<{ date: string; parts: CapitalParts }> {
+    const now = this.clock.now();
+    const f = await this.load(kyivDate(now), now);
+    return { date: f.date, parts: await this.capitalOf(this.ds.manager, f) };
   }
 
   /**
