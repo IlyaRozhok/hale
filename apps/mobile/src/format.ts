@@ -197,17 +197,11 @@ export function amountTone(type: string | null, amount: number): "neutral" | "ex
   return amount < 0 ? "expense" : "income";
 }
 
-const WEEKDAYS = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
 const MONTHS_FULL = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 const dayOf = (iso: string) => String(Number(iso.slice(8, 10)));
 const monthOf = (iso: string) => Number(iso.slice(5, 7)) - 1;
-
-/** "2026-11-03" as "Вторник, 3 ноября". */
-export function longDate(iso: string): string {
-  return `${WEEKDAYS[new Date(toUtc(iso)).getUTCDay()]}, ${dayOf(iso)} ${MONTHS_FULL[monthOf(iso)]}`;
-}
 
 /** The parts of a date tile: day and short month. */
 export function dayMonth(iso: string): { day: string; month: string } {
@@ -297,11 +291,7 @@ export function pluralIndex(n: number): 0 | 1 | 2 {
 }
 
 /** Whole phrases, one per plural form, so they can be translated as they are. */
-const DAYS = ["{n} день", "{n} дня", "{n} дней"] as const;
 const DAYS_TO_INCOME = ["До дохода {n} день.", "До дохода {n} дня.", "До дохода {n} дней."] as const;
-
-/** "1 день", "4 дня", "10 дней". */
-export const daysText = (n: number): string => DAYS[pluralIndex(n)].replace("{n}", String(n));
 
 /** The «До дохода» section named aloud with its count of days: "До дохода 4 дня." */
 export const daysToIncomeLabel = (n: number): string => DAYS_TO_INCOME[pluralIndex(n)].replace("{n}", String(n));

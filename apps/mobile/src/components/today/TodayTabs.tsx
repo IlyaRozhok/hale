@@ -15,8 +15,9 @@ const SECTION_GAP = 26;
  *   `onChoose` with the key of a pressed one (the chosen one too).
  * - With one tab the row is still drawn, so the screen keeps its shape; with none nothing is drawn.
  * - Each tab is at least `touchMin` tall, has the role of a tab and says whether it is chosen. The row's role is
- *   `tabbar`: in React Native 0.88 it is the only tab role iOS gets a trait for (`RCTViewManager.m` maps `tab` and
- *   `tablist` to none).
+ *   `tabbar`: in React Native 0.88 it is the only tab role iOS gets a trait for (`fromString` for
+ *   `AccessibilityTraits` in `ReactCommon/react/renderer/components/view/accessibilityPropsConversions.h` gives
+ *   `tab` and `tablist` none).
  * - The row is `collapsable={false}` (task Н1г). Known from the React Native source: a plain `View` with a `testID`
  *   and a role forms a native view but not a stacking context (`ViewShadowNode.cpp`), so its children are mounted
  *   beside it, not inside it (`sliceChildShadowNodeViewPairs.cpp`), and the view with the tab-bar trait would be an

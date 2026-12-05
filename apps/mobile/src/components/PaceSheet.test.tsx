@@ -100,7 +100,7 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
   });
 
   describe("the sand line on «Сегодня»", () => {
-    it("names the day the money lasts to; the income's day stands in the card's header", () => {
+    it("names the day the money lasts to, and not the income's day", () => {
       expect(paceLineText(pace(), "2026-11-23")).toBe("В таком темпе хватит до 13 дек.");
     });
 

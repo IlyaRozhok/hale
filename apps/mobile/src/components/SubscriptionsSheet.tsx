@@ -42,7 +42,7 @@ export const subscriptionsSummary = (s: Subscriptions): string =>
 /**
  * The subscriptions found (task В4, variant Б): the ones still charged with their latest sums, then apart the ones
  * not charged for a while, which the total a month leaves out. Notes are grey: a change is news, not an alarm.
- * Opened from the phrase of the day's observation (В7), it ends with a quiet «Не показывать такое» (`onDismiss`).
+ * Opened from the observation's line in «Итоги» (В7, Н1д), it ends with a quiet «Не показывать такое» (`onDismiss`).
  * With `onOpenPlace` a row closes the sheet and opens that place's operations (task Я8).
  */
 export function SubscriptionsSheet({

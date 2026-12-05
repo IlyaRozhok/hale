@@ -4,14 +4,12 @@ import {
   cardTransferTitle,
   dayHeader,
   dayMonth,
-  daysText,
   daysToIncomeLabel,
   firstCapital,
   formatDollars,
   formatSignedMoney,
   formatSignedOriginal,
   goalPercent,
-  longDate,
   dayMonthLong,
   inMonth,
   toMonth,
@@ -321,10 +319,6 @@ describe("amountTone", () => {
 });
 
 describe("calendar labels", () => {
-  it("spells a date with its weekday", () => {
-    expect(longDate("2026-11-03")).toBe("Вторник, 3 ноября");
-    expect(longDate("2027-01-01")).toBe("Пятница, 1 января");
-  });
   it("names today and yesterday in a day header, and only the date before that", () => {
     expect(dayHeader("2026-11-03", "2026-11-03")).toBe("Сегодня, 3 ноя");
     expect(dayHeader("2026-11-02", "2026-11-03")).toBe("Вчера, 2 ноя");
@@ -403,17 +397,8 @@ describe("dates in words (В4)", () => {
   });
 });
 
-describe("daysText, daysToIncomeLabel", () => {
-  it("a count of days as one whole phrase in the right form", () => {
-    expect(daysText(1)).toBe("1 день");
-    expect(daysText(4)).toBe("4 дня");
-    expect(daysText(10)).toBe("10 дней");
-    expect(daysText(11)).toBe("11 дней");
-    expect(daysText(21)).toBe("21 день");
-    expect(daysText(22)).toBe("22 дня");
-  });
-
-  it("the same for the section's spoken name", () => {
+describe("daysToIncomeLabel", () => {
+  it("the section's spoken name with its count of days, one whole phrase in the right form", () => {
     expect(daysToIncomeLabel(1)).toBe("До дохода 1 день.");
     expect(daysToIncomeLabel(3)).toBe("До дохода 3 дня.");
     expect(daysToIncomeLabel(18)).toBe("До дохода 18 дней.");

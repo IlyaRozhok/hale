@@ -10,7 +10,7 @@ import { LAYOUT } from "../layout";
 
 const { color, space, type } = tokens;
 
-/** An overspent day: there is a limit and more than it is spent. The screen keeps the phrase of the day quiet on it. */
+/** An overspent day: there is a limit and more than it is spent. */
 export const isOverLimit = (state: DailyStateDto): boolean => state.dailyLimit > 0 && state.leftToday < 0;
 
 /**

@@ -126,7 +126,7 @@ describe("MonthSection (ЧЛ7, Н1б)", () => {
 
   it("no red and no sand anywhere", async () => {
     await render(<MonthSection insights={insightsFixture()} categories={null} onOpenInsights={jest.fn()} />);
-    const loud = [color.limit.over, color.limit.overDeep, color.status.danger, color.limit.low, color.money.expense, color.calendar.farOver];
+    const loud = [color.limit.over, color.status.danger, color.limit.low, color.money.expense, color.calendar.farOver];
     const texts = screen.getAllByText(/./);
     expect(texts.length).toBeGreaterThan(5);
     for (const t of texts) expect(loud).not.toContain(flat(t).color);

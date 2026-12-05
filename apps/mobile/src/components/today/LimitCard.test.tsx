@@ -27,7 +27,7 @@ const button = () => screen.getByRole("button", { name: /^Сегодня мож�
 const flat = (node: { props: { style?: unknown } }) => (StyleSheet.flatten(node.props.style as never) ?? {}) as Record<string, unknown>;
 /** Every colour a text of the section is drawn with. */
 const inks = () => screen.getAllByText(/./).map((t) => flat(t).color);
-const RED = [color.limit.over, color.limit.overDeep, color.status.danger];
+const RED = [color.limit.over, color.status.danger];
 
 describe("LimitCard, the sum in the arc (Н1а)", () => {
   const show = (over: Partial<DailyStateDto> = {}, props: { streak?: number; onOpenCalendar?: () => void; onOpenParts?: () => void; entrance?: number } = {}) =>

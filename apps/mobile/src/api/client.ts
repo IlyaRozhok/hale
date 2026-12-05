@@ -174,9 +174,9 @@ export interface Api {
   /** Every live key once, in the new order. */
   reorderCategories(keys: string[]): Promise<CategoryDto[]>;
   deleteCategory(key: string): Promise<CategoryDeletedDto>;
-  /** Today's observation for the phrase of the day (task В7), or none; null too from an older server. */
+  /** Today's observation (task В7; said in «Итоги» since Н1д), or none; null too from an older server. */
   observation(): Promise<ObservationDto | null>;
-  /** The phrase of the day showed it; 409 when today's observation is another one by now. */
+  /** «Итоги» showed it; 409 when today's observation is another one by now. */
   observationShown(ref: ObservationRef): Promise<ObservationDto | null>;
   /** «Не показывать такое». */
   dismissObservation(ref: ObservationRef): Promise<void>;

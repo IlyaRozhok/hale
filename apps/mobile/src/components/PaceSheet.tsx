@@ -13,8 +13,9 @@ const day = (iso: string) => {
 };
 
 /**
- * The sand first line of «До дохода» on «Сегодня» (tasks А24, ЯМ1). The income's day stands in the card's header, so
- * only the day the money lasts to; a run-out day of today is said as «только на сегодня».
+ * The sand line of the «До дохода» tab of «Сегодня» (tasks А24, ЯМ1, Н1б). It names only the day the money lasts
+ * to: the income's day, when it is written, stands in the caption of the figure above («к доходу, 10 дек»). A
+ * run-out day of today is said as «только на сегодня».
  */
 export const paceLineText = (p: PaceDto, today: string): string =>
   p.runOutOn <= today ? "В таком темпе денег хватит только на сегодня." : `В таком темпе хватит до ${day(p.runOutOn)}.`;

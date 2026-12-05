@@ -42,7 +42,7 @@ const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientL
 /**
  * What a move to the operations may carry: `day` asks for that one day's spending (the limit calendar);
  * `category` with `from`..`to` for that category's spending over those days («Итоги», task В2); with `observation`
- * they came from the phrase of the day's observation (task В7), which is said again above the list; `want` with
+ * they came from the observation's line in «Итоги» (tasks В7, Н1д), which is said again above the list; `want` with
  * `from`..`to` for the purchases of «желаемое» over those days (the row «Желаемое» of «Итоги», task В6); `other` with
  * `from`..`to` for the payments outside the limit over those days, `place` (with its name, `placeName`) for every
  * operation of one place (the row «Платежи вне лимита» and a subscription of «Итоги», task Я8); `all` for every
@@ -96,7 +96,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
   // The last list of them the server named, kept while a page with new filters loads.
   const [accountKinds, setAccountKinds] = useState<AccountFilterKind[] | undefined>(undefined);
   const [filtering, setFiltering] = useState(false);
-  // Arrived from the phrase of the day's observation (В7): the card above the list stays until the filters change.
+  // Arrived from the observation's line in «Итоги» (В7, Н1д): the card above the list stays until the filters change.
   const [fromObservation, setFromObservation] = useState(false);
   // Once asked for here, today's observation keeps being watched, so a dismissal is followed by the new answer.
   const [watchObservation, setWatchObservation] = useState(false);

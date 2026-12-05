@@ -47,7 +47,7 @@ export function useInsights(month?: string, enabled = true) {
 
 /**
  * «Не подписка» (`mark`) and «Вернуть» (task ЯМ6), by a place's key. Afterwards «Итоги» of every month are asked for
- * again (they no longer find the place), and so is the observation of «Сегодня», which names the subscriptions too.
+ * again (they no longer find the place), and so is today's observation, which names the subscriptions too.
  */
 export function useNotSubscription() {
   const api = useApi();
@@ -754,15 +754,15 @@ export const OBSERVATION_KEY = ["observation"] as const;
 /** Which observation this app has already marked shown, `date:kind:category`: one mark a day, not one per render. */
 const OBSERVATION_SHOWN_KEY = ["observation-shown"] as const;
 
-/** Today's observation for the phrase of the day, or null (none, or an older server). */
+/** Today's observation, said in «Итоги» (task Н1д) and over «Операции», or null (none, or an older server). */
 export function useObservation(enabled = true) {
   const api = useApi();
   return useQuery({ queryKey: OBSERVATION_KEY, queryFn: () => api.observation(), enabled });
 }
 
 /**
- * Tells the server the phrase of the day showed `ref` on `date`, once. A 409 means today's observation is another one
- * by now: the phrase must not keep the old one, so it is asked for again.
+ * Tells the server «Итоги» showed `ref` on `date`, once. A 409 means today's observation is another one by now: the
+ * line must not keep the old one, so it is asked for again.
  */
 export function useMarkObservationShown(): (date: string, ref: ObservationRef) => void {
   const api = useApi();
@@ -784,7 +784,7 @@ export function useMarkObservationShown(): (date: string, ref: ObservationRef) =
   };
 }
 
-/** «Не показывать такое»: then the phrase of the day goes back to what it says on other days. */
+/** «Не показывать такое»: the observation is gone from «Итоги» and from over «Операции». */
 export function useDismissObservation() {
   const api = useApi();
   const client = useQueryClient();
