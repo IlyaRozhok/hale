@@ -1195,3 +1195,46 @@ export const observationRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("subscriptions"), category: z.null() }).strict(),
 ]);
 export type ObservationRef = z.infer<typeof observationRef>;
+
+// --- all the money by day (task К1) ---------------------------------------------
+/** The longest span `GET /capital` answers, in days, both ends counted. */
+export const CAPITAL_MAX_DAYS = 400;
+
+/** `GET /capital?from=YYYY-MM-DD&to=YYYY-MM-DD`: Kyiv days, both ends counted, at most `CAPITAL_MAX_DAYS` of them. */
+export const capitalQuery = z
+  .object({ from: isoDate, to: isoDate })
+  .strict()
+  .refine((q) => q.from <= q.to, "from is after to")
+  .refine((q) => (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / 86_400_000 < CAPITAL_MAX_DAYS, "the span is too long");
+
+/** One place money lay on the day: kind, name and hryvnia kopecks, under own money or under money set aside. */
+export const capitalItemDto = z.object({ group: z.enum(["own", "setAside"]), kind: z.string(), name: z.string(), uah: money });
+export type CapitalItemDto = z.infer<typeof capitalItemDto>;
+
+/**
+ * All the money on one Kyiv day, as the server last saw it that day; hryvnia kopecks. `cards`, `fop`, `binance` and
+ * `cash` are own money as the day's limit counts it and add up to it: `cards` is balance less credit limit, so it is
+ * below zero by the used credit. `creditUsed` is that used credit, already inside own money: never take it off again.
+ * `setAside` is money kept out of own money, `loans` what is still owed on open loans. `total` is the server's rule
+ * for all the money; draw it, do not add the parts up in the app. Not strict: a newer server may add a field.
+ */
+export const capitalDayDto = z
+  .object({
+    date: isoDate,
+    cards: money,
+    fop: money,
+    binance: money,
+    cash: money,
+    setAside: money,
+    creditUsed: money,
+    loans: money,
+    total: money,
+    items: z.array(capitalItemDto),
+    /** When the day's figures were last written (ISO instant). */
+    writtenAt: z.string(),
+  });
+export type CapitalDayDto = z.infer<typeof capitalDayDto>;
+
+/** The days of the span that have figures, oldest first; a day the server did not run on is simply absent. */
+export const capitalDto = z.object({ days: z.array(capitalDayDto) });
+export type CapitalDto = z.infer<typeof capitalDto>;

@@ -21,6 +21,7 @@ import { IncomeSources1796860800000 } from "../src/db/migrations/0039-income-sou
 import { NotSubscriptions1796947200000 } from "../src/db/migrations/0040-not-subscriptions";
 import { GoalPlace1797033600000 } from "../src/db/migrations/0041-goal-place";
 import { LimitParts1797120000000 } from "../src/db/migrations/0042-limit-parts";
+import { CapitalSnapshots1797206400000 } from "../src/db/migrations/0043-capital-snapshots";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -39,7 +40,7 @@ const TABLES = [
   "daily_snapshots", "fx_rates",
       "goals", "jobs", "devices", "notifications_log", "loan_repayments", "payment_links", "cash_cards", "payment_dismissals", "cash_answers",
   "ledger_checks", "cash_exchanges", "recurring_skips", "categories", "observations_shown", "observation_dismissals",
-  "not_subscriptions",
+  "not_subscriptions", "capital_snapshots",
 ];
 
 async function listTables(url: string): Promise<string[]> {
@@ -810,6 +811,51 @@ describe("migrations", () => {
     for (let i = migrations.indexOf(LimitParts1797120000000); i < migrations.length; i++) await ds.undoLastMigration();
     expect(await ds.query(`SELECT column_name FROM information_schema.columns WHERE table_name='daily_snapshots' AND column_name='parts'`)).toEqual([]);
     expect(await ds.query(days)).toEqual(kept);
+    await ds.destroy();
+  });
+
+  it("0043 adds an empty table for all the money by day and changes no existing row (К1)", async () => {
+    const url = await createTestDatabase();
+    const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(CapitalSnapshots1797206400000)) });
+    await before.initialize();
+    await before.runMigrations();
+    await before.query(
+      `INSERT INTO daily_snapshots (local_date, daily_limit, mode, parts) VALUES ('2026-12-04', 100000, 'normal', '{"own":1000000,"dailyLimit":100000}'), ('2026-12-05', 45000, 'bridge_start', NULL)`,
+    );
+    const days = `SELECT row_to_json(d)::text AS r FROM daily_snapshots d ORDER BY local_date`;
+    const was = await before.query(days);
+    const tables = await listTables(url);
+    await before.destroy();
+
+    const ds = createDataSource(url);
+    await ds.initialize();
+    await ds.runMigrations();
+    expect(await ds.query(days)).toEqual(was);
+    expect(await listTables(url)).toEqual([...tables, "capital_snapshots"].sort());
+    expect(await ds.query(`SELECT * FROM capital_snapshots`)).toEqual([]);
+
+    // One row a Kyiv day, in whole kopecks; own money may be below zero, so no figure is bounded.
+    await ds.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, written_at)
+       VALUES ('2026-12-05', -500000, 300000, 0, 0, 5150000, 500000, 200000, '2026-12-05T10:00:00Z')`,
+    );
+    expect(await ds.query(`SELECT items FROM capital_snapshots`)).toEqual([{ items: [] }]);
+    await expect(
+      ds.query(
+        `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, written_at)
+         VALUES ('2026-12-05', 1, 0, 0, 0, 0, 0, 0, '2026-12-05T11:00:00Z')`,
+      ),
+    ).rejects.toThrow();
+    // The moment of the write is the server's clock, given with the row: there is no default to fall back on.
+    await expect(
+      ds.query(`INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans) VALUES ('2026-12-06', 1, 0, 0, 0, 0, 0, 0)`),
+    ).rejects.toThrow();
+
+    // Down: the table goes with its rows; every other table stays as it was.
+    for (let i = migrations.indexOf(CapitalSnapshots1797206400000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await ds.query(`SELECT to_regclass('capital_snapshots') AS t`)).toEqual([{ t: null }]);
+    expect(await listTables(url)).toEqual(tables);
+    expect(await ds.query(days)).toEqual(was);
     await ds.destroy();
   });
 });
