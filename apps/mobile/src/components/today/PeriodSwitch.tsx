@@ -1,57 +1,27 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { tokens } from "@hale/tokens";
+import { StyleSheet, View } from "react-native";
 import { PERIODS, type PeriodKey } from "../../capital";
+import { Segmented } from "../Segmented";
 import { CAPITAL_LAYOUT } from "./capitalLayout";
 
-const { color, space, type } = tokens;
+const OPTIONS = PERIODS.map((p) => ({ key: p.key, label: p.title }));
 
 /**
- * The period of the capital chart (task К3): four plain words under the chart, one of them chosen — in the strong
- * text colour with a thin line under it; the others are muted. No fill and no border.
+ * The period of the chart of «Обзор» (task К3): «Неделя» / «Месяц» in the app's own segmented control (`Segmented`,
+ * UIKit's control: the system draws its material and the chosen segment). It stands at the left and is as wide as two
+ * short words need, not the whole row.
  *
- * Contract: the screen holds the choice; the row shows `PERIODS` in their order and calls `onChoose` with the key of
- * a pressed one. Each word has the role of a tab and says whether it is chosen; the row's role is `tabbar` and it is
- * `collapsable={false}`, for the reasons written in `TodayTabs.tsx`. A word keeps its weight when chosen, so the
- * others do not move.
+ * Contract: the screen holds the choice; the control shows `PERIODS` in their order and calls `onChoose` with the key
+ * of a tapped one.
  */
 export function PeriodSwitch({ chosen, onChoose }: { chosen: PeriodKey; onChoose: (key: PeriodKey) => void }) {
   return (
-    <View testID="capital-periods" accessibilityRole="tabbar" collapsable={false} style={styles.row}>
-      {PERIODS.map((p) => {
-        const selected = p.key === chosen;
-        return (
-          <Pressable
-            key={p.key}
-            testID={`capital-period-${p.key}`}
-            accessibilityRole="tab"
-            accessibilityLabel={p.title}
-            accessibilityState={{ selected }}
-            onPress={() => onChoose(p.key)}
-            hitSlop={SLOP}
-            style={styles.tab}
-          >
-            <View style={styles.word}>
-              <Text style={[styles.title, selected && styles.chosen]}>{p.title}</Text>
-              <View style={[styles.line, selected && styles.lineChosen]} />
-            </View>
-          </Pressable>
-        );
-      })}
+    <View style={styles.row}>
+      <Segmented testID="capital-periods" options={OPTIONS} value={chosen} onChange={onChoose} style={styles.control} />
     </View>
   );
 }
 
-/** The words stand this far apart; each one's touch reaches half of it to either side. */
-const WORD_GAP = space.xl;
-const SLOP = { left: WORD_GAP / 2, right: WORD_GAP / 2 };
-
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", columnGap: WORD_GAP },
-  tab: { minHeight: CAPITAL_LAYOUT.periods, justifyContent: "center" },
-  // As wide as the word, so the line under it is too.
-  word: { gap: 6 },
-  title: { ...type.label, color: color.fg.muted },
-  chosen: { color: color.fg.strong },
-  line: { height: 1.5, backgroundColor: "transparent" },
-  lineChosen: { backgroundColor: color.fg.strong },
+  row: { minHeight: CAPITAL_LAYOUT.periods, flexDirection: "row", alignItems: "center" },
+  control: { width: 208 },
 });

@@ -1,89 +1,150 @@
-import { useMemo, useState } from "react";
-import { StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { tokens } from "@hale/tokens";
-import type { CapitalDayDto, RunwayDto } from "@hale/contracts";
-import { chartLabel } from "../../capital";
-import { TODAY_AT, capitalChart, capitalSeries } from "../../capitalChart";
-import { shortDate } from "../../format";
+import type { CapitalDayDto } from "@hale/contracts";
+import { chartLabel, compactMoney, pointNote } from "../../capital";
+import { capitalChart, capitalScale, capitalSeries } from "../../capitalChart";
+import { formatMoney, shortDate } from "../../format";
+import { nearestDay } from "../../runwayChart";
+import { runwayGesture, type RunwayGesture } from "../../runwayGesture";
 import { CapitalLine } from "./CapitalLine";
 import { CAPITAL_LAYOUT } from "./capitalLayout";
 
-const { color, type } = tokens;
+const { color, radius, space, type } = tokens;
 
-const PAD = 10;
-const EDGE = 6;
-
-/** Whole phrases, so they can be translated as they are. */
-const TODAY = "сегодня";
-const INCOME = "доход {date}";
-
-/** How wide «сегодня» may be under its dot, as a share of the chart's width. */
-const TODAY_CAPTION = 0.5;
+const PAD = 12;
+const EDGE = 10;
+/** The touched day's note: wide enough for «28 ноя · оценка» and for a long sum. */
+const TIP_WIDTH = 136;
+const TIP_HEIGHT = 2 * space.sm + type.caption.lineHeight + type.label.lineHeight;
+const TIP_GAP = 10;
 
 /**
- * The capital chart of «Сегодня» (task К3): the past as a solid line, today's dot, and dashes to the income.
+ * The chart of «Обзор» (task К3): a silver line over quiet lines of the scale, a sage dot on the last day.
  *
  * Contract:
- * - `days` are the rows the server gave (any span); only those from `from` to `today` are drawn. `capitalSeries`
- *   says what is drawn and how the dashes come from `runway`; `capitalChart` puts it on the canvas.
- * - Under the chart: the first drawn day at the left (only with a past), «сегодня» under the dot, and where the
- *   dashes end at the right — «доход 10 дек», or just the day when no income date is known. With no forecast
- *   «сегодня» stands at the right edge; with today alone, at the left.
- * - The chart takes no touch. For VoiceOver it is one image, said in words by `chartLabel`; the captions are hidden.
+ * - `days` are the rows the server gave (any span); only those from `from` to `to` are drawn, as `capitalSeries`
+ *   says. `to` is the day of the figure over the chart: the line ends there. There is no forecast.
+ * - Left of the line, the scale's three captions («216 тыс.»); under it, the first and the last drawn day as dates —
+ *   never the word «сегодня», so a line that ends on an earlier day says which.
+ * - A day restored from the operations (К2) is an estimate: its stretch of the line is drawn thinner and dimmer,
+ *   and its note says «оценка».
+ * - A finger on the chart shows the nearest day that has a row: a thin upright, a dot and a small note with the date
+ *   and the sum. Lifting the finger puts it away. The touch is read as on the runway's chart (`runwayGesture`):
+ *   sideways it moves along the days and holds the touch; up or down it belongs to the page, which scrolls and
+ *   pulls to refresh over the chart as anywhere, and the note goes away.
+ * - For VoiceOver the chart is one image said in words by `chartLabel`; the captions and the note are hidden.
  */
-export function CapitalChart({ days, from, today, runway }: { days: readonly CapitalDayDto[]; from: string; today: string; runway: RunwayDto | null | undefined }) {
+export function CapitalChart({ days, from, to }: { days: readonly CapitalDayDto[]; from: string; to: string }) {
   const [width, setWidth] = useState(0);
-  const series = useMemo(() => capitalSeries(days, from, today, runway), [days, from, today, runway]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const touched = useRef<number | null>(null);
+  const gesture = useRef<{ x: number; y: number; kind: RunwayGesture } | null>(null);
+  const points = useMemo(() => capitalSeries(days, from, to), [days, from, to]);
+  const scale = useMemo(() => capitalScale(points), [points]);
   const inner = Math.max(0, width - EDGE * 2);
-  const chart = useMemo(() => capitalChart(series, inner, CAPITAL_LAYOUT.chart, PAD), [series, inner]);
+  const chart = useMemo(() => capitalChart(points, scale, inner, CAPITAL_LAYOUT.chart, PAD), [points, scale, inner]);
 
-  const now = series.past[series.past.length - 1];
-  if (!now) return null;
-  const first = series.past.length > 1 ? series.past[0]! : null;
-  const last = series.future.length > 1 ? series.future[series.future.length - 1]! : null;
-  const income = last !== null && runway?.incomeOn === last.date;
-  const label = chartLabel({ from: first?.date ?? null, start: first?.value ?? null, now: now.value, endOn: last?.date ?? null, end: last?.value ?? null, income });
-  const todayAt = first === null ? styles.todayLeft : last === null ? styles.todayRight : styles.todayMiddle;
+  const last = points[points.length - 1];
+  if (!last) return null;
+  const first = points.length > 1 ? points[0]! : null;
+  const label = chartLabel({ from: first?.date ?? null, start: first?.value ?? null, to: last.date, now: last.value, estimate: points.some((p) => p.restored) });
+
+  const dayAt = (e: GestureResponderEvent) => (chart.xs.length > 0 ? nearestDay(chart.xs, e.nativeEvent.locationX - EDGE) : null);
+  const show = (day: number | null) => {
+    if (day === touched.current) return;
+    touched.current = day;
+    setSelected(day);
+  };
+  const onGrant = (e: GestureResponderEvent) => {
+    gesture.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, kind: "wait" };
+    show(dayAt(e));
+  };
+  const onMove = (e: GestureResponderEvent) => {
+    const g = gesture.current;
+    if (g === null || g.kind === "scroll") return;
+    if (g.kind === "wait") {
+      const kind = runwayGesture(e.nativeEvent.pageX - g.x, e.nativeEvent.pageY - g.y);
+      if (kind === "wait") return;
+      g.kind = kind;
+      // The page takes it to scroll or pull: the note goes away.
+      if (kind === "scroll") return show(null);
+    }
+    show(dayAt(e));
+  };
+  const onEnd = () => {
+    gesture.current = null;
+    show(null);
+  };
+
+  const point = selected === null ? undefined : points[selected];
+  const tip =
+    point && selected !== null && chart.xs[selected] !== undefined
+      ? {
+          left: Math.min(Math.max(0, EDGE + chart.xs[selected]! - TIP_WIDTH / 2), Math.max(0, width - TIP_WIDTH)),
+          // Over the day's dot; under it when there is no room above.
+          top: chart.ys[selected]! - TIP_GAP - TIP_HEIGHT >= 0 ? chart.ys[selected]! - TIP_GAP - TIP_HEIGHT : chart.ys[selected]! + TIP_GAP,
+        }
+      : null;
 
   return (
     <View testID="capital-chart" accessible accessibilityRole="image" accessibilityLabel={label} style={styles.root}>
-      <View testID="capital-canvas" style={styles.canvas} onLayout={(e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))}>
-        {width > 0 && <CapitalLine chart={chart} width={width} height={CAPITAL_LAYOUT.chart} edge={EDGE} />}
+      <View style={styles.plot}>
+        <View testID="capital-scale" style={styles.scale} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {scale.ticks.map((tick, i) => (
+            <Text key={tick} style={[styles.tick, styles.scaleTick, { top: chart.grid[i]! - type.caption.lineHeight / 2 }]} numberOfLines={1} allowFontScaling={false}>
+              {compactMoney(tick, scale.step)}
+            </Text>
+          ))}
+        </View>
+        <View
+          testID="capital-canvas"
+          style={styles.canvas}
+          onLayout={(e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))}
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={onGrant}
+          onResponderMove={onMove}
+          onResponderTerminationRequest={() => gesture.current?.kind !== "scrub"}
+          onResponderTerminate={onEnd}
+          onResponderRelease={onEnd}
+        >
+          {width > 0 && <CapitalLine chart={chart} width={width} height={CAPITAL_LAYOUT.chart} edge={EDGE} selected={selected} />}
+          {tip && point && (
+            <View testID="capital-tip" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.tip, tip]}>
+              <Text testID="capital-tip-date" style={styles.tipDate} numberOfLines={1} allowFontScaling={false}>
+                {pointNote(point.date, point.restored)}
+              </Text>
+              <Text testID="capital-tip-sum" style={styles.tipSum} numberOfLines={1} allowFontScaling={false}>
+                {formatMoney(point.value)}
+              </Text>
+            </View>
+          )}
+        </View>
       </View>
       <View testID="capital-axis" style={styles.axis} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {first !== null && (
-          <Text testID="capital-axis-from" style={[styles.tick, styles.left]} numberOfLines={1}>
-            {shortDate(first.date, today)}
-          </Text>
-        )}
-        <View style={todayAt}>
-          <Text testID="capital-axis-today" style={styles.tick} numberOfLines={1}>
-            {TODAY}
-          </Text>
-        </View>
-        {last !== null && (
-          <Text testID="capital-axis-end" style={[styles.tick, styles.right]} numberOfLines={1}>
-            {income ? INCOME.replace("{date}", shortDate(last.date, today)) : shortDate(last.date, today)}
-          </Text>
-        )}
+        {/* With one day alone there is no first date: the day stands at the right end. */}
+        <Text testID="capital-axis-from" style={styles.tick} numberOfLines={1}>
+          {first ? shortDate(first.date, last.date) : ""}
+        </Text>
+        <Text testID="capital-axis-to" style={styles.tick} numberOfLines={1}>
+          {shortDate(last.date)}
+        </Text>
       </View>
     </View>
   );
 }
 
-const pct = (share: number): `${number}%` => `${share * 100}%`;
-
 const styles = StyleSheet.create({
   root: { gap: CAPITAL_LAYOUT.axisGap },
-  // The canvas reaches past the section's edges by the room today's dot needs at an edge, so the line itself starts
-  // and ends where the texts above and below do.
-  canvas: { height: CAPITAL_LAYOUT.chart, marginHorizontal: -EDGE },
-  axis: { height: CAPITAL_LAYOUT.axis },
+  plot: { flexDirection: "row" },
+  scale: { width: CAPITAL_LAYOUT.scale, height: CAPITAL_LAYOUT.chart },
+  scaleTick: { position: "absolute", left: 0 },
+  canvas: { flex: 1, height: CAPITAL_LAYOUT.chart },
+  // The dates stand under the ends of the line: past the scale's column, and in by the room the end dots need.
+  axis: { height: CAPITAL_LAYOUT.axis, marginLeft: CAPITAL_LAYOUT.scale + EDGE, marginRight: EDGE, flexDirection: "row", justifyContent: "space-between" },
   tick: { ...type.caption, color: color.fg.subtle, fontVariant: ["tabular-nums"] },
-  left: { position: "absolute", left: 0 },
-  right: { position: "absolute", right: 0 },
-  // Centred under the dot, which stands `TODAY_AT` of the way across.
-  todayMiddle: { position: "absolute", left: pct(TODAY_AT - TODAY_CAPTION / 2), width: pct(TODAY_CAPTION), alignItems: "center" },
-  todayLeft: { position: "absolute", left: 0 },
-  todayRight: { position: "absolute", right: 0 },
+  // A small solid note over the chart; it takes no touch.
+  tip: { position: "absolute", width: TIP_WIDTH, height: TIP_HEIGHT, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: color.surface.raised },
+  tipDate: { ...type.caption, color: color.fg.muted, fontVariant: ["tabular-nums"] },
+  tipSum: { ...type.label, color: color.fg.strong, fontVariant: ["tabular-nums"] },
 });

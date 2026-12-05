@@ -60,7 +60,7 @@ export function PaymentsSection({
         {section.more && (
           <Appear testID="payment-appear-more" {...appear(section.rows.length)}>
             {onOpenPlan ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={section.more.text} accessibilityHint="Открывает план" onPress={onOpenPlan} style={[styles.row, styles.divided]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={section.more.text} accessibilityHint="Открывает «Впереди»" onPress={onOpenPlan} style={[styles.row, styles.divided]}>
                 <Text style={styles.more}>{section.more.text}</Text>
                 <Icon name="chevron" color={color.list.chevron} size={14} />
               </Pressable>

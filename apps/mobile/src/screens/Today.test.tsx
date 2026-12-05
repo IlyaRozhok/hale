@@ -2023,11 +2023,11 @@ describe("Today, the header and settings (ЯМ7, Н1а)", () => {
     const profile = screen.getByRole("button", { name: "Настройки" });
     expect(StyleSheet.flatten(bell.props.style).minHeight).toBe(tokens.touchMin);
     expect(StyleSheet.flatten(profile.props.style).minHeight).toBe(tokens.touchMin);
-    // Nothing is written in the header's row: the buttons stand at its right.
+    // The only thing written in the header's row is the wordmark, at its left (К3); the buttons stand at its right.
     let row = bell.parent;
-    while (row && StyleSheet.flatten(row.props.style)?.justifyContent !== "flex-end") row = row.parent;
+    while (row && StyleSheet.flatten(row.props.style)?.justifyContent !== "space-between") row = row.parent;
     expect(row).toBeTruthy();
-    expect(within(row!).queryAllByText(/./)).toHaveLength(0);
+    expect(within(row!).queryAllByText(/./).map((t) => t.props.children)).toEqual(["hale"]);
   });
 
   it.each([

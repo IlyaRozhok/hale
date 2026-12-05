@@ -19,7 +19,12 @@ jest.mock("./components/RunwayLine", () => {
 jest.mock("./components/today/CapitalLine", () => {
   const { View } = jest.requireActual("react-native");
   return {
-    CapitalLine: ({ chart }: { chart: { past: unknown[]; future: unknown[] } }) => <View testID="capital-line" accessibilityHint={`past:${chart.past.length} future:${chart.future.length}`} />,
+    CapitalLine: ({ chart, selected }: { chart: { xs: number[]; runs: { restored: boolean; points: unknown[] }[] }; selected: number | null }) => (
+      <View
+        testID="capital-line"
+        accessibilityHint={`days:${chart.xs.length} runs:${chart.runs.map((r) => `${r.restored ? "estimate" : "own"}${r.points.length}`).join(",")} selected:${selected}`}
+      />
+    ),
   };
 });
 

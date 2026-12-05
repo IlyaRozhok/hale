@@ -1,105 +1,100 @@
-import type { RunwayDto } from "@hale/contracts";
-
-// Pure: the capital chart of «Сегодня» as points on a canvas (task К3). No native imports.
+// Pure: the chart of «Обзор» as points on a canvas (task К3). No native imports.
 
 export interface CapitalPoint {
   date: string;
-  /** Kopecks. */
+  /** Kopecks: the server's total of the day. */
   value: number;
-}
-
-export interface CapitalSeries {
-  /** The period's days that have a row, up to today, oldest first; the last is today's. Empty without today's row. */
-  past: CapitalPoint[];
-  /** From today to the runway's last day, today first; a day with a payment has two points, a step. Empty with no forecast. */
-  future: CapitalPoint[];
+  /** The day was worked back from the operations later (К2), not seen by the server on the day: an estimate. */
+  restored: boolean;
 }
 
 /**
- * What the chart draws, in money.
- *
- * The past is the server's rows as they are (`total` of `GET /capital`). A day the server has no row for is not
- * invented: the line simply goes straight from the row before to the row after.
- *
- * The dashes are not a calculation of the phone's. The server's runway (`runway` of `GET /today`) already says how
- * the own money goes day by day until the income, if each day spends its limit and each payment is paid. Each of its
- * days is drawn at today's capital plus what the runway moved since its own today:
- * `capital(day) = total(today) + (runway.balance(day) − runway.balance(today))`. A payment leaves on its day as a
- * straight step down, exactly as on the runway's own chart (the next day's balance already has it taken off).
- *
- * No dashes without a runway (an older server), with a runway of one day, or when the runway has no point for today.
+ * What the chart draws: the server's rows from `from` to `to`, oldest first, as they are. A day the server has no
+ * row for is not invented: the line simply goes straight from the row before to the row after. Empty unless the last
+ * row is `to`'s — the chart ends on the day of the figure over it. There is no forecast: the line ends at that day.
  */
-export function capitalSeries(
-  days: readonly { date: string; total: number }[],
-  from: string,
-  today: string,
-  runway: RunwayDto | null | undefined,
-): CapitalSeries {
+export function capitalSeries(days: readonly { date: string; total: number; restored?: boolean }[], from: string, to: string): CapitalPoint[] {
   // ISO dates compare as text.
-  const past = days
-    .filter((d) => d.date >= from && d.date <= today)
+  const points = days
+    .filter((d) => d.date >= from && d.date <= to)
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({ date: d.date, value: d.total }));
-  const now = past[past.length - 1];
-  if (!now || now.date !== today) return { past: [], future: [] };
+    .map((d) => ({ date: d.date, value: d.total, restored: d.restored === true }));
+  return points[points.length - 1]?.date === to ? points : [];
+}
 
-  const points = (runway?.points ?? []).filter((p) => p.date >= today);
-  const first = points[0];
-  if (!runway || !first || first.date !== today || points.length < 2) return { past, future: [] };
-  const future: CapitalPoint[] = [];
-  points.forEach((p, i) => {
-    const value = now.value + (p.balance - first.balance);
-    future.push({ date: p.date, value });
-    const paid = runway.events.reduce((sum, e) => sum + (e.date === p.date ? e.amount : 0), 0);
-    if (paid > 0 && i < points.length - 1) future.push({ date: p.date, value: value - paid });
-  });
-  return { past, future };
+export interface CapitalScale {
+  /** The lowest and the highest line, in kopecks. */
+  lo: number;
+  hi: number;
+  /** The lines stand this far apart. */
+  step: number;
+  ticks: [number, number, number];
+}
+
+/** A whole hryvnia: the finest step. */
+const UNIT = 100;
+const STEPS = [1, 2, 3, 4, 5, 6, 8];
+/** Days that differ by less than this share of their size are drawn as if they differed by it: a flat line in the middle. */
+const MIN_SPREAD = 0.01;
+
+/**
+ * The scale: three lines a round step apart that hold every value, the lowest on a multiple of the step. The step is
+ * the smallest of 1, 2, 3, 4, 5, 6, 8 times a power of ten (in hryvnias) that fits. Zero has no place of its own:
+ * the chart shows how the money moves, not how far it is from nothing.
+ */
+export function capitalScale(points: readonly CapitalPoint[]): CapitalScale {
+  const values = points.map((p) => p.value);
+  let lo = values.length > 0 ? Math.min(...values) : 0;
+  let hi = values.length > 0 ? Math.max(...values) : 0;
+  const least = Math.max(Math.abs(hi) * MIN_SPREAD, UNIT);
+  if (hi - lo < least) {
+    const middle = (hi + lo) / 2;
+    lo = middle - least / 2;
+    hi = middle + least / 2;
+  }
+  for (let power = UNIT; ; power *= 10) {
+    for (const m of STEPS) {
+      const step = m * power;
+      const base = Math.floor(lo / step) * step;
+      if (base + step * 2 >= hi) return { lo: base, hi: base + step * 2, step, ticks: [base, base + step, base + step * 2] };
+    }
+  }
 }
 
 export interface CapitalChart {
-  /** The solid line; empty with fewer than two days of the past. */
-  past: { x: number; y: number }[];
-  /** The dashed line, starting at today's point; empty with no forecast. */
-  future: { x: number; y: number }[];
-  /** Today's dot; null when there is nothing to draw. */
-  today: { x: number; y: number } | null;
+  /** Where each day stands across the width, and its height. */
+  xs: number[];
+  ys: number[];
+  /** The line in stretches, each ending where the next begins: the server's own days, or an estimate. */
+  runs: { restored: boolean; points: { x: number; y: number }[] }[];
+  /** The heights of the scale's lines, lowest value first. */
+  grid: number[];
 }
-
-/** Where today stands across the width when both a past and a forecast are drawn. */
-export const TODAY_AT = 0.6;
 
 const DAY_MS = 86_400_000;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
 /**
- * The series as points. Across: the past stands by its dates from the left edge to today, the forecast by its dates
- * from today to the right edge; each part has its own scale of days, so a year of the past does not squeeze a week
- * of the forecast into nothing. With no forecast the past takes the whole width; with today alone the dot is at the
- * left edge. Down: the highest value of both parts is `pad` under the top, the lowest `pad` above the bottom; a flat
- * line stands in the middle. Zero has no place of its own: the chart shows how the capital moves, not how far it is
- * from nothing.
+ * The series as points. Across: the days stand by their dates from the left edge (the first) to the right edge (the
+ * last); one day alone stands at the right edge. Down: the scale's highest line is `pad` under the top, its lowest
+ * `pad` above the bottom. A stretch between two days is an estimate when either of them was restored.
  */
-export function capitalChart(series: CapitalSeries, width: number, height: number, pad: number): CapitalChart {
-  const { past, future } = series;
-  const now = past[past.length - 1];
-  if (!now || width <= 0) return { past: [], future: [], today: null };
+export function capitalChart(points: readonly CapitalPoint[], scale: CapitalScale, width: number, height: number, pad: number): CapitalChart {
+  const y = (value: number) => pad + ((scale.hi - value) * (height - pad * 2)) / (scale.hi - scale.lo);
+  const grid = scale.ticks.map(y);
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last || width <= 0) return { xs: [], ys: [], runs: [], grid };
 
-  const values = [...past, ...future].map((p) => p.value);
-  const hi = Math.max(...values);
-  const lo = Math.min(...values);
-  const y = (value: number) => (hi === lo ? height / 2 : pad + ((hi - value) * (height - pad * 2)) / (hi - lo));
-
-  const hasPast = past.length > 1;
-  const hasFuture = future.length > 1;
-  const todayX = !hasPast ? 0 : hasFuture ? width * TODAY_AT : width;
-  const spread = (points: CapitalPoint[], x0: number, x1: number) => {
-    const start = points[0]!.date;
-    const total = daysBetween(start, points[points.length - 1]!.date);
-    return points.map((p) => ({ x: total > 0 ? x0 + ((x1 - x0) * daysBetween(start, p.date)) / total : x0, y: y(p.value) }));
-  };
-  return {
-    past: hasPast ? spread(past, 0, todayX) : [],
-    future: hasFuture ? spread(future, todayX, width) : [],
-    today: { x: todayX, y: y(now.value) },
-  };
+  const total = daysBetween(first.date, last.date);
+  const xs = points.map((p) => (total > 0 ? (width * daysBetween(first.date, p.date)) / total : width));
+  const ys = points.map((p) => y(p.value));
+  const runs: CapitalChart["runs"] = [];
+  for (let i = 1; i < points.length; i++) {
+    const restored = points[i - 1]!.restored || points[i]!.restored;
+    const run = runs[runs.length - 1];
+    if (run && run.restored === restored) run.points.push({ x: xs[i]!, y: ys[i]! });
+    else runs.push({ restored, points: [{ x: xs[i - 1]!, y: ys[i - 1]! }, { x: xs[i]!, y: ys[i]! }] });
+  }
+  return { xs, ys, runs, grid };
 }

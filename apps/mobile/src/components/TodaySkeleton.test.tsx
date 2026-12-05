@@ -58,13 +58,13 @@ describe("the loading skeleton of Today", () => {
   it("«Капитал», the figure and the change are as tall as the loaded head, whose lines are those of its texts", async () => {
     const loading = await render(<TodaySkeleton />);
     const skeleton = { top: flat("skeleton-capital").marginTop, label: flat("skeleton-capital-label").height, figure: flat("skeleton-capital-figure").height, change: flat("skeleton-capital-change").height };
-    expect(skeleton).toEqual({ top: space.sm, label: type.label.lineHeight, figure: type.amount.lineHeight, change: type.label.lineHeight });
+    expect(skeleton).toEqual({ top: space.sm, label: type.body.lineHeight, figure: type.hero.lineHeight, change: type.label.lineHeight });
     await loading.unmount();
 
     await render(<CapitalHead total={21_240_000} change={null} onOpenParts={noop} />);
     const head = screen.getByTestId("capital-head");
     expect(flatOf(head).marginTop).toBe(skeleton.top);
-    expect(flatOf(within(head).getByText("Капитал")).lineHeight).toBe(skeleton.label);
+    expect(flatOf(within(head).getByText("Мои деньги")).lineHeight).toBe(skeleton.label);
     expect(flatOf(screen.getByTestId("capital-total")).lineHeight).toBe(skeleton.figure);
     // The change keeps its line when nothing is said.
     expect(flatOf(screen.getByTestId("capital-change"))).toMatchObject({ lineHeight: skeleton.change, minHeight: skeleton.change });
@@ -74,25 +74,25 @@ describe("the loading skeleton of Today", () => {
     const loading = await render(<TodaySkeleton />);
     const skeleton = { canvas: flat("skeleton-chart-canvas").height, gap: flat("skeleton-chart-axis").marginTop, axis: flat("skeleton-chart-axis").height };
     expect(flat("skeleton-chart-canvas").backgroundColor).toBe(color.skeleton);
-    expect(skeleton.canvas).toBe(132);
+    expect(skeleton.canvas).toBe(180);
     await loading.unmount();
 
-    await render(<CapitalChart days={[capitalDayFixture("2026-11-01", 100), capitalDayFixture("2026-11-02", 200)]} from="2026-10-03" today="2026-11-02" runway={null} />);
+    await render(<CapitalChart days={[capitalDayFixture("2026-11-01", 100), capitalDayFixture("2026-11-02", 200)]} from="2026-10-03" to="2026-11-02" />);
     expect(flat("capital-canvas").height).toBe(skeleton.canvas);
     expect(flat("capital-chart").gap).toBe(skeleton.gap);
     expect(flatOf(screen.getByTestId("capital-axis", { includeHiddenElements: true })).height).toBe(skeleton.axis);
   });
 
-  it("four words where the period switch is, in a row as tall as the loaded one", async () => {
+  it("one bar where the period switch is, in a row as tall as the loaded one", async () => {
     const loading = await render(<TodaySkeleton />);
-    expect(flat("skeleton-periods")).toMatchObject({ height: touchMin, flexDirection: "row", columnGap: space.xl });
-    expect(within(screen.getByTestId("skeleton-periods")).getAllByTestId("skeleton-bar")).toHaveLength(4);
+    expect(flat("skeleton-periods")).toMatchObject({ height: touchMin, flexDirection: "row" });
+    expect(within(screen.getByTestId("skeleton-periods")).getAllByTestId("skeleton-bar")).toHaveLength(1);
     const height = takes("skeleton-periods");
     await loading.unmount();
 
     await render(<PeriodSwitch chosen="month" onChoose={noop} />);
-    expect(flat("capital-periods").columnGap).toBe(space.xl);
-    expect(flat("capital-period-month").minHeight).toBe(height);
+    // The control itself is `touchMin` high (`Segmented.tsx`), and so is its row.
+    expect(flat("capital-periods").height).toBe(height);
   });
 
   it("three rows, each as tall as a loaded one, with a bar for the name and a bar for the figure", async () => {
@@ -100,13 +100,13 @@ describe("the loading skeleton of Today", () => {
     const rows = screen.getAllByTestId("skeleton-row");
     expect(rows).toHaveLength(3);
     for (const row of rows) {
-      expect(flatOf(row)).toMatchObject({ height: 52, flexDirection: "row", justifyContent: "space-between" });
+      expect(flatOf(row)).toMatchObject({ height: 64, flexDirection: "row", justifyContent: "space-between" });
       expect(within(row).getAllByTestId("skeleton-bar")).toHaveLength(2);
     }
     const height = flatOf(rows[0]!).height;
     await loading.unmount();
 
-    await render(<CapitalRows rows={[{ key: "until", label: "Свободно до дохода", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000" }]} onOpen={noop} />);
+    await render(<CapitalRows rows={[{ key: "until", label: "Свободно до дохода", note: "До 10 дек · платежи учтены", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000. До 10 дек · платежи учтены" }]} onOpen={noop} />);
     expect(flat("capital-row-until").minHeight).toBe(height);
   });
 });

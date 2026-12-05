@@ -13,6 +13,33 @@ const { color, space, type } = tokens;
 /** An overspent day: there is a limit and more than it is spent. */
 export const isOverLimit = (state: DailyStateDto): boolean => state.dailyLimit > 0 && state.leftToday < 0;
 
+const HEADING = "Сегодня можно";
+const noLimitNoteOf = (state: DailyStateDto): string => (state.mode === "bridge" ? "Лимит появится, когда вы подтвердите план." : "До следующего дохода свободных денег нет.");
+
+/**
+ * The day's limit in one sentence, as the section is read aloud: what is left and of how much, tomorrow's limit once
+ * nothing is left, the new limit on the day the shortage mode came on, or why there is no limit. The capital screen
+ * writes the same sentence as a row (`LimitRow`).
+ */
+export function limitLabel(state: DailyStateDto): string {
+  const hasLimit = state.dailyLimit > 0;
+  const over = isOverLimit(state);
+  const shownLeft = over ? -state.leftToday : Math.max(0, state.leftToday);
+  const nextLimit = state.shortageStart?.nextLimit;
+  const nextLimitNote = nextLimit !== undefined ? `Новый лимит ${formatMoney(nextLimit)} действует с завтра` : null;
+  if (hasLimit && nextLimitNote) return `${HEADING} ${formatMoney(over ? 0 : shownLeft)}. ${nextLimitNote}`;
+  if (hasLimit && state.leftToday <= 0) return `${HEADING} ${formatMoney(0)}, завтра снова ${formatMoney(state.dailyLimit)}`;
+  if (hasLimit) return `${HEADING} ${formatMoney(shownLeft)}, из ${formatMoney(state.dailyLimit)} на день`;
+  return `${HEADING} ${formatMoney(shownLeft)}. ${noLimitNoteOf(state)}`;
+}
+
+/** What a touch on the limit does, for VoiceOver (task ЯМ7): the way to the calendar names the streak when there is one. */
+export const limitHint = (opensParts: boolean, streak: number): string =>
+  opensParts ? PARTS_HINT : streak > 0 ? `Открывает календарь. ${streakLabel(streak)}` : "Открывает календарь";
+
+/** What was spent on a day with no limit, in kopecks: the section and the row say it under their note. */
+export const spentWithoutLimit = (state: DailyStateDto): number => (state.dailyLimit > 0 ? 0 : Math.max(0, state.dailyLimit - state.leftToday));
+
 /**
  * The limit section of «Сегодня» (task Н1а, the sum in the arc): «Сегодня можно» and the amount left stand centred
  * inside a thin arc, which shows the share of the day's limit that is left. It is not a card: it stands on the screen
@@ -53,33 +80,26 @@ export function LimitCard({
   const spent = Math.max(0, state.dailyLimit - state.leftToday);
   const shownLeft = over ? -state.leftToday : Math.max(0, state.leftToday);
   // Owner's choice: an overspent day looks like any day; only the arc's spark turns red.
-  const heading = "Сегодня можно";
+  const heading = HEADING;
   // The day the shortage mode came on, while it still runs on the limit it began with: what is already spent
   // is not set against the new one. Once the day's limit is the new one the server names none for tomorrow.
   const nextLimit = state.shortageStart?.nextLimit;
   const nextLimitNote = nextLimit !== undefined ? `Новый лимит ${formatMoney(nextLimit)} действует с завтра` : null;
-  const noLimitNote = state.mode === "bridge" ? "Лимит появится, когда вы подтвердите план." : "До следующего дохода свободных денег нет.";
+  const noLimitNote = noLimitNoteOf(state);
   // Tasks Я2, ЯМ1: once nothing is left the line says only tomorrow's limit (the owner's mockup). Task Н1а: while
   // something is left there is no line at all; what was spent is in «Как посчитано» and in the calendar.
   const under = !hasLimit ? null : nextLimitNote ?? (state.leftToday <= 0 ? `завтра снова ${formatMoney(state.dailyLimit)}` : null);
-  const limitLabel = hasLimit && nextLimitNote
-    ? `${heading} ${formatMoney(over ? 0 : shownLeft)}. ${nextLimitNote}`
-    : hasLimit && state.leftToday <= 0
-    ? `${heading} ${formatMoney(0)}, завтра снова ${formatMoney(state.dailyLimit)}`
-    : hasLimit
-      ? `${heading} ${formatMoney(shownLeft)}, из ${formatMoney(state.dailyLimit)} на день`
-      : `${heading} ${formatMoney(shownLeft)}. ${noLimitNote}`;
 
   // Never below zero here, so it always starts with the sign: the sign is drawn half the size and quiet.
   const left = over ? 0 : shownLeft;
   const openParts = hasLimit ? onOpenParts : undefined;
   // Task ЯМ7: what the touch does; on the way to the calendar, then the streak when there is one.
-  const hint = openParts ? PARTS_HINT : streak > 0 ? `Открывает календарь. ${streakLabel(streak)}` : "Открывает календарь";
+  const hint = limitHint(openParts !== undefined, streak);
 
   return (
     <View testID="limit-section" style={styles.section}>
       {/* One button: the handler changes with the data, the button stays, so the count inside is never started again. */}
-      <Pressable testID="limit-dial" accessibilityRole="button" accessibilityLabel={limitLabel} accessibilityHint={hint} onPress={openParts ?? onOpenCalendar} style={styles.dial}>
+      <Pressable testID="limit-dial" accessibilityRole="button" accessibilityLabel={limitLabel(state)} accessibilityHint={hint} onPress={openParts ?? onOpenCalendar} style={styles.dial}>
         <View testID="limit-arc" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.arc}>
           {/* With no limit the day has no state: the track alone, no spark. */}
           <LimitArc level={level} state={hasLimit ? limitState(state) : null} entrance={entrance} />

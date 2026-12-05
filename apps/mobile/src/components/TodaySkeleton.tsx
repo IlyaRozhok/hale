@@ -8,9 +8,9 @@ const { color, radius, space, touchMin } = tokens;
 const ROWS = 3;
 
 /**
- * Today while it loads for the first time. Same geometry as the loaded capital screen (task К3) on an ordinary day,
- * so nothing jumps when the data arrives: the header's row, «Капитал» with the figure and the line of its change,
- * the chart with the captions under it, the period switch and three rows. The sizes are `CAPITAL_LAYOUT`, the ones
+ * «Обзор» while it loads for the first time. Same geometry as the loaded capital screen (task К3) on an ordinary day,
+ * so nothing jumps when the data arrives: the header's row, «Мои деньги» with the figure and the line of its change,
+ * the chart with the dates under it, the period switch and three rows. The sizes are `CAPITAL_LAYOUT`, the ones
  * the loaded sections use.
  *
  * No place is kept for the line of action (`DayPhraseRow`): an ordinary day has none. On a day with one the rows
@@ -30,10 +30,10 @@ export function TodaySkeleton() {
       <View testID="skeleton-header" style={styles.header} />
       <View testID="skeleton-capital" style={styles.capital}>
         <View testID="skeleton-capital-label" style={styles.label}>
-          <Bar width={64} height={12} />
+          <Bar width={96} height={12} />
         </View>
         <View testID="skeleton-capital-figure" style={styles.figure}>
-          <Bar width={200} height={40} />
+          <Bar width={220} height={44} />
         </View>
         <View testID="skeleton-capital-change" style={styles.change}>
           <Bar width={132} height={12} />
@@ -47,10 +47,7 @@ export function TodaySkeleton() {
         </View>
       </View>
       <View testID="skeleton-periods" style={styles.periods}>
-        <Bar width={52} height={12} />
-        <Bar width={46} height={12} />
-        <Bar width={64} height={12} />
-        <Bar width={28} height={12} />
+        <Bar width={208} height={32} />
       </View>
       <View testID="skeleton-rows">
         {Array.from({ length: ROWS }, (_, i) => (
@@ -82,8 +79,8 @@ const styles = StyleSheet.create({
   // `CapitalChart.tsx`: the canvas, then the captions.
   canvas: { height: CAPITAL_LAYOUT.chart },
   axis: { marginTop: CAPITAL_LAYOUT.axisGap, height: CAPITAL_LAYOUT.axis, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  // `PeriodSwitch.tsx`: the words `space.xl` apart, each `touchMin` tall.
-  periods: { height: CAPITAL_LAYOUT.periods, flexDirection: "row", alignItems: "center", columnGap: space.xl },
+  // `PeriodSwitch.tsx`: the control at the left of a row `touchMin` tall.
+  periods: { height: CAPITAL_LAYOUT.periods, flexDirection: "row", alignItems: "center" },
   // `CapitalRows.tsx`: the name at the left, the figure at the right.
   row: { height: CAPITAL_LAYOUT.row, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 });

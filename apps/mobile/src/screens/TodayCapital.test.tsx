@@ -22,7 +22,7 @@ const HIDDEN = { includeHiddenElements: true };
 
 /** The fixture's day: «Сегодня» is 2 November, the income is on the 7th. */
 const TODAY = "2026-11-02";
-/** A month of capital: ₴204,200 thirty days ago, ₴212,400 today, with days the server did not run on. */
+/** A month of days: ₴204,200 thirty days ago, ₴212,400 today, with days the server did not run on. */
 const history = (): CapitalDayDto[] => [
   capitalDayFixture("2026-09-20", 19_000_000),
   capitalDayFixture("2026-10-03", 20_420_000),
@@ -44,6 +44,7 @@ const drawnOrder = (): string[] => {
   };
   return walk(screen.toJSON());
 };
+const rowKeys = () => drawnOrder().filter((id) => /^capital-row-(until|payments|month)$/.test(id));
 const bridge = (confirmed: boolean): DailyStateDto => ({
   mode: "bridge",
   daysLeft: 5,
@@ -64,178 +65,315 @@ const shortRunway = (): NonNullable<TodayDto["runway"]> => ({
     { date: "2026-11-07", balance: -1_197_000 },
   ],
 });
+/** The chart's canvas, 320 points wide: with its edges the month's four days stand at 10, 130, 240 and 310. */
+const layCanvas = async () => {
+  const canvas = await screen.findByTestId("capital-canvas");
+  await fireEvent(canvas, "layout", { nativeEvent: { layout: { width: 320, height: 180 } } });
+  return canvas;
+};
+const touch = (canvas: ReturnType<typeof screen.getByTestId>, type: "responderGrant" | "responderMove" | "responderRelease" | "responderTerminate", x = 0, y = 0) =>
+  fireEvent(canvas, type, { nativeEvent: { locationX: x, pageX: x, pageY: y } });
+const line = () => screen.getByTestId("capital-line").props.accessibilityHint as string;
+const period = (name: string) => screen.getByRole("button", { name });
+/** The screen says nothing that passes an earlier figure for the day's. */
+const expectDated = (date: string, total: string) => {
+  expect(screen.getByTestId("capital-title")).toHaveTextContent(`Мои деньги на ${date}`);
+  expect(screen.getByTestId("capital-total")).toHaveTextContent(total);
+  expect(screen.getByTestId("capital-head").props.accessibilityLabel).toMatch(new RegExp(`^Мои деньги на ${date}: `));
+  expect(screen.getByTestId("capital-axis-to", HIDDEN)).toHaveTextContent(date);
+  expect(screen.queryByText("сегодня", HIDDEN)).toBeNull();
+  expect(screen.queryByText("Сегодня можно")).toBeNull();
+  expect(screen.queryByTestId("today-skeleton")).toBeNull();
+};
 
-describe("Today with the capital (К3)", () => {
-  it("history: «Капитал», today's total, the change over 30 days, the chart's captions, the period switch and three rows", async () => {
-    const api = fakeApi({ capital: capitalOf(history()) });
-    await renderWith(<Today onOpenActivity={noop} />, api);
-    const head = await screen.findByTestId("capital-head");
-    expect(within(head).getByText("Капитал")).toBeTruthy();
-    expect(within(head).getByTestId("capital-total")).toHaveTextContent("₴212,400");
-    expect(within(head).getByTestId("capital-change")).toHaveTextContent("+₴8,200 за 30 дней");
-    // A rise is sage.
-    expect(colorOf(screen.getByTestId("capital-change-amount"))).toBe(color.accent.signal);
-    expect(head.props.accessibilityLabel).toBe("Капитал ₴212,400, +₴8,200 за 30 дней");
-    expect(head.props.accessibilityHint).toBe("Открывает состав суммы");
-    // The month is asked for by the day the server named: 30 days back from 2 November.
-    expect(api.capital).toHaveBeenCalledWith("2026-10-03", TODAY);
+describe("«Обзор»: Today with the capital (К3)", () => {
+  describe("an ordinary day", () => {
+    it("«Мои деньги» with a chevron, today's total, the change over the month, the chart with its scale and dates, the period switch and three rows", async () => {
+      const api = fakeApi({ capital: capitalOf(history()) });
+      await renderWith(<Today onOpenActivity={noop} />, api);
+      const head = await screen.findByTestId("capital-head");
+      expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      expect(within(head).getByTestId("icon-chevron")).toBeTruthy();
+      expect(within(head).getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(within(head).getByTestId("capital-change")).toHaveTextContent("+₴8,200 за месяц");
+      // A rise is sage.
+      expect(colorOf(screen.getByTestId("capital-change-amount"))).toBe(color.accent.signal);
+      expect(head.props.accessibilityLabel).toBe("Мои деньги ₴212,400, +₴8,200 за месяц");
+      expect(head.props.accessibilityHint).toBe("Открывает состав суммы");
+      // The month is asked for by the day the server named: 30 days back from 2 November.
+      expect(api.capital).toHaveBeenCalledWith("2026-10-03", TODAY);
 
-    // The chart: one image for VoiceOver; under it the first day, «сегодня» and the income's day.
-    const chart = screen.getByTestId("capital-chart");
-    expect(chart.props.accessibilityRole).toBe("image");
-    // The dashes end at today's capital moved by the runway: 212,400 + (13,280 − 35,000).
-    expect(chart.props.accessibilityLabel).toBe("Капитал с 3 окт по сегодня: было ₴204,200, сейчас ₴212,400. К доходу 7 ноя — около ₴190,680.");
-    expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("3 окт");
-    expect(screen.getByTestId("capital-axis-today", HIDDEN)).toHaveTextContent("сегодня");
-    expect(screen.getByTestId("capital-axis-end", HIDDEN)).toHaveTextContent("доход 7 ноя");
+      // The chart: one image for VoiceOver, by its real dates.
+      const chart = screen.getByTestId("capital-chart");
+      expect(chart.props.accessibilityRole).toBe("image");
+      expect(chart.props.accessibilityLabel).toBe("Мои деньги с 3 окт по 2 ноя: было ₴204,200, стало ₴212,400.");
+      // The scale at the left, in round thousands; the first and the last day under the line, as dates.
+      expect(within(screen.getByTestId("capital-scale", HIDDEN)).getAllByText(/./, HIDDEN).map((t) => t.props.children)).toEqual(["180 тыс.", "200 тыс.", "220 тыс."]);
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("3 окт");
+      expect(screen.getByTestId("capital-axis-to", HIDDEN)).toHaveTextContent("2 ноя");
+      // No forecast: nothing is drawn or said past the last day.
+      expect(screen.queryByText(/^доход \d|^сегодня$/, HIDDEN)).toBeNull();
+      expect(chart.props.accessibilityLabel).not.toMatch(/доход/i);
 
-    expect(screen.getAllByRole("tab").map((t) => t.props.accessibilityLabel)).toEqual(["Неделя", "Месяц", "3 месяца", "Год"]);
-    expect(screen.getByRole("tab", { name: "Месяц", selected: true })).toBeTruthy();
+      // Two periods, in the app's segmented control; «Месяц» chosen.
+      expect(within(screen.getByTestId("capital-periods")).getAllByRole("button").map((b) => b.props.accessibilityLabel)).toEqual(["Неделя", "Месяц"]);
+      expect(period("Месяц").props.accessibilityState.selected).toBe(true);
+      expect(screen.queryByText(/3 месяца|Год|Почему/)).toBeNull();
 
-    await screen.findByTestId("capital-row-month");
-    // The free money (`state.free`), not the runway's reserve (₴13,280 in this fixture).
-    expect(screen.getByRole("button", { name: "Свободно до дохода: ₴18,000" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Платежи до дохода: 1, ₴17,000" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Потрачено в ноябре: ₴18,220" })).toBeTruthy();
-    expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("1 · ₴17,000");
-    expect(drawnOrder().filter((id) => id.startsWith("capital-row-") && !id.includes("value"))).toEqual(["capital-row-until", "capital-row-payments", "capital-row-month"]);
+      await screen.findByTestId("capital-row-month");
+      expect(rowKeys()).toEqual(["capital-row-until", "capital-row-payments", "capital-row-month"]);
+      // The free money (`state.free`), with the day it is counted to; the payments' sum with the nearest one's day.
+      expect(screen.getByRole("button", { name: "Свободно до дохода: ₴18,000. До 7 ноя · платежи учтены" })).toBeTruthy();
+      expect(screen.getByTestId("capital-row-note-until")).toHaveTextContent("До 7 ноя · платежи учтены");
+      expect(screen.getByRole("button", { name: "Платежи до дохода: ₴17,000. Ближайший — 6 ноя" })).toBeTruthy();
+      expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("₴17,000");
+      expect(screen.getByTestId("capital-row-note-payments")).toHaveTextContent("Ближайший — 6 ноя");
+      expect(screen.getByRole("button", { name: "Потрачено в этом месяце: ₴18,220" })).toBeTruthy();
+      expect(screen.queryByTestId("capital-row-note-month")).toBeNull();
+      for (const key of ["until", "payments", "month"]) expect(within(screen.getByTestId(`capital-row-chevron-${key}`)).getByTestId("icon-chevron")).toBeTruthy();
 
-    // The arc and the word tabs are gone from this screen; so is the day's limit as a figure.
-    expect(screen.queryByTestId("limit-section")).toBeNull();
-    expect(screen.queryByTestId("today-tabs")).toBeNull();
-    expect(screen.queryByText("Сегодня можно")).toBeNull();
-    expect(screen.queryByTestId("until-income")).toBeNull();
-    // The header is as it was.
-    expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
-    // No line of action on an ordinary day.
-    expect(screen.queryByTestId("day-phrase")).toBeNull();
-  });
-
-  it("the line is drawn once the width is known: the past solid, the dashes from the runway's days", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
-    const canvas = await screen.findByTestId("capital-canvas");
-    expect(screen.queryByTestId("capital-line")).toBeNull();
-    await fireEvent(canvas, "layout", { nativeEvent: { layout: { width: 342, height: 132 } } });
-    // Three rows of the month up to today (3, 15, 26 October and today make four); six runway days and one payment's step.
-    expect(screen.getByTestId("capital-line").props.accessibilityHint).toBe("past:4 future:7");
-  });
-
-  it("a fall is said with a real minus in the quiet text colour: not red, not sand", async () => {
-    const days = [capitalDayFixture("2026-10-03", 21_550_000), capitalDayFixture(TODAY, 21_240_000)];
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(days) }));
-    expect(await screen.findByTestId("capital-change")).toHaveTextContent("−₴3,100 за 30 дней");
-    expect(colorOf(screen.getByTestId("capital-change-amount"))).toBeUndefined();
-    expect(colorOf(screen.getByTestId("capital-change"))).toBe(color.fg.muted);
-  });
-
-  it("with no row on the period's first day no change is said at all, and the line keeps its place", async () => {
-    const days = [capitalDayFixture("2026-10-15", 19_800_000), capitalDayFixture(TODAY, 21_240_000)];
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(days) }));
-    const change = await screen.findByTestId("capital-change");
-    expect(change).toHaveTextContent("");
-    expect(screen.queryByText(/за 30 дней/)).toBeNull();
-    expect(screen.queryByText(/₴0/)).toBeNull();
-    expect(screen.getByTestId("capital-head").props.accessibilityLabel).toBe("Капитал ₴212,400");
-    expect(StyleSheet.flatten(change.props.style).minHeight).toBe(tokens.type.label.lineHeight);
-  });
-
-  it("the period switch asks for another span and keeps the screen while it loads; «Год» is 365 days back", async () => {
-    let release: (dto: CapitalDto) => void = noop;
-    const first = capitalOf(history());
-    const capital = jest.fn((from: string, to: string) => (from === "2026-10-03" ? first(from, to) : new Promise<CapitalDto>((done) => (release = done))));
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
-    await screen.findByTestId("capital-head");
-    await fireEvent.press(screen.getByRole("tab", { name: "Год" }));
-    expect(screen.getByRole("tab", { name: "Год", selected: true })).toBeTruthy();
-    expect(capital).toHaveBeenLastCalledWith("2025-11-02", TODAY);
-    // Still the capital, from the rows already here: no skeleton and not the old screen.
-    expect(screen.queryByTestId("today-skeleton")).toBeNull();
-    expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
-    // Those rows have none for the year's first day: no change is said yet.
-    expect(screen.getByTestId("capital-change")).toHaveTextContent("");
-    await act(async () => release({ days: [capitalDayFixture("2025-11-02", 15_000_000), ...history()] }));
-    await waitFor(() => expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴62,400 за год"));
-    expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("2 ноя 2025");
-
-    await fireEvent.press(screen.getByRole("tab", { name: "Неделя" }));
-    expect(capital).toHaveBeenLastCalledWith("2026-10-26", TODAY);
-    await fireEvent.press(screen.getByRole("tab", { name: "3 месяца" }));
-    expect(capital).toHaveBeenLastCalledWith("2026-08-04", TODAY);
-  });
-
-  it("a period whose request fails leaves the screen on the rows it had", async () => {
-    const first = capitalOf(history());
-    const capital = jest.fn(async (from: string, to: string) => {
-      if (from !== "2026-10-03") throw new ApiError(500);
-      return first(from, to);
+      // The arc and the word tabs are gone from this screen; so is the day's limit as a figure.
+      expect(screen.queryByTestId("limit-section")).toBeNull();
+      expect(screen.queryByTestId("today-tabs")).toBeNull();
+      expect(screen.queryByText(/Сегодня можно|Капитал/)).toBeNull();
+      expect(screen.queryByTestId("until-income")).toBeNull();
+      // No line of action on an ordinary day.
+      expect(screen.queryByTestId("day-phrase")).toBeNull();
     });
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
-    await screen.findByTestId("capital-head");
-    await fireEvent.press(screen.getByRole("tab", { name: "Неделя" }));
-    await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-26", TODAY));
-    await act(async () => undefined);
-    expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
-    expect(screen.queryByText("Сегодня можно")).toBeNull();
-  });
 
-  it("only today's row: the dot and the dashes, no past and no change", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf([capitalDayFixture(TODAY, 21_240_000)]) }));
-    const chart = await screen.findByTestId("capital-chart");
-    expect(chart.props.accessibilityLabel).toBe("Капитал сегодня: ₴212,400. К доходу 7 ноя — около ₴190,680.");
-    expect(screen.queryByTestId("capital-axis-from", HIDDEN)).toBeNull();
-    expect(screen.getByTestId("capital-axis-today", HIDDEN)).toBeTruthy();
-    expect(screen.getByTestId("capital-axis-end", HIDDEN)).toHaveTextContent("доход 7 ноя");
-    expect(screen.getByTestId("capital-change")).toHaveTextContent("");
-    await fireEvent(screen.getByTestId("capital-canvas"), "layout", { nativeEvent: { layout: { width: 342, height: 132 } } });
-    expect(screen.getByTestId("capital-line").props.accessibilityHint).toBe("past:0 future:7");
-  });
-
-  it("no runway (an older «Сегодня»): no dashes, no row about the income, the month's row alone", async () => {
-    const old = todayFixture();
-    delete old.runway;
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => old), capital: capitalOf(history()) }));
-    const chart = await screen.findByTestId("capital-chart");
-    expect(chart.props.accessibilityLabel).toBe("Капитал с 3 окт по сегодня: было ₴204,200, сейчас ₴212,400.");
-    expect(screen.queryByTestId("capital-axis-end", HIDDEN)).toBeNull();
-    await screen.findByTestId("capital-row-month");
-    expect(screen.queryByTestId("capital-row-until")).toBeNull();
-    expect(screen.queryByTestId("capital-row-payments")).toBeNull();
-  });
-
-  it("the mockup's numbers: ₴16,000 free over 8 days leaves a reserve of ₴0, and the row still says ₴16,000; its sheet keeps its own figure", async () => {
-    const state: DailyStateDto = { ...todayFixture().state, daysLeft: 8, free: 1_600_000, dailyLimit: 200_000, leftToday: 200_000, level: 1 };
-    const runway = { ...todayFixture().runway!, reserve: 0, events: [] };
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway, upcoming: [] })), capital: capitalOf(history()) }));
-    expect(await screen.findByRole("button", { name: "Свободно до дохода: ₴16,000" })).toBeTruthy();
-    expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
-    await fireEvent.press(screen.getByTestId("capital-row-until"));
-    // The sheet says what is left by the income if the limit is held, in its own exact words.
-    const sheet = within(await screen.findByTestId("sheet-panel"));
-    expect(sheet.getByLabelText("До дохода 8 дней. ₴0 к доходу, 7 ноя.")).toBeTruthy();
-    expect(sheet.getByText("около ₴2,000 в день")).toBeTruthy();
-  });
-
-  it("a little over the limit today is not a shortage: the reserve is below zero, the row is not sand", async () => {
-    const state: DailyStateDto = { ...todayFixture().state, free: 1_550_000 };
-    const runway = { ...todayFixture().runway!, reserve: -50_000 };
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway })), capital: capitalOf(history()) }));
-    expect(await screen.findByRole("button", { name: "Свободно до дохода: ₴15,500" })).toBeTruthy();
-    expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
-    expect(screen.queryByText(/Не хватает/)).toBeNull();
-  });
-
-  it("first days, nothing planned and nothing spent: the figure and the chart, and only the first row", async () => {
-    const runway = { ...todayFixture().runway!, events: [] };
-    const api = fakeApi({
-      today: jest.fn(async () => todayFixture({ upcoming: [], runway })),
-      insights: jest.fn(async () => insightsFixture({ spent: 0, categories: [] })),
-      capital: capitalOf([capitalDayFixture(TODAY, 0)]),
+    it("the header carries the wordmark at the left, a header for VoiceOver, and keeps its buttons", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      const mark = await screen.findByTestId("wordmark");
+      expect(mark).toHaveTextContent("hale");
+      expect(mark.props.accessibilityRole).toBe("header");
+      expect(mark.props.accessibilityLabel).toBe("Hale");
+      expect(colorOf(mark)).toBe(color.fg.strong);
+      expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
+      expect(screen.getByLabelText("Вопросов нет")).toBeTruthy();
+      expect(screen.queryByText(/Демо/)).toBeNull();
+      const order = drawnOrder();
+      expect(order.indexOf("wordmark")).toBeLessThan(order.indexOf("icon-user"));
     });
-    await renderWith(<Today onOpenActivity={noop} />, api);
-    expect(await screen.findByTestId("capital-total")).toHaveTextContent("₴0");
-    await waitFor(() => expect(api.insights).toHaveBeenCalled());
-    await act(async () => undefined);
-    expect(drawnOrder().filter((id) => id.startsWith("capital-row-") && !id.includes("value"))).toEqual(["capital-row-until"]);
+
+    it("the line is drawn once the width is known: one stretch through the month's days, the dot on the last", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      expect(screen.queryByTestId("capital-line")).toBeNull();
+      await layCanvas();
+      expect(line()).toBe("days:4 runs:own4 selected:null");
+    });
+
+    it("a fall is said with a real minus in the quiet text colour: not red, not sand", async () => {
+      const days = [capitalDayFixture("2026-10-03", 21_550_000), capitalDayFixture(TODAY, 21_240_000)];
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(days) }));
+      expect(await screen.findByTestId("capital-change")).toHaveTextContent("−₴3,100 за месяц");
+      expect(colorOf(screen.getByTestId("capital-change-amount"))).toBeUndefined();
+      expect(colorOf(screen.getByTestId("capital-change"))).toBe(color.fg.muted);
+    });
+
+    it("with no row on the period's first day no change is said at all, and the line keeps its place", async () => {
+      const days = [capitalDayFixture("2026-10-15", 19_800_000), capitalDayFixture(TODAY, 21_240_000)];
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(days) }));
+      const change = await screen.findByTestId("capital-change");
+      expect(change).toHaveTextContent("");
+      expect(screen.queryByText(/за месяц/)).toBeNull();
+      expect(screen.getByTestId("capital-head").props.accessibilityLabel).toBe("Мои деньги ₴212,400");
+      expect(StyleSheet.flatten(change.props.style).minHeight).toBe(tokens.type.label.lineHeight);
+    });
+
+    it("only today's row: the dot alone at the right end, its date under it, no line and no change", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf([capitalDayFixture(TODAY, 21_240_000)]) }));
+      const chart = await screen.findByTestId("capital-chart");
+      expect(chart.props.accessibilityLabel).toBe("Мои деньги на 2 ноя: ₴212,400.");
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("");
+      expect(screen.getByTestId("capital-axis-to", HIDDEN)).toHaveTextContent("2 ноя");
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("");
+      await layCanvas();
+      expect(line()).toBe("days:1 runs: selected:null");
+    });
+  });
+
+  describe("a finger on the chart", () => {
+    it("shows the nearest day that has a row — its date and sum — moves along the days sideways, and goes away when lifted", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      const canvas = await layCanvas();
+      expect(screen.queryByTestId("capital-tip", HIDDEN)).toBeNull();
+      // Nearer to 15 October (at 130) than to the 3rd (at 10) or the 26th (at 240).
+      await touch(canvas, "responderGrant", 150);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("15 окт");
+      expect(screen.getByTestId("capital-tip-sum", HIDDEN)).toHaveTextContent("₴198,000");
+      expect(line()).toBe("days:4 runs:own4 selected:1");
+      // Still a tap: the page may take the touch.
+      expect(canvas.props.onResponderTerminationRequest()).toBe(true);
+      await touch(canvas, "responderMove", 230);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("26 окт");
+      expect(screen.getByTestId("capital-tip-sum", HIDDEN)).toHaveTextContent("₴215,500");
+      // Moving along the days holds the touch: the page does not scroll under the finger.
+      expect(canvas.props.onResponderTerminationRequest()).toBe(false);
+      await touch(canvas, "responderMove", 400);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("2 ноя");
+      await touch(canvas, "responderRelease");
+      expect(screen.queryByTestId("capital-tip", HIDDEN)).toBeNull();
+      expect(line()).toBe("days:4 runs:own4 selected:null");
+    });
+
+    it("does not fight the page: a move up or down gives the touch to the scroll and the pull, and the note goes away", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      const canvas = await layCanvas();
+      await touch(canvas, "responderGrant", 150);
+      expect(screen.getByTestId("capital-tip", HIDDEN)).toBeTruthy();
+      await touch(canvas, "responderMove", 152, 30);
+      expect(screen.queryByTestId("capital-tip", HIDDEN)).toBeNull();
+      expect(canvas.props.onResponderTerminationRequest()).toBe(true);
+      // Whatever the finger does next, this touch is the page's.
+      await touch(canvas, "responderMove", 240, 30);
+      expect(screen.queryByTestId("capital-tip", HIDDEN)).toBeNull();
+      await touch(canvas, "responderTerminate");
+      expect(line()).toBe("days:4 runs:own4 selected:null");
+    });
+
+    it("the note takes no touch and is hidden from VoiceOver, which has the chart's own sentence", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      const canvas = await layCanvas();
+      await touch(canvas, "responderGrant", 150);
+      const tip = screen.getByTestId("capital-tip", HIDDEN);
+      expect(tip.props.pointerEvents).toBe("none");
+      expect(tip.props.accessibilityElementsHidden).toBe(true);
+      expect(screen.queryByTestId("capital-tip")).toBeNull();
+      expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toMatch(/^Мои деньги с 3 окт по 2 ноя/);
+    });
+  });
+
+  describe("restored days are an estimate (К2)", () => {
+    const restored = () => history().map((d) => (d.date < "2026-10-26" ? { ...d, restored: true, carried: ["binance"] } : d));
+
+    it("their stretch of the line is drawn apart from the server's own days, and the chart says so aloud", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(restored()) }));
+      await layCanvas();
+      // 3 and 15 October are restored: the stretch up to the 26th is an estimate, the rest the server's own.
+      expect(line()).toBe("days:4 runs:estimate3,own2 selected:null");
+      expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 3 окт по 2 ноя: было ₴204,200, стало ₴212,400. Часть дней — оценка.");
+    });
+
+    it("a touched restored day is marked «оценка»; a day of the server's own is not", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(restored()) }));
+      const canvas = await layCanvas();
+      await touch(canvas, "responderGrant", 150);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("15 окт · оценка");
+      await touch(canvas, "responderMove", 240);
+      expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("26 окт");
+    });
+
+    it("a change counted from a restored day says it is an estimate, in one phrase", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(restored()) }));
+      expect(await screen.findByTestId("capital-change")).toHaveTextContent("+₴8,200 за месяц · оценка");
+      expect(screen.getByTestId("capital-head").props.accessibilityLabel).toBe("Мои деньги ₴212,400, +₴8,200 за месяц · оценка");
+      // Over the week both days are the server's own.
+      await fireEvent.press(period("Неделя"));
+      await waitFor(() => expect(screen.getByTestId("capital-change")).toHaveTextContent("−₴3,100 за неделю"));
+      expect(screen.queryByText(/оценка/)).toBeNull();
+    });
+  });
+
+  describe("the period switch", () => {
+    it("asks for the week and draws it from the rows already here while the answer is on its way", async () => {
+      let release: (dto: CapitalDto) => void = noop;
+      const first = capitalOf(history());
+      const capital = jest.fn((from: string, to: string) => (from === "2026-10-03" ? first(from, to) : new Promise<CapitalDto>((done) => (release = done))));
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
+      await layCanvas();
+      await fireEvent.press(period("Неделя"));
+      expect(period("Неделя").props.accessibilityState.selected).toBe(true);
+      expect(capital).toHaveBeenLastCalledWith("2026-10-26", TODAY);
+      // Still the capital, from the month's rows: no skeleton and not the old screen.
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("−₴3,100 за неделю");
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("26 окт");
+      expect(line()).toBe("days:2 runs:own2 selected:null");
+      await act(async () => release({ days: [capitalDayFixture("2026-10-26", 21_000_000), capitalDayFixture("2026-10-30", 21_100_000), capitalDayFixture(TODAY, 21_240_000)] }));
+      await waitFor(() => expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴2,400 за неделю"));
+      expect(line()).toBe("days:3 runs:own3 selected:null");
+    });
+
+    it("a period whose request fails leaves the screen on the rows it had", async () => {
+      const first = capitalOf(history());
+      const capital = jest.fn(async (from: string, to: string) => {
+        if (from !== "2026-10-03") throw new ApiError(500);
+        return first(from, to);
+      });
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
+      await screen.findByTestId("capital-head");
+      await fireEvent.press(period("Неделя"));
+      await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-26", TODAY));
+      await act(async () => undefined);
+      expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(screen.queryByText("Сегодня можно")).toBeNull();
+    });
+  });
+
+  describe("the rows", () => {
+    it("the mockup's numbers: ₴16,000 free over 8 days leaves a reserve of ₴0, and the row still says ₴16,000; its sheet keeps its own figure", async () => {
+      const state: DailyStateDto = { ...todayFixture().state, daysLeft: 8, free: 1_600_000, dailyLimit: 200_000, leftToday: 200_000, level: 1 };
+      const runway = { ...todayFixture().runway!, reserve: 0, events: [] };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway, upcoming: [] })), capital: capitalOf(history()) }));
+      expect(await screen.findByRole("button", { name: "Свободно до дохода: ₴16,000. До 7 ноя · платежи учтены" })).toBeTruthy();
+      expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
+      await fireEvent.press(screen.getByTestId("capital-row-until"));
+      // The sheet says what is left by the income if the limit is held, in its own exact words.
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByLabelText("До дохода 8 дней. ₴0 к доходу, 7 ноя.")).toBeTruthy();
+      expect(sheet.getByText("Сегодня можно ₴2,000, из ₴2,000 на день")).toBeTruthy();
+    });
+
+    it("a little over the limit today is not a shortage: the reserve is below zero, the row is not sand", async () => {
+      const state: DailyStateDto = { ...todayFixture().state, free: 1_550_000 };
+      const runway = { ...todayFixture().runway!, reserve: -50_000 };
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state, runway })), capital: capitalOf(history()) }));
+      expect(await screen.findByText("Свободно до дохода")).toBeTruthy();
+      expect(screen.getByTestId("capital-row-value-until")).toHaveTextContent("₴15,500");
+      expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.fg.default);
+      expect(screen.queryByText(/Не хватает/)).toBeNull();
+    });
+
+    it("the nearest payment is said by its day: tomorrow, today", async () => {
+      const due = (dueOn: string) => {
+        const upcoming = [{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn, kind: "obligation", currency: "UAH" }];
+        const runway = { ...todayFixture().runway!, events: [{ id: "1", date: dueOn, name: "Квартплата", amount: 1_700_000 }] };
+        return fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) });
+      };
+      const tomorrow = await renderWith(<Today onOpenActivity={noop} />, due("2026-11-03"));
+      expect(await screen.findByTestId("capital-row-note-payments")).toHaveTextContent("Ближайший — завтра");
+      await tomorrow.unmount();
+      await renderWith(<Today onOpenActivity={noop} />, due(TODAY));
+      expect(await screen.findByTestId("capital-row-note-payments")).toHaveTextContent("Ближайший — сегодня");
+    });
+
+    it("no runway (an older «Сегодня»): no row about the payments; the first row stays, and its sheet is the limit's row alone", async () => {
+      const old = todayFixture();
+      delete old.runway;
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => old), capital: capitalOf(history()) }));
+      await screen.findByTestId("capital-row-month");
+      expect(rowKeys()).toEqual(["capital-row-until", "capital-row-month"]);
+      expect(screen.getByTestId("capital-row-note-until")).toHaveTextContent("Платежи учтены");
+      await fireEvent.press(screen.getByTestId("capital-row-until"));
+      expect(await screen.findByTestId("limit-row")).toBeTruthy();
+      expect(screen.queryByTestId("until-income")).toBeNull();
+    });
+
+    it("first days, nothing planned and nothing spent: the figure and the chart, and only the first row", async () => {
+      const runway = { ...todayFixture().runway!, events: [] };
+      const api = fakeApi({
+        today: jest.fn(async () => todayFixture({ upcoming: [], runway })),
+        insights: jest.fn(async () => insightsFixture({ spent: 0, categories: [] })),
+        capital: capitalOf([capitalDayFixture(TODAY, 0)]),
+      });
+      await renderWith(<Today onOpenActivity={noop} />, api);
+      expect(await screen.findByTestId("capital-total")).toHaveTextContent("₴0");
+      await waitFor(() => expect(api.insights).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(rowKeys()).toEqual(["capital-row-until"]);
+    });
   });
 
   describe("the shortage", () => {
@@ -243,14 +381,14 @@ describe("Today with the capital (К3)", () => {
 
     it("the first row says what is missing, in sand; nothing on the screen is red", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => short()), capital: capitalOf(history()) }));
-      const row = await screen.findByRole("button", { name: "Не хватает до дохода: ₴11,970" });
+      const row = await screen.findByRole("button", { name: "Не хватает до дохода: ₴11,970. До 7 ноя · платежи учтены" });
       expect(within(row).getByText("Не хватает до дохода")).toBeTruthy();
       expect(colorOf(screen.getByTestId("capital-row-value-until"))).toBe(color.limit.low);
       expect(screen.queryByText("Свободно до дохода")).toBeNull();
       expect(screen.queryByText(/−₴11,970/)).toBeNull();
     });
 
-    it("the row opens the «До дохода» section as it is: «не хватает», the plan's row, and the day's amount as a hint", async () => {
+    it("the row opens the «До дохода» section as it is: «не хватает», the plan's row, and the day's limit", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => short()), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
       const sheet = within(await screen.findByTestId("sheet-panel"));
@@ -258,7 +396,7 @@ describe("Today with the capital (К3)", () => {
       expect(sheet.getByTestId("until-income")).toBeTruthy();
       expect(sheet.getByText("не хватает")).toBeTruthy();
       expect(sheet.getByRole("button", { name: "План до дохода: ₴450 в день" })).toBeTruthy();
-      expect(sheet.getByText("около ₴450 в день")).toBeTruthy();
+      expect(sheet.getByText("Сегодня можно ₴450, из ₴450 на день")).toBeTruthy();
     });
 
     it("a plan not confirmed yet is asked for by the line of action, between the period switch and the rows", async () => {
@@ -274,8 +412,63 @@ describe("Today with the capital (К3)", () => {
     });
   });
 
-  describe("the rows open their sections in a sheet", () => {
-    it("«Свободно до дохода»: the figure with its caption, the chart, and «около ₴N в день» that leads to how the limit is counted", async () => {
+  describe("the transition to the nearest payments", () => {
+    it("«Платежи до дохода» leads to the upcoming payments («Впереди»), and opens no sheet", async () => {
+      const onOpenPayments = jest.fn();
+      const onOpenPlan = jest.fn();
+      await renderWith(<Today onOpenActivity={noop} onOpenPlan={onOpenPlan} onOpenPayments={onOpenPayments} />, fakeApi({ capital: capitalOf(history()) }));
+      await fireEvent.press(await screen.findByTestId("capital-row-payments"));
+      expect(onOpenPayments).toHaveBeenCalledTimes(1);
+      expect(onOpenPlan).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("sheet-panel")).toBeNull();
+      expect(screen.queryByTestId("payments-section")).toBeNull();
+    });
+
+    it("the other two rows do not leave the screen: they open their sheets", async () => {
+      const onOpenPayments = jest.fn();
+      await renderWith(<Today onOpenActivity={noop} onOpenPayments={onOpenPayments} />, fakeApi({ capital: capitalOf(history()) }));
+      await fireEvent.press(await screen.findByTestId("capital-row-until"));
+      expect(await screen.findByTestId("until-income")).toBeTruthy();
+      expect(onOpenPayments).not.toHaveBeenCalled();
+    });
+
+    it("with nowhere to lead (the screen alone) the row opens the payments' sheet; a payment pressed there opens «Оплачено» in the sheet's place", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      await fireEvent.press(await screen.findByTestId("capital-row-payments"));
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByText("Платежи до дохода")).toBeTruthy();
+      const section = within(sheet.getByTestId("payments-section"));
+      await fireEvent.press(section.getByRole("button", { name: /Квартплата.*отметить оплату/ }));
+      await waitFor(() => expect(screen.queryByTestId("payments-section")).toBeNull());
+      // «Оплачено» for that payment: its name as the title, the amount and the day under it.
+      expect(await screen.findByText(/^₴17,000 · /)).toBeTruthy();
+    });
+
+    it("several payments due today: the line of action opens the payments' sheet, where each can be marked paid", async () => {
+      const upcoming = [
+        { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
+        { id: "2", name: "Интернет", amount: 30_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
+      ];
+      const runway = {
+        ...todayFixture().runway!,
+        events: [
+          { id: "1", date: TODAY, name: "Квартплата", amount: 1_700_000 },
+          { id: "2", date: TODAY, name: "Интернет", amount: 30_000 },
+        ],
+      };
+      const onOpenPayments = jest.fn();
+      await renderWith(
+        <Today onOpenActivity={noop} onOpenPayments={onOpenPayments} />,
+        fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) }),
+      );
+      await fireEvent.press(await screen.findByText("Сегодня 2 платежа: ₴17,300"));
+      expect(await screen.findByTestId("payments-section")).toBeTruthy();
+      expect(onOpenPayments).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the other rows' sheets", () => {
+    it("«Свободно до дохода»: the figure with its caption, the chart, and the day's limit in the arc's own words, which leads to how it is counted", async () => {
       const parts: NonNullable<DailyStateDto["parts"]> = { own: 2_370_000, taxReserve: 170_000, obligationsDue: 1_700_000, goalDue: 0, borrowed: 0, free: 500_000, daysLeft: 5, share: 100_000, rule: "share", dailyLimit: 100_000 };
       const state: DailyStateDto = { ...todayFixture().state, daysLeft: 5, parts };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), capital: capitalOf(history()) }));
@@ -283,45 +476,41 @@ describe("Today with the capital (К3)", () => {
       const sheet = within(await screen.findByTestId("sheet-panel"));
       expect(sheet.getByText("к доходу, 7 ноя")).toBeTruthy();
       expect(sheet.getByTestId("runway-chart")).toBeTruthy();
-      const hint = sheet.getByTestId("daily-hint");
-      expect(hint).toHaveTextContent("около ₴1,000 в день");
-      // The server explains the limit: the hint is a button, and «Как посчитан лимит» takes this sheet's place.
-      expect(hint.props.accessibilityRole).toBe("button");
-      expect(hint.props.accessibilityHint).toBe("Открывает расчёт лимита");
-      await fireEvent.press(hint);
+      const row = sheet.getByTestId("limit-row");
+      expect(row).toHaveTextContent("Сегодня можно ₴720, из ₴1,000 на день");
+      expect(row.props.accessibilityLabel).toBe("Сегодня можно ₴720, из ₴1,000 на день");
+      // The server explains the limit: «Как посчитан лимит» takes this sheet's place, and leads on to the calendar.
+      expect(row.props.accessibilityHint).toBe("Открывает расчёт лимита");
+      await fireEvent.press(row);
       expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
       expect(screen.queryByTestId("until-income")).toBeNull();
     });
 
-    it("an older server does not explain the limit: «около ₴N в день» is plain text; with no limit it is not written", async () => {
-      const view = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+    it("the limit and the calendar have a way from the screen on every day: with no explanation of the limit, and with no limit at all, the row opens the calendar", async () => {
+      // An older server does not explain the limit.
+      const view = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ streak: 3 })), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
-      const hint = await screen.findByTestId("daily-hint");
-      expect(hint).toHaveTextContent("около ₴1,000 в день");
-      expect(hint.props.accessibilityRole).toBeUndefined();
+      const row = await screen.findByTestId("limit-row");
+      expect(row).toHaveTextContent("Сегодня можно ₴720, из ₴1,000 на день");
+      expect(row.props.accessibilityHint).toBe("Открывает календарь. Серия: 3 дня в лимите");
+      await fireEvent.press(row);
+      expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
       await view.unmount();
 
-      const state: DailyStateDto = { ...todayFixture().state, dailyLimit: 0, leftToday: 0, level: 0 };
+      // A day with no limit: why there is none and what was spent, as the arc said; the calendar is one touch away.
+      const parts: NonNullable<DailyStateDto["parts"]> = { own: 0, taxReserve: 0, obligationsDue: 0, goalDue: 0, borrowed: 0, free: 0, daysLeft: 5, share: 0, rule: "floor", dailyLimit: 0 };
+      const state: DailyStateDto = { ...todayFixture().state, dailyLimit: 0, leftToday: -25_000, level: 0, parts };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
-      await screen.findByTestId("until-income");
-      expect(screen.queryByTestId("daily-hint")).toBeNull();
+      const none = await screen.findByTestId("limit-row");
+      expect(within(none).getByText("Сегодня можно ₴0. До следующего дохода свободных денег нет.")).toBeTruthy();
+      expect(within(none).getByText("Потрачено ₴250")).toBeTruthy();
+      expect(none.props.accessibilityHint).toBe("Открывает календарь");
+      await fireEvent.press(none);
+      expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
     });
 
-    it("«Платежи до дохода»: the payments' section; a payment pressed there opens «Оплачено» in the sheet's place", async () => {
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
-      await fireEvent.press(await screen.findByTestId("capital-row-payments"));
-      const sheet = within(await screen.findByTestId("sheet-panel"));
-      expect(sheet.getByText("Платежи до дохода")).toBeTruthy();
-      const section = within(sheet.getByTestId("payments-section"));
-      expect(section.getByText("Квартплата")).toBeTruthy();
-      await fireEvent.press(section.getByRole("button", { name: /Квартплата.*отметить оплату/ }));
-      await waitFor(() => expect(screen.queryByTestId("payments-section")).toBeNull());
-      // «Оплачено» for that payment: its name as the title, the amount and the day under it.
-      expect(await screen.findByText(/^₴17,000 · /)).toBeTruthy();
-    });
-
-    it("«Потрачено в ноябре»: the month's section, which leads to «Итоги»", async () => {
+    it("«Потрачено в этом месяце»: the month's section, which leads to «Итоги»", async () => {
       const onOpenInsights = jest.fn();
       await renderWith(<Today onOpenActivity={noop} onOpenInsights={onOpenInsights} />, fakeApi({ capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-month"));
@@ -333,49 +522,147 @@ describe("Today with the capital (К3)", () => {
     });
   });
 
-  it("the figure opens «Из чего состоит»: the server's parts that are not zero, the loans with a minus, the credit as a quiet reference, the server's total", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
-    await fireEvent.press(await screen.findByTestId("capital-head"));
-    const sheet = within(await screen.findByTestId("sheet-panel"));
-    expect(sheet.getByText("Из чего состоит")).toBeTruthy();
-    const parts = within(sheet.getByTestId("capital-parts"));
-    expect(parts.getByLabelText("Карты: −₴10,000, в том числе долг по кредитке ₴10,000")).toBeTruthy();
-    expect(parts.getByLabelText("ФОП: ₴62,400")).toBeTruthy();
-    expect(parts.getByLabelText("Binance: ₴40,000")).toBeTruthy();
-    expect(parts.getByLabelText("Наличные: ₴20,000")).toBeTruthy();
-    expect(parts.getByLabelText("Отложено: ₴105,000")).toBeTruthy();
-    expect(parts.getByLabelText("Займы: −₴5,000")).toBeTruthy();
-    expect(parts.getByLabelText("Капитал: ₴212,400")).toBeTruthy();
-    expect(parts.getByText("в том числе долг по кредитке ₴10,000")).toBeTruthy();
+  describe("«Из чего состоит»", () => {
+    it("the figure opens the server's parts that are not zero, the loans with a minus, the credit as a quiet reference, and the server's total named as after the debts", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+      await fireEvent.press(await screen.findByTestId("capital-head"));
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByText("Из чего состоит")).toBeTruthy();
+      // The figure is the day's own: no date under the title.
+      expect(sheet.queryByText(/^на /)).toBeNull();
+      const parts = within(sheet.getByTestId("capital-parts"));
+      expect(parts.getByLabelText("Карты: −₴10,000, в том числе долг по кредитке ₴10,000")).toBeTruthy();
+      expect(parts.getByLabelText("ФОП: ₴62,400")).toBeTruthy();
+      expect(parts.getByLabelText("Binance: ₴40,000")).toBeTruthy();
+      expect(parts.getByLabelText("Наличные: ₴20,000")).toBeTruthy();
+      expect(parts.getByLabelText("Отложено: ₴105,000")).toBeTruthy();
+      expect(parts.getByLabelText("Займы: −₴5,000")).toBeTruthy();
+      expect(parts.getByLabelText("Итого с учётом долгов: ₴212,400")).toBeTruthy();
+      expect(parts.getByText("в том числе долг по кредитке ₴10,000")).toBeTruthy();
+    });
+
+    it("parts that are zero are not listed", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf([capitalDayFixture(TODAY, 500_000)]) }));
+      await fireEvent.press(await screen.findByTestId("capital-head"));
+      const parts = within(await screen.findByTestId("capital-parts"));
+      expect(parts.getByLabelText("Карты: ₴5,000")).toBeTruthy();
+      for (const gone of ["ФОП", "Binance", "Наличные", "Отложено", "Займы"]) expect(parts.queryByText(gone)).toBeNull();
+      expect(parts.queryByText(/долг по кредитке/)).toBeNull();
+    });
   });
 
-  it("parts that are zero are not listed", async () => {
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf([capitalDayFixture(TODAY, 500_000)]) }));
-    await fireEvent.press(await screen.findByTestId("capital-head"));
-    const parts = within(await screen.findByTestId("capital-parts"));
-    expect(parts.getByLabelText("Карты: ₴5,000")).toBeTruthy();
-    for (const gone of ["ФОП", "Binance", "Наличные", "Отложено", "Займы"]) expect(parts.queryByText(gone)).toBeNull();
-    expect(parts.queryByText(/долг по кредитке/)).toBeNull();
-  });
-
-  it("several payments due today: the line of action opens the payments' sheet", async () => {
-    const upcoming = [
-      { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
-      { id: "2", name: "Интернет", amount: 30_000, dueOn: TODAY, kind: "obligation", currency: "UAH" },
-    ];
-    const runway = {
-      ...todayFixture().runway!,
-      events: [
-        { id: "1", date: TODAY, name: "Квартплата", amount: 1_700_000 },
-        { id: "2", date: TODAY, name: "Интернет", amount: 30_000 },
-      ],
+  describe("no fresh snapshot: the last known sum, with its own date", () => {
+    /** «Сегодня» of 2 November is on the screen; the next answer is for 3 November, and the capital for that day is `answer`'s. */
+    const nextDay = async (answer: () => Promise<CapitalDto | null>) => {
+      const first = capitalOf(history());
+      const capital = jest.fn((from: string, to: string) => (to === TODAY ? first(from, to) : answer()));
+      const today = jest.fn(async () => todayFixture());
+      const api = fakeApi({ today, capital });
+      await renderWith(<Today onOpenActivity={noop} />, api);
+      await screen.findByTestId("capital-head");
+      expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      today.mockResolvedValue(todayFixture({ date: "2026-11-03" }));
+      await act(async () => screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh());
+      await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-04", "2026-11-03"));
+      return api;
     };
-    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming, runway })), capital: capitalOf(history()) }));
-    await fireEvent.press(await screen.findByText("Сегодня 2 платежа: ₴17,300"));
-    expect(await screen.findByTestId("payments-section")).toBeTruthy();
+    const pull = () => act(async () => screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh());
+    const hung = () => new Promise<never>(() => undefined);
+
+    it("the new day's capital is still on its way: the last sum stays, named «на 2 ноя», until the new one arrives", async () => {
+      let release: (dto: CapitalDto) => void = noop;
+      await nextDay(() => new Promise<CapitalDto>((done) => (release = done)));
+      expectDated("2 ноя", "₴212,400");
+      // The change is of the span that ends on that date: 3 October – 2 November, both rows known.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴8,200 за месяц");
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("3 окт");
+      expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
+      await act(async () => release({ days: [...history(), capitalDayFixture("2026-11-03", 21_500_000)] }));
+      await waitFor(() => expect(screen.getByTestId("capital-total")).toHaveTextContent("₴215,000"));
+      expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+      expect(screen.getByTestId("capital-axis-to", HIDDEN)).toHaveTextContent("3 ноя");
+    });
+
+    it("the new day's request failed: the last sum stays under its date — not the old screen, and not as today's", async () => {
+      await nextDay(() => Promise.reject(new ApiError(500)));
+      await act(async () => undefined);
+      expectDated("2 ноя", "₴212,400");
+      expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 3 окт по 2 ноя: было ₴204,200, стало ₴212,400.");
+      // What it is made of is that day's too, and says so.
+      await fireEvent.press(screen.getByTestId("capital-head"));
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByText("на 2 ноя")).toBeTruthy();
+      expect(sheet.getByLabelText("Итого с учётом долгов: ₴212,400")).toBeTruthy();
+    });
+
+    it("failed, then a pull whose request hangs, then another that fails: on every one of them the sum keeps its date", async () => {
+      let answer: () => Promise<CapitalDto | null> = () => Promise.reject(new ApiError(500));
+      const api = await nextDay(() => answer());
+      await act(async () => undefined);
+      expectDated("2 ноя", "₴212,400");
+      const calls = api.capital.mock.calls.length;
+
+      answer = hung;
+      await pull();
+      await waitFor(() => expect(api.capital.mock.calls.length).toBeGreaterThan(calls));
+      expectDated("2 ноя", "₴212,400");
+
+      // Coming back to the app asks again; nothing changes what is said.
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expectDated("2 ноя", "₴212,400");
+      focusManager.setFocused(undefined);
+    });
+
+    it("the server answered and has no row for the new day yet: the latest row it has, under its date; a later pull changes nothing", async () => {
+      const api = await nextDay(async () => ({ days: history().filter((d) => d.date >= "2026-10-04") }));
+      await act(async () => undefined);
+      expectDated("2 ноя", "₴212,400");
+      // The answer's span starts on 4 October: there is no row for 3 October in it, so no change is counted.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("");
+      await pull();
+      await waitFor(() => expect(api.today).toHaveBeenCalledTimes(3));
+      expectDated("2 ноя", "₴212,400");
+    });
+
+    it("the first answer of all has no row for today: the latest it has, under its date", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history().slice(0, 4)) }));
+      await screen.findByTestId("capital-head");
+      expectDated("26 окт", "₴215,500");
+      // The span is the month that ends on 26 October; its first day has no row.
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("");
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("3 окт");
+    });
+
+    it("a cold start from the cache on a later day: yesterday's «Сегодня» and capital are drawn as they were, and once «Сегодня» names the new day the sum is dated", async () => {
+      const client = makeClient();
+      client.setQueryData(["today"], todayFixture());
+      // As the cache stores it: the default period's rows, without their items.
+      client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
+      let release: (dto: TodayDto) => void = noop;
+      const today = jest.fn(() => new Promise<TodayDto>((done) => (release = done)));
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today, capital: jest.fn(hung) }), client);
+      // Before any answer: the screen of the cached day, whole.
+      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+      expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴8,200 за месяц");
+      expect(screen.queryByTestId("today-skeleton")).toBeNull();
+      await act(async () => release(todayFixture({ date: "2026-11-03" })));
+      await waitFor(() => expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги на 2 ноя"));
+      expectDated("2 ноя", "₴212,400");
+    });
+
+    it("the device kept the capital of an earlier day than the «Сегодня» it kept: the sum is dated from the first frame", async () => {
+      const client = makeClient();
+      client.setQueryData(["today"], todayFixture({ date: "2026-11-03" }));
+      client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(hung), capital: jest.fn(hung) }), client);
+      expectDated("2 ноя", "₴212,400");
+    });
   });
 
-  describe("without the capital the screen is the one it was", () => {
+  describe("the arc screen is the fallback only when no capital was ever received", () => {
     const old = async () => {
       expect(await screen.findByText("Сегодня можно")).toBeTruthy();
       expect(screen.getByTestId("limit-section")).toBeTruthy();
@@ -384,7 +671,7 @@ describe("Today with the capital (К3)", () => {
       expect(screen.queryByTestId("capital-head")).toBeNull();
       expect(screen.queryByTestId("capital-chart")).toBeNull();
       expect(screen.queryByTestId("capital-periods")).toBeNull();
-      expect(screen.queryByText("Капитал")).toBeNull();
+      expect(screen.queryByText(/Мои деньги/)).toBeNull();
     };
 
     it("an older server has no `GET /capital`", async () => {
@@ -394,7 +681,7 @@ describe("Today with the capital (К3)", () => {
       expect(api.capital).toHaveBeenCalledTimes(1);
     });
 
-    it("the capital's request failed", async () => {
+    it("the first request failed and nothing is in memory or on the device", async () => {
       await renderWith(
         <Today onOpenActivity={noop} />,
         fakeApi({
@@ -406,14 +693,12 @@ describe("Today with the capital (К3)", () => {
       await old();
     });
 
-    it("the server has no row for today yet", async () => {
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history().slice(0, 4)) }));
+    it("the server has no rows at all yet", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: jest.fn(async () => ({ days: [] })) }));
       await old();
     });
-  });
 
-  describe("a screen that can be drawn is never replaced by the skeleton", () => {
-    it("«Сегодня» is here and the capital is still on its way (a slow or hung request): the screen it was is drawn at once, and gives way when the capital arrives", async () => {
+    it("the first answer is still on its way (a slow or hung request): the arc screen is drawn at once, never the skeleton, and gives way when the capital arrives", async () => {
       let release: (dto: CapitalDto) => void = noop;
       const capital = jest.fn(() => new Promise<CapitalDto>((done) => (release = done)));
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
@@ -428,53 +713,19 @@ describe("Today with the capital (К3)", () => {
       expect(await screen.findByTestId("capital-head")).toBeTruthy();
       expect(screen.queryByText("Сегодня можно")).toBeNull();
     });
+  });
 
-    it("a cold start with «Сегодня» and the capital both in the cache draws the capital screen at once, before any answer", async () => {
-      const client = makeClient();
-      client.setQueryData(["today"], todayFixture());
-      // As the cache stores it: the default period's rows, without their items.
-      client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
-      const hung = () => new Promise<never>(() => undefined);
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(hung), capital: jest.fn(hung) }), client);
-      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
-      expect(screen.getByTestId("capital-change")).toHaveTextContent("+₴8,200 за 30 дней");
-      expect(screen.queryByTestId("today-skeleton")).toBeNull();
-      await fireEvent.press(screen.getByTestId("capital-head"));
-      expect(within(await screen.findByTestId("capital-parts")).getByLabelText("Капитал: ₴212,400")).toBeTruthy();
-    });
-
-    /** «Сегодня» of 2 November is on the screen; the next answer is for 3 November, and the capital for that day is held. */
-    const nextDay = async (answer: () => Promise<CapitalDto | null>) => {
-      const first = capitalOf(history());
-      const capital = jest.fn((from: string, to: string) => (to === TODAY ? first(from, to) : answer()));
-      const today = jest.fn(async () => todayFixture());
-      const api = fakeApi({ today, capital });
-      await renderWith(<Today onOpenActivity={noop} />, api);
-      await screen.findByTestId("capital-head");
-      today.mockResolvedValue(todayFixture({ date: "2026-11-03" }));
-      await act(async () => screen.getByTestId("today-scroll").props.refreshControl.props.onRefresh());
-      await waitFor(() => expect(capital).toHaveBeenCalledWith("2026-10-04", "2026-11-03"));
-      return api;
-    };
-
-    it("a new day begins while the screen is open: yesterday's capital stays on the screen until the new day's arrives", async () => {
-      let release: (dto: CapitalDto) => void = noop;
-      await nextDay(() => new Promise<CapitalDto>((done) => (release = done)));
-      expect(screen.getByTestId("capital-head")).toBeTruthy();
-      expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
-      expect(screen.queryByTestId("today-skeleton")).toBeNull();
-      expect(screen.queryByText("Сегодня можно")).toBeNull();
-      expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
-      await act(async () => release({ days: [...history(), capitalDayFixture("2026-11-03", 21_500_000)] }));
-      await waitFor(() => expect(screen.getByTestId("capital-total")).toHaveTextContent("₴215,000"));
-    });
-
-    it("the new day's capital did not come (the request failed, or the server has no row yet): the screen is the one it was, not yesterday's figure under today's name", async () => {
-      await nextDay(() => Promise.reject(new ApiError(500)));
-      expect(await screen.findByText("Сегодня можно")).toBeTruthy();
-      expect(screen.queryByTestId("capital-head")).toBeNull();
-      expect(screen.queryByTestId("today-skeleton")).toBeNull();
-    });
+  it("a cold start with «Сегодня» and the capital both in the cache draws the capital screen at once, before any answer", async () => {
+    const client = makeClient();
+    client.setQueryData(["today"], todayFixture());
+    client.setQueryData(["capital", "2026-10-03", TODAY], { days: history().map((d) => ({ ...d, items: [] })) });
+    const hung = () => new Promise<never>(() => undefined);
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(hung), capital: jest.fn(hung) }), client);
+    expect(screen.getByTestId("capital-title")).toHaveTextContent("Мои деньги");
+    expect(screen.getByTestId("capital-total")).toHaveTextContent("₴212,400");
+    expect(screen.queryByTestId("today-skeleton")).toBeNull();
+    await fireEvent.press(screen.getByTestId("capital-head"));
+    expect(within(await screen.findByTestId("capital-parts")).getByLabelText("Итого с учётом долгов: ₴212,400")).toBeTruthy();
   });
 
   it("whatever asks for «Сегодня» again after a change asks for the capital too: «Оплачено» for a payment", async () => {
