@@ -8,7 +8,7 @@ import { useCategoryList, useDismissObservation, useObservation, useTransactionF
 import { usePullRefresh } from "../usePullRefresh";
 import { dayHeader, formatSignedMoney, kyivDate, operationsText, periodLabel } from "../format";
 import { accountChoices, accountLabel, categoryLabel, categoryName, wantLabel } from "../labels";
-import { observationText } from "../dayPhrase";
+import { observationText } from "../observation";
 import { FiltersSheet, type Filters, type Period } from "../components/FiltersSheet";
 import { ErrorText } from "../components/ErrorText";
 import { Field } from "../components/Field";

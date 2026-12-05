@@ -1,11 +1,12 @@
+import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Pressable, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
-import type { CategoryDto, InsightsMonthDto } from "@hale/contracts";
+import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
 import { Insights } from "./Insights";
 import { fakeApi, insightsFixture, makeClient, passTime, renderWith } from "../testing";
 import { ApiError } from "../api/client";
-import { OBSERVATION_KEY, TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
+import { TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
 import { visitsText } from "../components/PlacesCard";
 
 const now = () => new Date("2026-11-16T10:00:00Z");
@@ -768,13 +769,13 @@ describe("Insights", () => {
       expect(screen.getByRole("button", { name: "Вернуть" })).toBeTruthy();
     });
 
-    it("the mark refreshes «Итоги» and the observation of «Сегодня»", async () => {
-      const client = makeClient();
-      client.setQueryData(OBSERVATION_KEY, { kind: "subscriptions", category: null, text: "x" });
+    it("the mark refreshes «Итоги» and today's observation, which names the subscriptions too", async () => {
       const api = remembering();
-      await open(api, client);
+      await open(api);
+      // «Итоги» watch the observation themselves (Н1д), so one that is no longer true is asked for again at once.
+      await waitFor(() => expect(api.observation).toHaveBeenCalledTimes(1));
       await fireEvent(row("Netflix"), "accessibilityAction", { nativeEvent: { actionName: "notSubscription" } });
-      await waitFor(() => expect(client.getQueryState(OBSERVATION_KEY)?.isInvalidated).toBe(true));
+      await waitFor(() => expect(api.observation).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(api.insights.mock.calls.length).toBeGreaterThan(1));
     });
 
@@ -979,6 +980,209 @@ describe("Insights", () => {
     it("the row shows when «желаемое» is all that was spent", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ spent: 100_000, wanted: 100_000 })) }));
       expect(await screen.findByRole("button", { name: "Для себя: ₴1,000" })).toBeTruthy();
+    });
+  });
+
+  describe("today's observation (В7, Н1д): one line over the month's figures", () => {
+    const month: ObservationDto = { kind: "spike", period: "month", category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-11-01", to: "2026-11-16" };
+    const week: ObservationDto = { ...month, period: "week", category: "groceries", spent: 214_000, usual: 140_000, from: "2026-11-10" };
+    const subs: ObservationDto = { kind: "subscriptions", period: null, category: null, spent: null, usual: null, amount: 51_900, from: "2026-11-16", to: "2026-11-22" };
+    const MONTH_TEXT = "Кафе и рестораны с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.";
+    const WEEK_TEXT = "Продукты за неделю ₴2,140. Обычно около ₴1,400.";
+    const SUBS_TEXT = "На этой неделе спишутся подписки: около ₴519.";
+    /** A server whose observation stays once it is marked shown, as the real one's does. */
+    const noticing = (o: ObservationDto, over: Parameters<typeof fakeApi>[0] = {}) =>
+      fakeApi({ observation: jest.fn(async () => o), observationShown: jest.fn(async () => o), ...over });
+    const line = () => screen.queryByTestId("insights-observation");
+
+    for (const [name, o, text] of [
+      ["a month's spike", month, MONTH_TEXT],
+      ["a week's spike", week, WEEK_TEXT],
+      ["the subscriptions to come", subs, SUBS_TEXT],
+    ] as const) {
+      it(`${name}: a button with the whole phrase, under the month and over its sum`, async () => {
+        await renderWith(<Insights now={now} />, noticing(o));
+        const button = await screen.findByRole("button", { name: text });
+        expect(button).toBe(screen.getByTestId("insights-observation"));
+        await screen.findByText("₴18,220");
+        const t = texts();
+        expect(t.indexOf(text)).toBeGreaterThan(t.indexOf("Ноябрь, 1–16"));
+        expect(t.indexOf(text)).toBeLessThan(t.indexOf("₴18,220"));
+      });
+    }
+
+    it("plain text with a quiet chevron, from the left as the rest of «Итоги»: no card, no accent colour", async () => {
+      await renderWith(<Insights now={now} />, noticing(month));
+      const row = StyleSheet.flatten((await screen.findByTestId("insights-observation")).props.style) as Record<string, unknown>;
+      expect(row.minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+      expect(row.justifyContent).toBe("flex-start");
+      expect(row.backgroundColor).toBeUndefined();
+      expect(row.borderWidth).toBeUndefined();
+      const words = StyleSheet.flatten(screen.getByText(MONTH_TEXT).props.style) as { color?: string; textAlign?: string };
+      expect(words.color).toBe(tokens.color.fg.default);
+      expect(words.textAlign).toBeUndefined();
+      expect(within(screen.getByTestId("insights-observation")).getByTestId("insights-observation-chevron")).toBeTruthy();
+    });
+
+    it("a spike opens its category over its own days, and is marked shown once a day", async () => {
+      const onOpenObservation = jest.fn();
+      const onOpenCategory = jest.fn();
+      const api = noticing(month);
+      const { client, unmount } = await renderWith(<Insights now={now} onOpenObservation={onOpenObservation} onOpenCategory={onOpenCategory} />, api);
+      await fireEvent.press(await screen.findByText(MONTH_TEXT));
+      expect(onOpenObservation).toHaveBeenCalledWith("cafe", "2026-11-01", "2026-11-16");
+      expect(onOpenCategory).not.toHaveBeenCalled();
+      await waitFor(() => expect(api.observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
+      // «Итоги» shown again the same day do not mark it again.
+      await unmount();
+      await renderWith(<Insights now={now} />, api, client);
+      await screen.findByText(MONTH_TEXT);
+      await act(async () => undefined);
+      expect(api.observationShown).toHaveBeenCalledTimes(1);
+    });
+
+    it("is marked shown only once the tab is the one on the screen: every tab is mounted at launch", async () => {
+      const api = noticing(month);
+      function Tab() {
+        const [focused, setFocused] = useState(false);
+        return (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel="открыть вкладку" onPress={() => setFocused(true)} />
+            <Insights now={now} focused={focused} />
+          </>
+        );
+      }
+      await renderWith(<Tab />, api);
+      await screen.findByText(MONTH_TEXT);
+      await act(async () => undefined);
+      expect(api.observationShown).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole("button", { name: "открыть вкладку" }));
+      await waitFor(() => expect(api.observationShown).toHaveBeenCalledTimes(1));
+      expect(screen.getByText(MONTH_TEXT)).toBeTruthy();
+    });
+
+    it("is about these days: a past month has no line, and coming back does not mark it again", async () => {
+      const api = noticing(month, { insights: jest.fn(async (m?: string) => (m === "2026-10" ? october() : insightsFixture())) });
+      await renderWith(<Insights now={now} />, api);
+      await screen.findByText(MONTH_TEXT);
+      await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+      await screen.findByText("потрачено · в сентябре ₴29,500");
+      expect(line()).toBeNull();
+      expect(screen.queryByText(MONTH_TEXT)).toBeNull();
+      await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+      expect(await screen.findByText(MONTH_TEXT)).toBeTruthy();
+      await act(async () => undefined);
+      expect(api.observationShown).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not look at «Сегодня»: a hard day there does not hide the line here", async () => {
+      const api = noticing(month);
+      await renderWith(<Insights now={now} />, api);
+      expect(await screen.findByText(MONTH_TEXT)).toBeTruthy();
+      expect(api.today).not.toHaveBeenCalled();
+    });
+
+    it("no observation today: no line and nothing marked", async () => {
+      const api = fakeApi();
+      await renderWith(<Insights now={now} />, api);
+      await screen.findByText("₴18,220");
+      await waitFor(() => expect(api.observation).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(line()).toBeNull();
+      expect(api.observationShown).not.toHaveBeenCalled();
+    });
+
+    it("a failed request for it: no line and no error words, the month as it is", async () => {
+      const observation = jest.fn(async () => {
+        throw new ApiError(500);
+      });
+      await renderWith(<Insights now={now} />, fakeApi({ observation }));
+      await screen.findByText("₴18,220");
+      await waitFor(() => expect(observation).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(line()).toBeNull();
+      expect(screen.queryByText(/Не получилось/)).toBeNull();
+    });
+
+    it("while it is still asked for: no line, and the month does not wait for it", async () => {
+      await renderWith(<Insights now={now} />, fakeApi({ observation: jest.fn(() => new Promise(() => undefined)) }));
+      expect(await screen.findByText("₴18,220")).toBeTruthy();
+      expect(line()).toBeNull();
+    });
+
+    it("an older server without «Итоги», or «Итоги» that did not load: no line over the words", async () => {
+      const older = await renderWith(<Insights now={now} />, noticing(month, { insights: jest.fn(async () => null) }));
+      await screen.findByText("Итоги появятся после обновления сервера.");
+      await act(async () => undefined);
+      expect(line()).toBeNull();
+      await older.unmount();
+      const failing = noticing(month, { insights: jest.fn().mockRejectedValue(new ApiError(500)) });
+      await renderWith(<Insights now={now} />, failing);
+      await screen.findByText("Не получилось загрузить итоги. Проверьте связь и попробуйте ещё раз.");
+      await act(async () => undefined);
+      expect(line()).toBeNull();
+      expect(failing.observationShown).not.toHaveBeenCalled();
+    });
+
+    it("an observation with nothing to say well (a month's spike in the month's first days): no line, not marked", async () => {
+      const early = () => new Date("2026-12-03T10:00:00Z");
+      const o: ObservationDto = { ...month, from: "2026-12-01", to: "2026-12-03" };
+      const api = noticing(o, { insights: jest.fn(async () => insightsFixture({ month: "2026-12", through: "2026-12-03", previous: { from: "2026-11-01", to: "2026-11-03" } })) });
+      await renderWith(<Insights now={early} />, api);
+      await screen.findByText("₴18,220");
+      await waitFor(() => expect(api.observation).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(line()).toBeNull();
+      expect(api.observationShown).not.toHaveBeenCalled();
+    });
+
+    it("another observation by the time it is marked (409): it is asked for again, and the line is not kept", async () => {
+      const observation = jest.fn().mockResolvedValueOnce(month).mockResolvedValue(null);
+      const observationShown = jest.fn(async () => {
+        throw new ApiError(409);
+      });
+      await renderWith(<Insights now={now} />, fakeApi({ observation, observationShown }));
+      await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
+      await waitFor(() => expect(observation).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(line()).toBeNull());
+      expect(screen.getByText("₴18,220")).toBeTruthy();
+    });
+
+    describe("the subscriptions to come", () => {
+      const dismiss = () => screen.queryByRole("button", { name: "Не показывать такое" });
+
+      it("open their list in a sheet, with the figures of «Итоги»; closing it keeps the line", async () => {
+        const onOpenObservation = jest.fn();
+        const api = noticing(subs, { insights: jest.fn(async () => insightsFixture({ subscriptions })) });
+        await renderWith(<Insights now={now} onOpenObservation={onOpenObservation} />, api);
+        await screen.findByText("₴18,220");
+        expect(dismiss()).toBeNull();
+        await fireEvent.press(await screen.findByText(SUBS_TEXT));
+        expect(await screen.findByRole("button", { name: "Не показывать такое" })).toBeTruthy();
+        expect(screen.getByText("₴1,886 в месяц · 6 подписок")).toBeTruthy();
+        expect(screen.getAllByTestId("subscription-row")).toHaveLength(6);
+        expect(onOpenObservation).not.toHaveBeenCalled();
+        await waitFor(() => expect(api.observationShown).toHaveBeenCalledWith({ kind: "subscriptions", category: null }));
+        await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+        await waitFor(() => expect(dismiss()).toBeNull());
+        expect(screen.getByText(SUBS_TEXT)).toBeTruthy();
+        expect(api.dismissObservation).not.toHaveBeenCalled();
+      });
+
+      it("«Не показывать такое» tells the server, closes the sheet and takes the line away", async () => {
+        const observation = jest.fn().mockResolvedValueOnce(subs).mockResolvedValue(null);
+        const api = fakeApi({ observation, observationShown: jest.fn(async () => subs), insights: jest.fn(async () => insightsFixture({ subscriptions })) });
+        await renderWith(<Insights now={now} />, api);
+        await fireEvent.press(await screen.findByText(SUBS_TEXT));
+        await fireEvent.press(await screen.findByRole("button", { name: "Не показывать такое" }));
+        expect(api.dismissObservation).toHaveBeenCalledWith({ kind: "subscriptions", category: null });
+        await waitFor(() => expect(dismiss()).toBeNull());
+        await waitFor(() => expect(line()).toBeNull());
+        expect(screen.queryByText(SUBS_TEXT)).toBeNull();
+        // The month and its own «Подписки» stay.
+        expect(screen.getByText("₴18,220")).toBeTruthy();
+        expect(tab("Подписки")).toBeTruthy();
+      });
     });
   });
 });

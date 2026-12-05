@@ -4,27 +4,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { TodayDto } from "@hale/contracts";
 import { dayPhrase, type PhraseAction } from "../dayPhrase";
-import {
-  useCategoryList,
-  useDismissObservation,
-  useInsights,
-  useMarkObservationShown,
-  useObservation,
-  useToday,
-} from "../api/queries";
+import { useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
 import { BadCaseCard } from "../components/BadCaseCard";
 import { LAYOUT } from "../components/layout";
 import { LimitCalendar } from "../components/LimitCalendar";
 import { LoansSheet } from "../components/LoansSheet";
 import { PaceSheet } from "../components/PaceSheet";
-import { SubscriptionsSheet } from "../components/SubscriptionsSheet";
 import { TodaySkeleton } from "../components/TodaySkeleton";
 import { BridgePlanRow } from "../components/today/BridgePlanRow";
 import { BridgeSheet } from "../components/today/BridgeSheet";
 import { DayPhraseRow } from "../components/today/DayPhraseRow";
 import { Freshness } from "../components/today/Freshness";
-import { LimitCard, isOverLimit } from "../components/today/LimitCard";
+import { LimitCard } from "../components/today/LimitCard";
 import { LimitSheet } from "../components/today/LimitSheet";
 import { LoadError } from "../components/today/LoadError";
 import { MonthSection } from "../components/today/MonthSection";
@@ -46,8 +38,6 @@ type TabKey = "until" | "payments" | "month";
 type Props = {
   /** Opens the operations; with a date, those of that one day. */
   onOpenActivity: (day?: string) => void;
-  /** Opens the operations on the category and days of the phrase's observation (task В7). */
-  onOpenObservation?: (category: string, from: string, to: string) => void;
   /** Opens the «План» tab, from «Ещё N» under the payments (task ЧЛ6); without it that row is plain text. */
   onOpenPlan?: () => void;
   /** Opens the «Итоги» tab, from the month's panel (tasks ЧЛ7, Н1б); without it that panel is plain. */
@@ -61,9 +51,9 @@ type Props = {
  * while their call runs, the payment being marked paid, the settings) and the figures more than one section reads.
  * Each section lives in its own file in `components/today/` and says its contract there.
  *
- * Under the sum stands at most one line (task Н1в): the phrase of the day, only on a day that asks for something or has
- * an observation; on an ordinary day nothing is written there. Under it stand three tabs (task Н1б) — «До дохода», «Платежи», the month — with one panel shown
- * at a time:
+ * Under the sum stands at most one line (task Н1в): the phrase of the day, only on a day that asks for something; on
+ * an ordinary day nothing is written there. Today's observation (В7) is not said here: it stands in «Итоги» (task
+ * Н1д). Under the line stand three tabs (task Н1б) — «До дохода», «Платежи», the month — with one panel shown at a time:
  * - A tab exists only when its section would draw something today: no runway (an older server) — no «До дохода»; no
  *   payments before the income — no «Платежи»; no «Итоги» or nothing spent — no month. With one tab the row is still
  *   drawn; with none there is no row and no panel.
@@ -72,11 +62,11 @@ type Props = {
  * - Choosing a tab plays no entrance: a panel drawn by a touch is simply there.
  * - The notes stand right under the panel, whatever tab is chosen.
  */
-export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
+export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
   const today = useToday();
-  // «Итоги» of the current month, for the month section (ЧЛ7) and the subscriptions' list of the phrase: one request
-  // for both. The screen never waits for it: no answer, a failed one or an older server's is just no month section.
+  // «Итоги» of the current month, for the month section (ЧЛ7). The screen never waits for it: no answer, a failed
+  // one or an older server's is just no month section.
   const insights = useInsights();
   const refetchInsights = insights.refetch;
   // A pull asks for the month again as well; the spinner follows «Сегодня» alone.
@@ -92,7 +82,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const entrance = useEntrance({ shown: today.data !== undefined, stamp: today.dataUpdatedAt, pulling: pull.refreshing, fetching: today.isFetching });
   const monthEntrance = useEntrance({ shown: insights.data != null, stamp: insights.dataUpdatedAt, pulling: pull.refreshing, fetching: insights.isFetching });
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
-  const [sheet, setSheet] = useState<"bridge" | "questions" | "calendar" | "loans" | "subscriptions" | "pace" | "limit" | null>(null);
+  const [sheet, setSheet] = useState<"bridge" | "questions" | "calendar" | "loans" | "pace" | "limit" | null>(null);
   const [paying, setPaying] = useState<TodayDto["upcoming"][number] | null>(null);
   // The tab the owner chose; null until a touch, and until then the first existing tab is the one shown.
   const [chosen, setChosen] = useState<TabKey | null>(null);
@@ -110,13 +100,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
     });
 
   const data = today.data;
-  // Today's observation (В7): said in the phrase only on a day with nothing more pressing. An older server has none.
-  const observation = useObservation();
   const categories = useCategoryList();
-  const markShown = useMarkObservationShown();
-  const dismissObservation = useDismissObservation();
-  // The subscriptions' list opens from the phrase with the figures «Итоги» show it with.
-  const subscriptions = insights.data?.subscriptions ?? null;
   // What the «Платежи» and the month's panels would draw, asked here only to know whether their tabs exist and what
   // the month is called: the panels ask the same pure functions for what they show.
   const hasPayments = useMemo(() => paymentsSection(data?.runway, data?.upcoming ?? [], data?.date ?? "") !== null, [data?.runway, data?.upcoming, data?.date]);
@@ -152,7 +136,6 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   }
 
   const { state } = data;
-  const over = isOverLimit(state);
   // The day the shortage mode came on, while it still runs on the limit it began with: what is already spent
   // is not set against the new one. Once the day's limit is the new one the server names none for tomorrow.
   const nextLimit = state.shortageStart?.nextLimit;
@@ -177,12 +160,6 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
     loansDue: data.loansDue,
     // Several payments due today are said in one phrase that opens the «Платежи» tab, when there is one.
     paymentsTab: hasPayments,
-    observation: observation.data,
-    categories,
-    // Tasks Я2, ЯМ1: on a hard day (the server sent the pace) or an overspent one the observation is not said, nor
-    // marked shown. With the note that the minus went over the bridge plan the pace line is left out, but that note
-    // carries the same bad news, so the day stays quiet.
-    quiet: data.pace !== undefined || over,
   });
   /** «Оплачено» for a payment of `upcoming`; one it does not list opens nothing. */
   const pay = (id: string) => setPaying(data.upcoming.find((p) => p.id === id) ?? null);
@@ -205,12 +182,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
   const act = (action: PhraseAction) => {
     if (action.kind === "pay") setPaying(action.payment);
     else if (action.kind === "payments") choose("payments");
-    else if (action.kind === "observation") {
-      const o = action.observation;
-      // A spike shows where it came from; the subscriptions are still to come, so their list, not past operations.
-      if (o.kind === "subscriptions") setSheet("subscriptions");
-      else if (o.category !== null) onOpenObservation?.(o.category, o.from, o.to);
-    } else setSheet(action.kind);
+    else setSheet(action.kind);
   };
 
   return (
@@ -230,7 +202,7 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
           onOpenParts={limitParts ? () => setSheet("limit") : undefined}
           entrance={entrance}
         />
-        {phrase && <DayPhraseRow phrase={phrase} date={data.date} onAct={act} markShown={markShown} />}
+        {phrase && <DayPhraseRow phrase={phrase} onAct={act} />}
         {/* With no runway (an older server) there is no «До дохода» tab to hold the plan's row: it stays here. */}
         {plan && !runway && <BridgePlanRow dailyLimit={plan.dailyLimit} onPress={plan.onOpen} />}
 
@@ -292,16 +264,6 @@ export function Today({ onOpenActivity, onOpenObservation, onOpenPlan, onOpenIns
         onLastAnswered={() => closeIfOpen("questions")}
         onOpenActivity={() => onOpenActivity()}
       />
-      {sheet === "subscriptions" && subscriptions && (
-        <SubscriptionsSheet
-          subscriptions={subscriptions}
-          onClose={closeSheet}
-          onDismiss={() => {
-            closeSheet();
-            dismissObservation.mutate({ kind: "subscriptions", category: null });
-          }}
-        />
-      )}
       {paying && <PaymentPaidSheet payment={paying} today={data.date} onClose={() => setPaying(null)} />}
       {settings}
     </View>
