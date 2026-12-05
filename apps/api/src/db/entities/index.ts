@@ -214,6 +214,10 @@ export class CapitalSnapshot {
   @money() loans!: number;
   @Column({ type: "jsonb", default: () => "'[]'::jsonb" }) items!: unknown;
   @Column({ type: "timestamptz" }) written_at!: Date;
+  /** К2: worked back from the operations by the owner's command, not written by the server on its own day. */
+  @Column({ type: "boolean", default: false }) restored!: boolean;
+  /** К2: what a restored row could not work back and holds as a later day had it (CarriedPart names). */
+  @Column({ type: "jsonb", default: () => "'[]'::jsonb" }) carried!: unknown;
 }
 
 @Entity("fx_rates")

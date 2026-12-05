@@ -5,6 +5,7 @@ import { z } from "zod";
 import { capitalTotal } from "../domain/capital";
 
 const storedItems = z.array(capitalItemDto);
+const storedCarried = z.array(z.string());
 
 interface Row {
   date: string;
@@ -17,11 +18,14 @@ interface Row {
   loans: number;
   items: unknown;
   written_at: Date;
+  restored: boolean;
+  carried: unknown;
 }
 
 /**
- * Task К1: all the money by day, for a graph. Reads the rows `TodayService` writes when it fixes a day and puts the
- * total on each by the one rule of domain/capital.ts; writes nothing and computes no money itself.
+ * Task К1: all the money by day, for a graph. Reads the rows `TodayService` writes when it fixes a day — and the past
+ * days the owner's command restored (К2), marked as such — and puts the total on each by the one rule of
+ * domain/capital.ts; writes nothing and computes no money itself.
  */
 @Injectable()
 export class CapitalService {
@@ -31,7 +35,8 @@ export class CapitalService {
   async span(from: string, to: string): Promise<CapitalDto> {
     const rows: Row[] = await this.ds.query(
       `SELECT local_date::text AS date, cards::float8 AS cards, fop::float8 AS fop, binance::float8 AS binance, cash::float8 AS cash,
-              set_aside::float8 AS set_aside, credit_used::float8 AS credit_used, loans::float8 AS loans, items, written_at
+              set_aside::float8 AS set_aside, credit_used::float8 AS credit_used, loans::float8 AS loans, items, written_at,
+              restored, carried
          FROM capital_snapshots WHERE local_date BETWEEN $1 AND $2 ORDER BY local_date`,
       [from, to],
     );
@@ -40,7 +45,12 @@ export class CapitalService {
         const parts = { cards: r.cards, fop: r.fop, binance: r.binance, cash: r.cash, setAside: r.set_aside, creditUsed: r.credit_used, loans: r.loans };
         // Items that do not read as such (a row changed by hand) are left out: the figures still stand.
         const items = storedItems.safeParse(r.items);
-        return { date: r.date, ...parts, total: capitalTotal(parts), items: items.success ? items.data : [], writtenAt: r.written_at.toISOString() };
+        const day: CapitalDayDto = { date: r.date, ...parts, total: capitalTotal(parts), items: items.success ? items.data : [], writtenAt: r.written_at.toISOString() };
+        if (!r.restored) return day;
+        // A day the owner's command worked back (К2) says so, and names what it could not work back. A real day
+        // carries neither field: it reads as it did before there were restored days.
+        const carried = storedCarried.safeParse(r.carried);
+        return { ...day, restored: true, carried: carried.success ? carried.data : [] };
       }),
     };
   }

@@ -1233,6 +1233,18 @@ export const capitalDayDto = z
     items: z.array(capitalItemDto),
     /** When the day's figures were last written (ISO instant). */
     writtenAt: z.string(),
+    /**
+     * К2: true on a day the server did not see itself, worked back later from the operations: bank accounts, the cash
+     * wallet and loans are restored, the rest is not, and `items` is empty. Absent on a day the server wrote itself,
+     * and from an older server.
+     */
+    restored: z.boolean().optional(),
+    /**
+     * К2, on a restored day: what could not be worked back and holds a later day's value. `binance` — the whole part;
+     * `setAsideManual` — the balances kept by hand inside `setAside`; `fxRate` — a currency account counted at a rate
+     * later than the day. Plain strings: a newer server may name more.
+     */
+    carried: z.array(z.string()).optional(),
   });
 export type CapitalDayDto = z.infer<typeof capitalDayDto>;
 

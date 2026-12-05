@@ -22,6 +22,7 @@ import { NotSubscriptions1796947200000 } from "../src/db/migrations/0040-not-sub
 import { GoalPlace1797033600000 } from "../src/db/migrations/0041-goal-place";
 import { LimitParts1797120000000 } from "../src/db/migrations/0042-limit-parts";
 import { CapitalSnapshots1797206400000 } from "../src/db/migrations/0043-capital-snapshots";
+import { CapitalRestored1797292800000 } from "../src/db/migrations/0044-capital-restored";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -856,6 +857,59 @@ describe("migrations", () => {
     expect(await ds.query(`SELECT to_regclass('capital_snapshots') AS t`)).toEqual([{ t: null }]);
     expect(await listTables(url)).toEqual(tables);
     expect(await ds.query(days)).toEqual(was);
+    await ds.destroy();
+  });
+
+  it("0044 marks every existing row of all the money as real, with nothing carried, and adds no row (К2)", async () => {
+    const url = await createTestDatabase();
+    const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(CapitalRestored1797292800000)) });
+    await before.initialize();
+    await before.runMigrations();
+    await before.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, items, written_at)
+       VALUES ('2026-12-05', -500000, 300000, 415000, 50000, 5150000, 500000, 200000, '[{"group":"own","kind":"black","name":"Black","uah":-500000}]', '2026-12-05T10:00:00Z'),
+              ('2026-12-06', 100, 0, 0, 0, 0, 0, 0, '[]', '2026-12-06T21:45:00Z')`,
+    );
+    await before.query(`INSERT INTO daily_snapshots (local_date, daily_limit, mode) VALUES ('2026-12-05', 100000, 'normal')`);
+    const rows = `SELECT row_to_json(c)::text AS r FROM capital_snapshots c ORDER BY local_date`;
+    const limits = `SELECT row_to_json(d)::text AS r FROM daily_snapshots d ORDER BY local_date`;
+    const was: { r: string }[] = await before.query(rows);
+    const wasLimits = await before.query(limits);
+    const tables = await listTables(url);
+    await before.destroy();
+
+    const ds = createDataSource(url);
+    await ds.initialize();
+    await ds.runMigrations();
+    // Every column a row had is as it was; the two new ones say «a real row, nothing carried». No row is added.
+    const now: { r: string }[] = await ds.query(rows);
+    expect(now.map((x) => JSON.parse(x.r))).toEqual(was.map((x) => ({ ...JSON.parse(x.r), restored: false, carried: [] })));
+    expect(await ds.query(limits)).toEqual(wasLimits);
+    expect(await listTables(url)).toEqual(tables);
+
+    // A row written the way the server writes its own day stays real without naming the new columns.
+    await ds.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, written_at)
+       VALUES ('2026-12-07', 1, 0, 0, 0, 0, 0, 0, '2026-12-07T10:00:00Z')`,
+    );
+    await ds.query(
+      `INSERT INTO capital_snapshots (local_date, cards, fop, binance, cash, set_aside, credit_used, loans, written_at, restored, carried)
+       VALUES ('2026-12-04', 2, 0, 0, 0, 0, 0, 0, '2026-12-07T10:00:00Z', true, '["binance"]')`,
+    );
+    expect(await ds.query(`SELECT local_date::text AS d, restored, carried FROM capital_snapshots ORDER BY local_date`)).toEqual([
+      { d: "2026-12-04", restored: true, carried: ["binance"] },
+      { d: "2026-12-05", restored: false, carried: [] },
+      { d: "2026-12-06", restored: false, carried: [] },
+      { d: "2026-12-07", restored: false, carried: [] },
+    ]);
+    await expect(ds.query(`UPDATE capital_snapshots SET restored = NULL`)).rejects.toThrow();
+    await ds.query(`DELETE FROM capital_snapshots WHERE local_date IN ('2026-12-04', '2026-12-07')`);
+
+    // Down: the two columns go; the rows and every other column stay.
+    for (let i = migrations.indexOf(CapitalRestored1797292800000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await ds.query(rows)).toEqual(was);
+    expect(await ds.query(limits)).toEqual(wasLimits);
+    expect(await listTables(url)).toEqual(tables);
     await ds.destroy();
   });
 });

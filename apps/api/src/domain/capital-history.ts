@@ -1,0 +1,194 @@
+// All the money of days the server kept no row for (task К2), worked back from a day whose figures are known.
+// Pure: no Nest, no I/O, no clock. The rule for the total stays in capital.ts; here only the parts of a past day.
+//
+// What can be worked back, and how:
+// - bank accounts (cards, fop, jars): the balance now less every operation after the day, each account on its own
+//   and in its own currency, then split into the kinds the way «Сегодня» splits them (ownPart);
+// - the cash wallet: its changes added up to the end of the day;
+// - what is owed on loans: from the day a loan was taken to the day it was repaid.
+// What cannot: Binance and every balance kept by hand have no history, so the anchor's value is carried back as it is
+// and the day says so (`carried`).
+//
+// The anchor's own figures are never recomputed. A day is the anchor's figure plus the change the operations give
+// between that day and the anchor day, so the restored days join the anchor's row without a step even where the row
+// and the operations disagree.
+import type { CapitalParts } from "./capital";
+import { ownPart } from "./ledger";
+import { type Minor, addDays, kyivDate } from "./money";
+
+/**
+ * What a restored day could not work back and holds as the anchor had it: `binance` — the whole part (Binance and own
+ * balances kept by hand); `setAsideManual` — the balances kept by hand inside `setAside` (its bank accounts are
+ * restored); `fxRate` — a currency account counted at a rate later than the day, because no rate that old is stored.
+ */
+export type CarriedPart = "binance" | "setAsideManual" | "fxRate";
+
+/** A bank account (never the cash wallet) as it is now. */
+export interface HistoryAccount {
+  id: number;
+  /** accounts.kind; only 'fop' is told apart here: it has its own part. */
+  kind: string;
+  /** Alpha code, e.g. 'UAH'. */
+  currency: string;
+  /** Whether it is own money (countsAsOwn); the mark of now is applied to every past day. */
+  own: boolean;
+  /** Balance less credit limit now, in minor units of the account's currency. */
+  net: Minor;
+}
+
+/** What the operations of one account added up to on one Kyiv day, in the account's currency. */
+export interface HistoryMove {
+  accountId: number;
+  date: string;
+  amount: Minor;
+}
+
+/** The last stored rate of a Kyiv day: hryvnias for one unit of the currency. */
+export interface DayRate {
+  currency: string;
+  date: string;
+  rate: number;
+}
+
+export interface HistoryLoan {
+  amount: Minor;
+  repaidAmount: Minor;
+  /** The Kyiv day it was taken. */
+  receivedOn: string;
+  /** When it was repaid in full; null while it is open. */
+  repaidAt: Date | null;
+  /** Closed with no known day (loans from before tracking closed in one go): `repaidAt` is not that day. */
+  repaidDateUnknown: boolean;
+}
+
+export interface HistoryInput {
+  /** The day whose figures are known: the earliest real row, or today's computed figures. */
+  anchor: { date: string; parts: CapitalParts };
+  /** The Kyiv days to restore, each before the anchor day. */
+  days: readonly string[];
+  accounts: readonly HistoryAccount[];
+  /** Every account's operations by day, from the earliest day asked for up to now. */
+  moves: readonly HistoryMove[];
+  /** The cash wallet's changes by day (cash/wallet.ts walletChangesSql), all of them; empty while there is no wallet. */
+  cashByDay: readonly { date: string; amount: Minor }[];
+  rates: readonly DayRate[];
+  /** Every loan on record, open or repaid. */
+  loans: readonly HistoryLoan[];
+}
+
+export interface RestoredDay {
+  date: string;
+  parts: CapitalParts;
+  carried: CarriedPart[];
+}
+
+/** The rate a day's money is counted at: the last one stored by that day, else the earliest one there is (`late`). */
+function rateOn(rates: readonly DayRate[], currency: string, day: string): { rate: number; late: boolean } | null {
+  let before: DayRate | null = null;
+  let earliest: DayRate | null = null;
+  for (const r of rates) {
+    if (r.currency !== currency) continue;
+    if (r.date <= day && (before === null || r.date > before.date)) before = r;
+    if (earliest === null || r.date < earliest.date) earliest = r;
+  }
+  if (before) return { rate: before.rate, late: false };
+  return earliest ? { rate: earliest.rate, late: true } : null;
+}
+
+/** What the bank accounts held at the end of `day`, by kind, and whether a rate later than the day had to be used. */
+function accountsOn(i: HistoryInput, day: string): { cards: Minor; fop: Minor; setAside: Minor; creditUsed: Minor; lateRate: boolean } {
+  const out = { cards: 0, fop: 0, setAside: 0, creditUsed: 0, lateRate: false };
+  for (const a of i.accounts) {
+    const net = a.net - i.moves.reduce((s, m) => (m.accountId === a.id && m.date > day ? s + m.amount : s), 0);
+    let rate = 1;
+    if (a.currency !== "UAH") {
+      // No rate at all counts as nothing, as on «Сегодня».
+      const r = rateOn(i.rates, a.currency, day);
+      rate = r?.rate ?? 0;
+      if (r?.late && net !== 0) out.lateRate = true;
+    }
+    const part = ownPart(net, a.own);
+    if (part.setAside > 0) {
+      out.setAside += Math.round(part.setAside * rate);
+      continue;
+    }
+    const own = Math.round(part.own * rate);
+    if (a.kind === "fop") out.fop += own;
+    else out.cards += own;
+    if (own < 0) out.creditUsed -= own;
+  }
+  return out;
+}
+
+/**
+ * What was owed on the loans at the end of `day`. Only whole days are on record: the day a loan was taken and the day
+ * it was repaid in full. When its parts were repaid is not stored, so a loan repaid later counts in full until its last
+ * day, and an open one counts by what is left of it now.
+ */
+function owedOn(loans: readonly HistoryLoan[], day: string): Minor {
+  let owed = 0;
+  for (const l of loans) {
+    if (l.receivedOn > day) continue;
+    if (l.repaidAt === null) owed += Math.max(0, l.amount - l.repaidAmount);
+    else if (!l.repaidDateUnknown && kyivDate(l.repaidAt) > day) owed += l.amount;
+  }
+  return owed;
+}
+
+const cashOn = (i: HistoryInput, day: string): Minor => i.cashByDay.reduce((s, c) => (c.date <= day ? s + c.amount : s), 0);
+
+/**
+ * The parts of each day asked for, in the order given. Every figure is the anchor's plus the change between the day
+ * and the anchor day; what cannot be worked back keeps the anchor's value and is named in `carried`.
+ */
+export function restoreCapital(i: HistoryInput): RestoredDay[] {
+  const at = (day: string) => ({ accounts: accountsOn(i, day), cash: cashOn(i, day), loans: owedOn(i.loans, day) });
+  const anchor = at(i.anchor.date);
+  const p = i.anchor.parts;
+  return i.days.map((date) => {
+    const d = at(date);
+    const carried: CarriedPart[] = ["binance", "setAsideManual"];
+    if (d.accounts.lateRate) carried.push("fxRate");
+    return {
+      date,
+      parts: {
+        cards: p.cards + d.accounts.cards - anchor.accounts.cards,
+        fop: p.fop + d.accounts.fop - anchor.accounts.fop,
+        binance: p.binance,
+        cash: p.cash + d.cash - anchor.cash,
+        setAside: p.setAside + d.accounts.setAside - anchor.accounts.setAside,
+        creditUsed: Math.max(0, p.creditUsed + d.accounts.creditUsed - anchor.accounts.creditUsed),
+        loans: Math.max(0, p.loans + d.loans - anchor.loans),
+      },
+      carried,
+    };
+  });
+}
+
+export interface BackfillSpan {
+  /** The anchor's Kyiv day. */
+  anchor: string;
+  trackingStart: string;
+  /** The Kyiv day of the earliest stored operation; null when there is none. */
+  earliestOperation: string | null;
+  /** The longest span of days a reader can ask for, the anchor day counted. */
+  maxDays: number;
+  /** How many days before the anchor at most; left out, as far back as the rest allows. */
+  days?: number;
+}
+
+/**
+ * The days to restore, oldest first: from the day tracking began to the day before the anchor, never earlier than the
+ * earliest stored operation (before it there is nothing to take off), and with the anchor day never more than
+ * `maxDays`. None when no operation is stored.
+ */
+export function backfillDays(s: BackfillSpan): string[] {
+  if (s.earliestOperation === null) return [];
+  let from = s.trackingStart > s.earliestOperation ? s.trackingStart : s.earliestOperation;
+  const limits = [addDays(s.anchor, -(s.maxDays - 1))];
+  if (s.days !== undefined) limits.push(addDays(s.anchor, -s.days));
+  for (const l of limits) if (l > from) from = l;
+  const out: string[] = [];
+  for (let d = from; d < s.anchor; d = addDays(d, 1)) out.push(d);
+  return out;
+}
