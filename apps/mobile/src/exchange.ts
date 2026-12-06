@@ -2,19 +2,21 @@
 import type { ExchangeInput, TransactionDto, TransferExchangeDto } from "@hale/contracts";
 import { formatMoney, formatOriginal, parseBalance } from "./format";
 
-/** The types of an outgoing row the server takes an exchange for (EXCHANGEABLE_TYPES in apps/api/src/domain/exchange.ts). */
-const EXCHANGEABLE: readonly TransactionDto["type"][] = ["person_transfer", "own_transfer"];
-
 /**
  * Whether «Обмен» is offered for this row: what the server would not refuse, as far as a row says it. An older
- * server sends no `exchangeTo` at all and has no such action, so nothing is offered. A transfer between the person's
- * own accounts here is refused by the server too, but a row does not say it is one: that refusal is shown as a
- * failed save.
+ * server sends no `exchangeTo` at all and has no such action, so nothing is offered.
+ *
+ * The server takes an exchange for `person_transfer` and `own_transfer` (EXCHANGEABLE_TYPES in
+ * apps/api/src/domain/exchange.ts) but refuses a transfer between the person's own accounts here (422), and a row
+ * does not say it is one. So an `own_transfer` is offered only when the person answered «Это мой счёт» about the
+ * recipient — an account elsewhere — and not when the row is «Между своими» with no such answer: that one could
+ * never be saved. A row that is an exchange already always keeps its way to change and undo it.
  */
 export function canExchange(tx: TransactionDto): boolean {
   if (tx.exchangeTo === undefined) return false;
   if (tx.amount >= 0 || tx.manual || tx.accountKind === "cash" || tx.accountKind === "jar" || tx.paymentName !== null) return false;
-  return tx.exchangeTo !== null || EXCHANGEABLE.includes(tx.type);
+  if (tx.exchangeTo !== null) return true;
+  return tx.type === "person_transfer" || (tx.type === "own_transfer" && tx.recipientLabel === "own_account");
 }
 
 /** Where the value came: the cash wallet, or one account kept by hand. */

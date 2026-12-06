@@ -38,7 +38,8 @@ const OTHER_ACCOUNT = "Счёт можно добавить во «Вперед�
  *
  * «Уже учтено в остатке» (task О1в, the owner's «Да, делай» of 6 December 2026): a quiet switch for an account kept
  * by hand, for a purchase whose amount the person had already added to the balance. It is never offered for cash
- * (the server refuses it) and shows what is kept when an exchange is changed. A request is sent only when something
+ * (the server refuses it) and shows what is kept when an exchange is changed. What the balance will do is said only
+ * for a new exchange; a changed one says nothing rather than something untrue. A request is sent only when something
  * the person can see differs from what is kept: the same exchange sent again with the mark flipped and flipped back
  * is not neutral for a balance edited by hand in between.
  *
@@ -75,15 +76,18 @@ export function ExchangeSheet({ tx, onClose, onSaved }: Props) {
   const busy = set.isPending || undo.isPending;
   const deleted = kept !== null && kept.target === "manual" && kept.balanceId === null;
 
+  // Only for a new exchange, where each sentence is true whatever the server does. A changed one moves the difference,
+  // and the mark turned on for an exchange that raised the balance takes that amount back: neither sentence holds.
   const hint =
-    choice?.target !== "manual" || !account
+    kept !== null || choice?.target !== "manual" || !account
       ? null
       : already
         ? STAYS.replace("{name}", account.name)
-        : // Only for a new exchange: a changed one moves the difference, not the whole amount.
-          kept === null && received !== null
+        : received !== null
           ? GROWS.replace("{name}", account.name).replace("{amount}", formatOriginal(received, account.currency))
           : null;
+  // Accounts that failed to load are unknown, not absent: an exchange that has one is not told there is nowhere to write it.
+  const nowhere = settled && !anywhere && !(kept !== null && balances.isError);
 
   const save = () => {
     if (body === null || !exchangeChanged(kept, body)) return;
@@ -99,7 +103,7 @@ export function ExchangeSheet({ tx, onClose, onSaved }: Props) {
   return (
     <Sheet title="Что получили взамен?" subtitle={GIVEN.replace("{amount}", exchangeGiven(tx)).replace("{name}", name)} onClose={onClose}>
       {deleted && <Text style={styles.note}>{DELETED.replace("{name}", kept.name)}</Text>}
-      {settled && !anywhere && <Text style={styles.text}>{NOWHERE}</Text>}
+      {nowhere && <Text style={styles.text}>{NOWHERE}</Text>}
       {anywhere && (
         <View style={styles.stack}>
           <Text style={styles.heading}>Куда пришло</Text>

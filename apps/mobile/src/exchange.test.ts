@@ -78,8 +78,15 @@ describe("canExchange: the rows the server takes an exchange for", () => {
     expect(canExchange(transfer({ paymentName: "Аренда" }))).toBe(false);
   });
 
-  it("a row that is an exchange already can be changed", () => {
+  // The server refuses a transfer between the person's own accounts here (422): offering it would be a dead end.
+  it("not a transfer between own accounts that carries no «Это мой счёт» answer", () => {
+    expect(canExchange(transfer({ type: "own_transfer", category: "own", needsLabel: false }))).toBe(false);
+    expect(canExchange(transfer({ type: "own_transfer", category: "own", needsLabel: false, recipientLabel: "skip" }))).toBe(false);
+  });
+
+  it("a row that is an exchange already can be changed, whatever its type and answer", () => {
     expect(canExchange(transfer({ type: "own_transfer", exchangeTo: solana() }))).toBe(true);
+    expect(canExchange(transfer({ type: "own_transfer", recipientLabel: "skip", exchangeTo: cash() }))).toBe(true);
   });
 });
 

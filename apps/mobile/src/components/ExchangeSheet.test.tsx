@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import type { TransactionDto, TransferExchangeDto } from "@hale/contracts";
 import { ExchangeSheet } from "./ExchangeSheet";
 import { ApiError } from "../api/client";
-import { CAPITAL_KEY, MANUAL_BALANCES_KEY, TODAY_KEY, TRANSACTIONS_KEY } from "../api/queries";
+import { CALENDAR_KEY, CAPITAL_KEY, GOALS_KEY, MANUAL_BALANCES_KEY, TODAY_KEY, TRANSACTIONS_KEY } from "../api/queries";
 import { balanceFixture, fakeApi, makeClient, renderWith, txFixture } from "../testing";
 
 const noop = () => undefined;
@@ -189,6 +189,20 @@ describe("ExchangeSheet: failures are calm", () => {
     await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull());
   });
 
+  // Offline the accounts are unknown, not absent: «Пока некуда записать обмен…» would be untrue for an exchange that has one.
+  it("accounts that failed to load: a kept exchange is not told there is nowhere to write it, and can still be undone", async () => {
+    const api = fakeApi({ manualBalances: jest.fn(async () => Promise.reject(new ApiError(500))) });
+    const client = makeClient();
+    await renderWith(<ExchangeSheet tx={exchanged(toSolana())} onClose={noop} onSaved={noop} />, api, client);
+    // Both answers are in, the failure among them: the sheet is in its settled state, not still loading.
+    await waitFor(() => expect(client.getQueryState(MANUAL_BALANCES_KEY)?.status).toBe("error"));
+    await waitFor(() => expect(client.getQueryState(["cash"])?.status).toBe("success"));
+    // React Query hands the result to the sheet on a timer; nothing drawn marks that moment, so it is waited out.
+    await act(async () => void (await new Promise<void>((resolve) => setTimeout(resolve, 50))));
+    expect(screen.queryByText(/некуда записать/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Отменить обмен" })).toBeTruthy();
+  });
+
   it("an undo that fails says the same", async () => {
     const api = fakeApi({ manualBalances: balances(SOLANA), cash: wallet, undoExchange: jest.fn(async () => Promise.reject(new ApiError(409))) });
     const onSaved = jest.fn();
@@ -261,6 +275,31 @@ describe("ExchangeSheet: an exchange already made", () => {
     expect(screen.queryByText(/вырастет/)).toBeNull();
   });
 
+  // Turning the mark on for an exchange that raised the balance makes the server take the amount back: «не изменится»
+  // would be false there. Neither sentence is true for every change of a kept exchange, so neither is shown.
+  it("the mark turned on for a kept exchange without it promises nothing about the balance, and is still sent", async () => {
+    const api = fakeApi({ manualBalances: balances(SOLANA), cash: wallet });
+    await renderWith(<ExchangeSheet tx={exchanged(toSolana())} onClose={noop} onSaved={noop} />, api);
+    await waitFor(() => expect(chosen("Solana")).toBe(true));
+    await fireEvent(screen.getByLabelText(MARK), "valueChange", true);
+    expect(screen.getByLabelText(MARK).props.value).toBe(true);
+    expect(screen.queryByText(/не изменится/)).toBeNull();
+    expect(screen.queryByText(/вырастет/)).toBeNull();
+    await fireEvent.press(done());
+    await waitFor(() => expect(api.setExchange).toHaveBeenCalledWith(5, { target: "manual", balanceId: 9, received: 10_000, alreadyCounted: true }));
+  });
+
+  it("a kept exchange says nothing about the balance in any state of the mark, another account included", async () => {
+    await renderWith(<ExchangeSheet tx={exchanged(toSolana({ alreadyCounted: true }))} onClose={noop} onSaved={noop} />, fakeApi({ manualBalances: balances(SOLANA, USDC) }));
+    await waitFor(() => expect(chosen("Solana")).toBe(true));
+    expect(screen.getByLabelText(MARK).props.value).toBe(true);
+    expect(screen.queryByText(/не изменится/)).toBeNull();
+    await fireEvent.press(screen.getByRole("radio", { name: "USDC" }));
+    expect(screen.queryByText(/не изменится/)).toBeNull();
+    await fireEvent(screen.getByLabelText(MARK), "valueChange", false);
+    expect(screen.queryByText(/вырастет/)).toBeNull();
+  });
+
   it("another target moves the exchange there", async () => {
     const api = fakeApi({ manualBalances: balances(SOLANA, USDC), cash: wallet });
     await renderWith(<ExchangeSheet tx={exchanged(toSolana())} onClose={noop} onSaved={noop} />, api);
@@ -304,21 +343,30 @@ describe("ExchangeSheet: an exchange already made", () => {
 });
 
 describe("ExchangeSheet: what a saved exchange reloads", () => {
-  it.each(["save", "undo"] as const)("after a %s: the operations, the day, the capital and the plan's balances", async (what) => {
-    const client = makeClient();
-    const invalidated = jest.spyOn(client, "invalidateQueries");
-    const api = fakeApi({ manualBalances: balances(SOLANA), cash: wallet });
-    const onSaved = jest.fn();
-    await renderWith(<ExchangeSheet tx={exchanged(toSolana())} onClose={noop} onSaved={onSaved} />, api, client);
-    if (what === "save") {
-      await fireEvent.changeText(await screen.findByLabelText("Сколько пришло, $"), "90");
-      await fireEvent.press(done());
-    } else {
-      await fireEvent.press(await screen.findByRole("button", { name: "Отменить обмен" }));
-    }
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const keys = invalidated.mock.calls.map(([filter]) => filter?.queryKey);
-    // Everything an edit of a row's type reloads, the capital and the balances of «Впереди» among them.
-    for (const key of [TRANSACTIONS_KEY, TODAY_KEY, CAPITAL_KEY, MANUAL_BALANCES_KEY, ["cash"], ["insights"]]) expect(keys).toContainEqual(key);
-  });
+  it.each(["set", "change", "undo"] as const)(
+    "after a %s: the operations, the day, the capital, the plan's balances, the limit calendar and the goals",
+    async (what) => {
+      const client = makeClient();
+      const invalidated = jest.spyOn(client, "invalidateQueries");
+      const api = fakeApi({ manualBalances: balances(SOLANA), cash: wallet });
+      const onSaved = jest.fn();
+      await renderWith(<ExchangeSheet tx={what === "set" ? transfer : exchanged(toSolana())} onClose={noop} onSaved={onSaved} />, api, client);
+      if (what === "set") {
+        await fireEvent.press(await screen.findByRole("radio", { name: "Solana" }));
+        await fireEvent.changeText(screen.getByLabelText("Сколько пришло, $"), "100");
+        await fireEvent.press(done());
+      } else if (what === "change") {
+        await fireEvent.changeText(await screen.findByLabelText("Сколько пришло, $"), "90");
+        await fireEvent.press(done());
+      } else {
+        await fireEvent.press(await screen.findByRole("button", { name: "Отменить обмен" }));
+      }
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      const keys = invalidated.mock.calls.map(([filter]) => filter?.queryKey);
+      // Everything an edit of a row's type reloads, and the limit calendar (a day's spending) and the goals (a place's balance).
+      for (const key of [TRANSACTIONS_KEY, TODAY_KEY, CAPITAL_KEY, MANUAL_BALANCES_KEY, ["cash"], ["insights"], CALENDAR_KEY, GOALS_KEY]) {
+        expect(keys).toContainEqual(key);
+      }
+    },
+  );
 });

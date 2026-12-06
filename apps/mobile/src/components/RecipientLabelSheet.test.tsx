@@ -169,6 +169,18 @@ describe("RecipientLabelSheet: «Обмен» for the one transfer it was opened
     await waitFor(() => expect(selected("Обмен")).toBe(true));
   });
 
+  // The server refuses a transfer between the person's own accounts here (422): the answer would be a dead end.
+  it("for a transfer between own accounts: offered once the recipient is answered «Это мой счёт», not before", async () => {
+    const own = { ...transfer, type: "own_transfer" as const, category: "own", needsLabel: false };
+    const first = await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." tx={own} onClose={noop} />, fakeApi({ recipient: sent() }));
+    await screen.findByRole("button", { name: "Это мой счёт" });
+    expect(answer("Обмен")).toBeNull();
+    await first.unmount();
+    const mine = { ...own, recipientLabel: "own_account" as const };
+    await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." tx={mine} onClose={noop} />, fakeApi({ recipient: sent() }));
+    expect(await screen.findByRole("button", { name: "Обмен" })).toBeTruthy();
+  });
+
   it("is not offered by an older server, for money coming in, or where no single transfer is known", async () => {
     const old = { ...transfer };
     delete (old as Partial<typeof old>).exchangeTo;

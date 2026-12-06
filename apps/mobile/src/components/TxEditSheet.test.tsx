@@ -1061,13 +1061,32 @@ describe("TxEditSheet: «Обмен» in a transfer's card (О1)", () => {
     }
   });
 
+  // The server refuses a transfer between the person's own accounts here (422), and nothing typed could change that.
+  it("is not offered for a transfer between own accounts with no «Это мой счёт» answer: it could never be saved", async () => {
+    await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own" }} onClose={noop} />, fakeApi());
+    await screen.findByText(TYPE_ROW);
+    expect(chip(MARK)).toBeNull();
+    expect(screen.queryByText(/Обмен/)).toBeNull();
+  });
+
+  it("is offered for a transfer answered «Это мой счёт»", async () => {
+    await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own", recipientLabel: "own_account" }} onClose={noop} />, fakeApi());
+    expect(await screen.findByRole("button", { name: MARK })).toBeTruthy();
+  });
+
+  it("an exchange made on a transfer between own accounts keeps its row, whatever the answer", async () => {
+    await renderWith(<TxEditSheet tx={{ ...exchanged, recipientLabel: null }} onClose={noop} />, fakeApi());
+    expect(await screen.findByRole("button", { name: "Обмен: Solana, 100 $" })).toBeTruthy();
+  });
+
   it("a transfer the server does not take an exchange for fails calmly inside the window, the card untouched", async () => {
     const api = fakeApi({
       manualBalances: jest.fn(async () => [SOLANA]),
       setExchange: jest.fn(async () => Promise.reject(new ApiError(422))),
     });
     const onSaved = jest.fn();
-    await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own" }} onClose={noop} onSaved={onSaved} />, api);
+    const own = { ...transfer, type: "own_transfer" as const, category: "own", recipientLabel: "own_account" as const };
+    await renderWith(<TxEditSheet tx={own} onClose={noop} onSaved={onSaved} />, api);
     await fireEvent.press(await screen.findByRole("button", { name: MARK }));
     await fireEvent.press(await screen.findByRole("radio", { name: "Solana" }));
     await fireEvent.changeText(screen.getByLabelText("Сколько пришло, $"), "100");
