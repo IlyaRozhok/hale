@@ -9,7 +9,7 @@ import type { Api } from "./api/client";
 import { dateLabel, kyivDate } from "./format";
 import { useReduceMotion } from "./metal/useMetalActive";
 
-/** Anonymised normal-mode response: ₴10,325 own money, a ₴30,000 credit limit, rent in four days. */
+/** Anonymised normal-mode response: 10 325 ₴ own money, a 30 000 ₴ credit limit, rent in four days. */
 export function todayFixture(over: Partial<TodayDto> = {}): TodayDto {
   return {
     date: "2026-11-02",
@@ -94,7 +94,7 @@ export function taxFixture(over: Partial<ScheduledPaymentDto> = {}): ScheduledPa
 
 /**
  * Own money place by place, as a newer server sends it (task Б25): the white card, the wallet, Binance
- * and the black card with its whole credit limit spent. They add up to ₴20,362.
+ * and the black card with its whole credit limit spent. They add up to 20 362 ₴.
  */
 export function ownItemsFixture(): OwnMoneyItemDto[] {
   return [
@@ -121,7 +121,7 @@ export function calendarFixture(over: Partial<CalendarDto> = {}): CalendarDto {
 
 /**
  * «Итоги» for 1–16 November against 1–16 October, sorted as the server sorts them: ten categories,
- * one of them spent on only in October and one a refund below zero. They add up to ₴18,220 against ₴18,040.
+ * one of them spent on only in October and one a refund below zero. They add up to 18 220 ₴ against 18 040 ₴.
  */
 export function insightsFixture(over: Partial<InsightsMonthDto> = {}): InsightsMonthDto {
   return {
@@ -159,9 +159,12 @@ export function loanHistoryFixture(over: Partial<LoanHistoryDto> = {}): LoanHist
   return { stats: { borrowed: 0, repaid: 0, serviceCost: 0, stillOpen: 0 }, open: [], old: [], repaid: [], ...over };
 }
 
-/** Opens a date field's calendar and picks the date, walking to its month. */
+/**
+ * Opens a date field's calendar and picks the date, walking to its month. The testing library collapses whitespace in
+ * the names it reads (an amount's no-break space becomes a plain one), so the field's name is matched the same way.
+ */
 export async function pickDate(field: string, iso: string): Promise<void> {
-  await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${field}:`) }));
+  await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${field.replace(/\s+/g, " ")}:`) }));
   const step = iso < kyivDate() ? "Предыдущий месяц" : "Следующий месяц";
   for (let i = 0; i < 48 && !screen.queryByRole("button", { name: dateLabel(iso) }); i++) {
     await fireEvent.press(screen.getByRole("button", { name: step }));

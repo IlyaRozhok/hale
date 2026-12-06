@@ -1,6 +1,6 @@
 -- Invented data for the simulator stand. Every date is counted from today in Kyiv, so the picture
--- is the same on any day: income in 8 days, a ₴2,000 limit with ₴760 spent, a reserve of ₴5,000,
--- two payments before the income, a week within the limit, yesterday ₴340 left of ₴1,960.
+-- is the same on any day: income in 8 days, a 2 000 ₴ limit with 760 ₴ spent, a reserve of 5 000 ₴,
+-- two payments before the income, a week within the limit, yesterday 340 ₴ left of 1 960 ₴.
 CREATE OR REPLACE FUNCTION pg_temp.d(shift integer) RETURNS date
   AS $$ SELECT (now() AT TIME ZONE 'Europe/Kyiv')::date + shift $$ LANGUAGE sql;
 CREATE OR REPLACE FUNCTION pg_temp.at(shift integer, hour integer) RETURNS timestamptz

@@ -125,7 +125,7 @@ export function useConfirmIncome() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
-    // Without `amount` the call carries no body: «Да, $2,700» works against an older server.
+    // Without `amount` the call carries no body: «Да, 2 700 $» works against an older server.
     mutationFn: ({ eventId, amount }: { eventId: number; amount?: number }) =>
       amount === undefined ? api.confirmIncome(eventId) : api.confirmIncome(eventId, amount),
     onSuccess: () => Promise.all([invalidateToday(client), client.invalidateQueries({ queryKey: MANUAL_BALANCES_KEY })]),

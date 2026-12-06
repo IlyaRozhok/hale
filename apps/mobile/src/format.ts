@@ -1,25 +1,77 @@
 // Pure formatting for money and dates. No native imports: runs in node tests.
 
-const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/*
+ * How an amount is written (task Ф1, the owner's decision of 6 December 2026): the number with a space between
+ * thousands, then a space and the currency's sign — «212 400 ₴», «−1 410 ₴», «+8 200 ₴». A minus is the real «−» and
+ * stands before the number, a plus likewise. Other currencies go the same way, the sign or the code after the number:
+ * «2 100 $», «100 €», «2 100 USDC». Decimals, where there are any, follow a comma: «25,50 €».
+ *
+ * Everything that writes an amount goes through `written` and `group` below, so the format is changed here alone.
+ * The server writes its texts the same way in `apps/api/src/domain/text-format.ts`. Nothing reads a written amount
+ * back: ask `readsBelowZero` and `readsAboveZero` about its sign, and `moneyParts` for the number without the sign.
+ */
 
-function signed(kopecksOrCents: number, symbol: string): string {
-  const whole = Math.round(Math.abs(kopecksOrCents) / 100);
-  return `${kopecksOrCents < 0 && whole > 0 ? "−" : ""}${symbol}${group(whole)}`;
+/**
+ * The space inside an amount, between thousands and before the sign: a no-break space (U+00A0), so an amount is
+ * never split over two lines. Not the narrow one (U+202F): this one is in every font, the system's and a
+ * notification's alike.
+ */
+export const AMOUNT_SPACE = "\u00A0";
+const MINUS = "−";
+const DECIMAL = ",";
+
+/** The signs of the currencies that have one; any other goes by its code. */
+const SIGNS: Record<string, string> = { UAH: "₴", USD: "$", EUR: "€" };
+
+const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, AMOUNT_SPACE);
+
+/** The one line that says in what order an amount is written. `number` comes with its minus or plus. */
+const written = (number: string, currency: string): string => `${number}${AMOUNT_SPACE}${SIGNS[currency] ?? currency}`;
+
+/** Minor units as whole ones, with a real minus; no minus where it rounds to zero. */
+function wholeNumber(minor: number): string {
+  const whole = Math.round(Math.abs(minor) / 100);
+  return `${minor < 0 && whole > 0 ? MINUS : ""}${group(whole)}`;
 }
 
-/** Kopecks as whole hryvnias with comma grouping: 1032500 -> "₴10,325"; negatives get a real minus. */
+/** Whether `formatMoney` writes a minus: below zero by half a hryvnia or more. */
+export const readsBelowZero = (kopecks: number): boolean => kopecks < 0 && Math.round(Math.abs(kopecks) / 100) > 0;
+
+/** Whether `formatSignedMoney` writes a plus: above zero by half a hryvnia or more. */
+export const readsAboveZero = (kopecks: number): boolean => Math.round(kopecks / 100) > 0;
+
+/** Kopecks as whole hryvnias: 1032500 -> "10 325 ₴"; negatives get a real minus before the number. */
 export function formatMoney(kopecks: number): string {
-  return signed(kopecks, "₴");
+  return written(wholeNumber(kopecks), "UAH");
+}
+
+/**
+ * The same amount for a figure that draws its sign apart, quieter and after the number: the number with its minus,
+ * and the sign. `number`, `AMOUNT_SPACE`, `sign` in a row are `formatMoney`.
+ */
+export function moneyParts(kopecks: number): { number: string; sign: string } {
+  return { number: wholeNumber(kopecks), sign: SIGNS.UAH! };
 }
 
 /** Like formatMoney, with a plus on money coming in. */
 export function formatSignedMoney(kopecks: number): string {
-  return `${Math.round(kopecks / 100) > 0 ? "+" : ""}${formatMoney(kopecks)}`;
+  return `${readsAboveZero(kopecks) ? "+" : ""}${formatMoney(kopecks)}`;
 }
 
-/** Whole dollars from cents: 50000 -> "$500". */
+/** Whole dollars from cents: 50000 -> "500 $". */
 export function formatDollars(cents: number): string {
-  return signed(cents, "$");
+  return written(wholeNumber(cents), "USD");
+}
+
+/** Like formatDollars, with a plus on money coming in. */
+export function formatSignedDollars(cents: number): string {
+  return `${readsAboveZero(cents) ? "+" : ""}${formatDollars(cents)}`;
+}
+
+/** Hryvnias for one dollar, to two decimals: 41.5 -> "41,50 ₴". */
+export function formatRate(rate: number): string {
+  const [whole = "0", decimals = "00"] = rate.toFixed(2).split(".");
+  return written(`${group(Number(whole))}${DECIMAL}${decimals}`, "UAH");
 }
 
 /** Share of a goal reached, 0..100, rounded down so a goal only shows 100 when it is met. */
@@ -31,7 +83,7 @@ export function goalPercent(saved: number, target: number): number {
 /** The same amount in dollars at a UAH-per-USD rate; null when no rate is known. */
 export function formatUsd(kopecks: number, usdRate: number): string | null {
   if (!(usdRate > 0)) return null;
-  return signed(kopecks / usdRate, "$");
+  return written(wholeNumber(kopecks / usdRate), "USD");
 }
 
 const DAY_MS = 86_400_000;
@@ -162,16 +214,12 @@ export function taxQuarterOfDue(due: string): string {
   return quarter === 1 ? `${year - 1}-Q4` : `${year}-Q${quarter - 1}`;
 }
 
-const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€" };
-
-/** An amount in its own account currency, cents shown only when there are any: "−$10", "€25.50" or "−1,000.50 PLN". */
+/** An amount in its own account currency, cents shown only when there are any: "−10 $", "25,50 €" or "−1 000,50 PLN". */
 export function formatOriginal(minor: number, currency: string): string {
   const abs = Math.abs(minor);
   const cents = abs % 100;
-  const text = `${group(Math.floor(abs / 100))}${cents === 0 ? "" : `.${String(cents).padStart(2, "0")}`}`;
-  const sign = minor < 0 ? "−" : "";
-  const symbol = SYMBOLS[currency];
-  return symbol ? `${sign}${symbol}${text}` : `${sign}${text} ${currency}`;
+  const text = `${group(Math.floor(abs / 100))}${cents === 0 ? "" : `${DECIMAL}${String(cents).padStart(2, "0")}`}`;
+  return written(`${minor < 0 ? MINUS : ""}${text}`, currency);
 }
 
 /** Like formatOriginal, with a plus on money coming in. */

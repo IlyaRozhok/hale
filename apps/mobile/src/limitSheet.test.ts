@@ -4,7 +4,7 @@ import { limitSheet, type LimitSheet } from "./limitSheet";
 
 const TODAY = "2026-11-24";
 
-/** The mockup's morning: ₴53,400 of own money, ₴25,200 free over 9 days, ₴2,800 a day. */
+/** The mockup's morning: 53 400 ₴ of own money, 25 200 ₴ free over 9 days, 2 800 ₴ a day. */
 const parts = (over: Partial<LimitPartsDto> = {}): LimitPartsDto => ({
   own: 5_340_000,
   taxReserve: 640_000,
@@ -19,7 +19,7 @@ const parts = (over: Partial<LimitPartsDto> = {}): LimitPartsDto => ({
   ...over,
 });
 
-/** A day's state around its parts: ₴760 spent unless said otherwise. */
+/** A day's state around its parts: 760 ₴ spent unless said otherwise. */
 const state = (p: LimitPartsDto | undefined, over: Partial<DailyStateDto> = {}): DailyStateDto => {
   const dailyLimit = p?.dailyLimit ?? 280_000;
   return { mode: "normal", daysLeft: 9, free: 2_444_000, dailyLimit, leftToday: dailyLimit - 76_000, level: 0.7, needsIncomeDate: false, bridge: null, parts: p, ...over };
@@ -64,13 +64,13 @@ describe("limitSheet: the terms", () => {
   it("the share as it is: the morning's own money, what is taken off, the days, no rule line", () => {
     const s = sheet(parts());
     expect(rows(s)).toEqual([
-      "Свои деньги на утро ₴53,400",
-      "отложено на налоги −₴6,400",
-      "платежи и возврат займов до дохода −₴21,800",
-      "свободно ₴25,200",
-      "Свободное — на 9 дней по ₴2,800 в день",
-      "Потрачено сегодня −₴760",
-      "Сегодня можно ₴2,040",
+      "Свои деньги на утро 53\u00A0400\u00A0₴",
+      "отложено на налоги −6\u00A0400\u00A0₴",
+      "платежи и возврат займов до дохода −21\u00A0800\u00A0₴",
+      "свободно 25\u00A0200\u00A0₴",
+      "Свободное — на 9 дней по 2\u00A0800\u00A0₴ в день",
+      "Потрачено сегодня −760\u00A0₴",
+      "Сегодня можно 2\u00A0040\u00A0₴",
     ]);
     expect(s.rule).toBeNull();
     expect(s.notes).toEqual([]);
@@ -96,10 +96,10 @@ describe("limitSheet: the terms", () => {
   it("every term when there is one, in the order of the computation", () => {
     const s = sheet(parts({ own: 6_140_000, goalDue: 300_000, borrowed: 500_000 }));
     expect(s.terms.map((t) => `${t.label} ${t.value}`)).toEqual([
-      "отложено на налоги −₴6,400",
-      "платежи и возврат займов до дохода −₴21,800",
-      "взносы в цели −₴3,000",
-      "взято в долг −₴5,000",
+      "отложено на налоги −6\u00A0400\u00A0₴",
+      "платежи и возврат займов до дохода −21\u00A0800\u00A0₴",
+      "взносы в цели −3\u00A0000\u00A0₴",
+      "взято в долг −5\u00A0000\u00A0₴",
     ]);
   });
 
@@ -114,44 +114,44 @@ describe("limitSheet: the terms", () => {
     const s = sheet(parts(), { leftToday: 123_400 });
     expect(s.spent.amount).toBe(280_000 - 123_400);
     expect(s.total.amount).toBe(123_400);
-    expect(s.spent.value).toBe("−₴1,566");
-    expect(s.total.value).toBe("₴1,234");
+    expect(s.spent.value).toBe("−1\u00A0566\u00A0₴");
+    expect(s.total.value).toBe("1\u00A0234\u00A0₴");
   });
 
   it("nothing spent yet", () => {
     const s = sheet(parts(), { leftToday: 280_000 });
-    expect(s.spent.value).toBe("₴0");
-    expect(s.total.value).toBe("₴2,800");
+    expect(s.spent.value).toBe("0\u00A0₴");
+    expect(s.total.value).toBe("2\u00A0800\u00A0₴");
   });
 
-  it("an overspent day agrees with the screen: «₴0», and what tomorrow brings", () => {
+  it("an overspent day agrees with the screen: «0 ₴», and what tomorrow brings", () => {
     const s = sheet(parts(), { leftToday: -60_100, level: 0 });
-    expect(s.spent.value).toBe("−₴3,401");
+    expect(s.spent.value).toBe("−3\u00A0401\u00A0₴");
     expect(s.total.amount).toBe(0);
-    expect(s.total.value).toBe("₴0");
+    expect(s.total.value).toBe("0\u00A0₴");
     // Only what the screen says on such a day, «завтра снова ₴L»: no new words about the day.
-    expect(s.notes).toEqual(["Завтра снова ₴2,800."]);
+    expect(s.notes).toEqual(["Завтра снова 2\u00A0800\u00A0₴."]);
   });
 
-  it("exactly the limit spent: «₴0» and the same note, as the screen has «завтра снова» there too", () => {
+  it("exactly the limit spent: «0 ₴» and the same note, as the screen has «завтра снова» there too", () => {
     const s = sheet(parts(), { leftToday: 0, level: 0 });
-    expect(s.total.value).toBe("₴0");
-    expect(s.notes).toEqual(["Завтра снова ₴2,800."]);
+    expect(s.total.value).toBe("0\u00A0₴");
+    expect(s.notes).toEqual(["Завтра снова 2\u00A0800\u00A0₴."]);
   });
 
   it("a refund today: «Вернулось сегодня» with a plus, not spending with a plus", () => {
     const s = sheet(parts(), { leftToday: 300_000, level: 1 });
-    expect(`${s.spent.label} ${s.spent.value}`).toBe("Вернулось сегодня +₴200");
-    expect(s.total.value).toBe("₴3,000");
+    expect(`${s.spent.label} ${s.spent.value}`).toBe("Вернулось сегодня +200\u00A0₴");
+    expect(s.total.value).toBe("3\u00A0000\u00A0₴");
     expect(JSON.stringify(s)).not.toMatch(/Потрачено/);
     // A refund too small to show is no refund on the screen either.
     const tiny = sheet(parts(), { leftToday: 280_030, level: 1 });
-    expect(`${tiny.spent.label} ${tiny.spent.value}`).toBe("Потрачено сегодня ₴0");
+    expect(`${tiny.spent.label} ${tiny.spent.value}`).toBe("Потрачено сегодня 0\u00A0₴");
   });
 });
 
-/** «−₴1,240» as whole hryvnias, −1240. */
-const shown = (value: string): number => Number(value.replace("−", "-").replace(/[₴,+]/g, ""));
+/** «−1 240 ₴» as whole hryvnias, −1240. */
+const shown = (value: string): number => Number(value.replace("−", "-").replace(/[₴\u00A0+]/g, ""));
 /** The upper column as it is read: the own money less every shown term, and what the row under them says is left. */
 const column = (s: LimitSheet) => ({
   left: shown(s.own.value) + s.terms.reduce((sum, t) => sum + shown(t.value), 0),
@@ -160,16 +160,16 @@ const column = (s: LimitSheet) => ({
 
 describe("limitSheet: the shown column adds up in whole hryvnias", () => {
   it("kopecks that round apart: the own money is the sum of the rows under it", () => {
-    // ₴1,000.49 − ₴300.50 = ₴699.99: each rounded on its own would read 1,000 − 301 = 700.
+    // 1 000,49 ₴ − 300,50 ₴ = 699,99 ₴: each rounded on its own would read 1,000 − 301 = 700.
     const p = parts({ own: 100_049, taxReserve: 0, obligationsDue: 30_050, free: 69_999, daysLeft: 1, share: 69_999, dailyLimit: 69_999 });
     const s = sheet(p, { leftToday: 41_949 });
     expect(rows(s)).toEqual([
-      "Свои деньги на утро ₴1,001",
-      "платежи и возврат займов до дохода −₴301",
-      "свободно ₴700",
-      "Свободное — на 1 день по ₴700 в день",
-      "Потрачено сегодня −₴281",
-      "Сегодня можно ₴419",
+      "Свои деньги на утро 1\u00A0001\u00A0₴",
+      "платежи и возврат займов до дохода −301\u00A0₴",
+      "свободно 700\u00A0₴",
+      "Свободное — на 1 день по 700\u00A0₴ в день",
+      "Потрачено сегодня −281\u00A0₴",
+      "Сегодня можно 419\u00A0₴",
     ]);
     expect(column(s).left).toBe(column(s).free);
     // The bar still has the kopecks.
@@ -180,10 +180,10 @@ describe("limitSheet: the shown column adds up in whole hryvnias", () => {
     const p = parts({ own: -30_051, taxReserve: 20_050, obligationsDue: 20_050, free: -70_151, share: -7_795, rule: "floor", dailyLimit: 45_000 });
     const s = sheet(p, { mode: "bridge", leftToday: 45_000 });
     expect(rows(s).slice(0, 4)).toEqual([
-      "Свои деньги на утро −₴300",
-      "отложено на налоги −₴201",
-      "платежи и возврат займов до дохода −₴201",
-      "не хватает до дохода ₴702",
+      "Свои деньги на утро −300\u00A0₴",
+      "отложено на налоги −201\u00A0₴",
+      "платежи и возврат займов до дохода −201\u00A0₴",
+      "не хватает до дохода 702\u00A0₴",
     ]);
     expect(column(s).left).toBe(column(s).free);
   });
@@ -207,23 +207,23 @@ describe("limitSheet: the shown column adds up in whole hryvnias", () => {
       expect(column(s).left).toBe(column(s).free);
       expect(shown(s.free.value)).toBe(Math.round(Math.abs(free) / 100));
       for (const t of s.terms) expect(shown(t.value)).toBe(-Math.round(t.amount / 100));
-      // Nothing reads «₴0» among the terms.
+      // Nothing reads «0 ₴» among the terms.
       expect(s.terms.every((t) => shown(t.value) !== 0)).toBe(true);
       expect(Math.abs(shown(s.own.value) - Math.round(own / 100))).toBeLessThanOrEqual(3);
     }
   });
 
-  it("a term that would read «₴0» is left out", () => {
+  it("a term that would read «0 ₴» is left out", () => {
     const s = sheet(parts({ own: 5_340_030, taxReserve: 640_000, goalDue: 30 }));
     expect(s.terms.map((t) => t.key)).toEqual(["tax", "due"]);
-    expect(s.own.value).toBe("₴53,400");
+    expect(s.own.value).toBe("53\u00A0400\u00A0₴");
   });
 
-  it("free money that reads «₴0»: «свободно ₴0», no days row, no «не хватает ₴0»", () => {
+  it("free money that reads «0 ₴»: «свободно 0 ₴», no days row, no «не хватает 0 ₴»", () => {
     for (const free of [40, -40]) {
       const p = parts({ own: 2_820_000 + free, free, share: Math.floor(free / 9), rule: "floor", dailyLimit: 45_000 });
       const s = sheet(p, { leftToday: 45_000 });
-      expect(`${s.free.label} ${s.free.value}`).toBe("свободно ₴0");
+      expect(`${s.free.label} ${s.free.value}`).toBe("свободно 0\u00A0₴");
       expect(s.free.short).toBe(false);
       expect(s.days).toBeNull();
       expect(s.bar).toBe(false);
@@ -248,7 +248,7 @@ describe("limitSheet: a runway that already looks at the next income", () => {
     expect(morning.notes).toEqual([]);
     expect(JSON.stringify(morning)).not.toMatch(/запас/);
     expect(morning.days!.end).toBeNull();
-    // After ₴1,000 spent: still none.
+    // After 1 000 ₴ spent: still none.
     const later = sheet(p, { free: 400_000, leftToday: 233_333 }, runway({ incomeOn: TODAY, reserve: 400_000 }));
     expect(later.notes).toEqual([]);
     // The default cap's own note is not about the runway and stays.
@@ -257,13 +257,13 @@ describe("limitSheet: a runway that already looks at the next income", () => {
     ]);
   });
 
-  it("free money of a few hryvnias over many days: no «по ₴0 в день» row", () => {
-    // ₴3 over 9 days is 33 kopecks a day.
+  it("free money of a few hryvnias over many days: no «по 0 ₴ в день» row", () => {
+    // 3 ₴ over 9 days is 33 kopecks a day.
     const p = parts({ own: 2_820_300, free: 300, share: 33, rule: "floor", dailyLimit: 45_000 });
     const s = sheet(p, { leftToday: 45_000 });
-    expect(`${s.free.label} ${s.free.value}`).toBe("свободно ₴3");
+    expect(`${s.free.label} ${s.free.value}`).toBe("свободно 3\u00A0₴");
     expect(s.days).toBeNull();
-    expect(JSON.stringify(s)).not.toMatch(/по ₴0/);
+    expect(JSON.stringify(s)).not.toMatch(/по 0\u00A0₴/);
   });
 
   it("the day the missing money is needed is not named either", () => {
@@ -307,14 +307,14 @@ describe("limitSheet: the days", () => {
 
   it("more than 14 days: one line, no cells", () => {
     const s = sheet(parts({ daysLeft: 15, share: 168_000, dailyLimit: 168_000 }), {}, runway({ incomeOn: "2026-12-09" }));
-    expect(s.days).toMatchObject({ label: "Свободное — на 15 дней", value: "по ₴1,680 в день", cells: null });
+    expect(s.days).toMatchObject({ label: "Свободное — на 15 дней", value: "по 1\u00A0680\u00A0₴ в день", cells: null });
   });
 
   it("no income date: «на 30 дней» and one phrase why", () => {
     const s = sheet(parts({ daysLeft: 30, share: 84_000, dailyLimit: 84_000, noIncomeDate: true }), {}, runway({ incomeOn: null }));
     expect(s.days).toMatchObject({
       label: "Свободное — на 30 дней",
-      value: "по ₴840 в день",
+      value: "по 840\u00A0₴ в день",
       cells: null,
       end: null,
       note: "Дата следующего дохода не указана, поэтому расчёт — на 30 дней.",
@@ -327,10 +327,10 @@ describe("limitSheet: the days", () => {
 describe("limitSheet: the rule", () => {
   it("the cap below the share: «Ваш потолок трат» and the reserve the runway shows", () => {
     const s = sheet(parts({ rule: "cap", dailyLimit: 200_000 }), {}, runway({ reserve: 520_000 }));
-    expect(s.rule).toEqual({ label: "Ваш потолок трат", value: "₴2,000 в день", text: null, plan: false });
-    expect(s.notes).toEqual(["Потолок ниже расчёта, поэтому к доходу останется запас ₴5,200."]);
-    expect(s.days!.value).toBe("по ₴2,800 в день");
-    expect(s.total.value).toBe("₴1,240");
+    expect(s.rule).toEqual({ label: "Ваш потолок трат", value: "2\u00A0000\u00A0₴ в день", text: null, plan: false });
+    expect(s.notes).toEqual(["Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴."]);
+    expect(s.days!.value).toBe("по 2\u00A0800\u00A0₴ в день");
+    expect(s.total.value).toBe("1\u00A0240\u00A0₴");
   });
 
   it("the cap below the share with no reserve to name: no phrase about it", () => {
@@ -340,11 +340,11 @@ describe("limitSheet: the rule", () => {
   });
 
   it("the cap between the share and the recommended sum: the phrase about a reserve is not shown", () => {
-    // ₴1,800 free over 9 days is ₴200 a day; the recommended sum is ₴450, the cap ₴300.
+    // 1 800 ₴ free over 9 days is 200 ₴ a day; the recommended sum is 450 ₴, the cap 300 ₴.
     const p = parts({ own: 3_000_000, free: 180_000, share: 20_000, rule: "cap", dailyLimit: 30_000 });
     const fresh = { leftToday: 30_000 };
     const s = sheet(p, fresh, runway({ reserve: 520_000 }));
-    expect(s.rule).toMatchObject({ label: "Ваш потолок трат", value: "₴300 в день" });
+    expect(s.rule).toMatchObject({ label: "Ваш потолок трат", value: "300\u00A0₴ в день" });
     expect(s.notes.join(" ")).not.toMatch(/останется запас/);
     expect(s.notes).toEqual([]);
     // With the runway's zero day the phrase is about what will be missing.
@@ -355,10 +355,10 @@ describe("limitSheet: the rule", () => {
 
   it("the default cap is not called «ваш»: it names the setting", () => {
     const s = sheet(parts({ rule: "cap", dailyLimit: 200_000, capDefault: true }), {}, runway({ reserve: 520_000 }));
-    expect(s.rule).toMatchObject({ label: "Потолок трат по умолчанию", value: "₴2,000 в день" });
+    expect(s.rule).toMatchObject({ label: "Потолок трат по умолчанию", value: "2\u00A0000\u00A0₴ в день" });
     expect(JSON.stringify(s)).not.toMatch(/ваш потолок/i);
     expect(s.notes).toEqual([
-      "Потолок ниже расчёта, поэтому к доходу останется запас ₴5,200.",
+      "Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴.",
       "Свой потолок можно задать в настройках, в строке «Сколько тратить в месяц».",
     ]);
   });
@@ -371,14 +371,14 @@ describe("limitSheet: the rule", () => {
     const p = parts({ own: 3_000_000, free: 180_000, share: 20_000, rule: "floor", dailyLimit: 45_000 });
     const s = sheet(p, { leftToday: 45_000 }, runway({ reserve: -200_000, zeroOn: "2026-11-28" }));
     expect(rows(s)).toEqual([
-      "Свои деньги на утро ₴30,000",
-      "отложено на налоги −₴6,400",
-      "платежи и возврат займов до дохода −₴21,800",
-      "свободно ₴1,800",
-      "Свободное — на 9 дней по ₴200 в день",
-      "Меньше ₴450 в день не ставим",
-      "Потрачено сегодня ₴0",
-      "Сегодня можно ₴450",
+      "Свои деньги на утро 30\u00A0000\u00A0₴",
+      "отложено на налоги −6\u00A0400\u00A0₴",
+      "платежи и возврат займов до дохода −21\u00A0800\u00A0₴",
+      "свободно 1\u00A0800\u00A0₴",
+      "Свободное — на 9 дней по 200\u00A0₴ в день",
+      "Меньше 450\u00A0₴ в день не ставим",
+      "Потрачено сегодня 0\u00A0₴",
+      "Сегодня можно 450\u00A0₴",
     ]);
     expect(s.notes).toEqual(["Лимит выше, чем позволяют свободные деньги: недостающее понадобится к 28 ноя."]);
     // No zero day ahead on the runway (or no runway): nothing is promised.
@@ -391,12 +391,12 @@ describe("limitSheet: the rule", () => {
     const p = parts({ own: -300_000, taxReserve: 0, obligationsDue: 200_000, free: -500_000, share: -55_556, rule: "floor", dailyLimit: 45_000 });
     const s = sheet(p, { mode: "bridge", leftToday: 45_000 }, runway({ reserve: -900_000, zeroOn: "2026-11-25" }));
     expect(rows(s)).toEqual([
-      "Свои деньги на утро −₴3,000",
-      "платежи и возврат займов до дохода −₴2,000",
-      "не хватает до дохода ₴5,000",
-      "Меньше ₴450 в день не ставим",
-      "Потрачено сегодня ₴0",
-      "Сегодня можно ₴450",
+      "Свои деньги на утро −3\u00A0000\u00A0₴",
+      "платежи и возврат займов до дохода −2\u00A0000\u00A0₴",
+      "не хватает до дохода 5\u00A0000\u00A0₴",
+      "Меньше 450\u00A0₴ в день не ставим",
+      "Потрачено сегодня 0\u00A0₴",
+      "Сегодня можно 450\u00A0₴",
     ]);
     expect(s.free.short).toBe(true);
     expect(s.bar).toBe(false);
@@ -407,20 +407,20 @@ describe("limitSheet: the rule", () => {
   it("own money above zero and free below: no bar, the terms are not parts of a whole", () => {
     const s = sheet(parts({ own: 2_000_000, free: -820_000, share: -91_112, rule: "floor", dailyLimit: 45_000 }));
     expect(s.bar).toBe(false);
-    expect(s.free).toMatchObject({ label: "не хватает до дохода", value: "₴8,200", short: true });
+    expect(s.free).toMatchObject({ label: "не хватает до дохода", value: "8\u00A0200\u00A0₴", short: true });
   });
 
   it("a confirmed plan: its sum, no «на утро», no bar, no days", () => {
     const p = parts({ own: 2_000_000, free: -820_000, share: -91_112, rule: "plan", dailyLimit: 60_000 });
     const s = sheet(p, { mode: "bridge", leftToday: 50_000 }, runway({ reserve: -900_000, zeroOn: "2026-11-25" }));
     expect(rows(s)).toEqual([
-      "Свои деньги ₴20,000",
-      "отложено на налоги −₴6,400",
-      "платежи и возврат займов до дохода −₴21,800",
-      "не хватает до дохода ₴8,200",
-      "План до дохода ₴600 в день",
-      "Потрачено сегодня −₴100",
-      "Сегодня можно ₴500",
+      "Свои деньги 20\u00A0000\u00A0₴",
+      "отложено на налоги −6\u00A0400\u00A0₴",
+      "платежи и возврат займов до дохода −21\u00A0800\u00A0₴",
+      "не хватает до дохода 8\u00A0200\u00A0₴",
+      "План до дохода 600\u00A0₴ в день",
+      "Потрачено сегодня −100\u00A0₴",
+      "Сегодня можно 500\u00A0₴",
     ]);
     expect(s.rule).toMatchObject({ text: "Свободных денег до дохода нет. Лимит — сумма из плана до дохода.", plan: true });
     expect(JSON.stringify(s)).not.toMatch(/на утро/);
@@ -434,14 +434,14 @@ describe("limitSheet: the day the shortage came on", () => {
   it("shows the morning's computation and the new limit from tomorrow, not an overspent day", () => {
     const s = sheet(parts(), { mode: "bridge", leftToday: -1_000_000, level: 0, shortageStart: { nextLimit: 45_000 } }, runway({ reserve: -900_000, zeroOn: "2026-11-25" }));
     expect(rows(s).slice(0, 5)).toEqual([
-      "Свои деньги на утро ₴53,400",
-      "отложено на налоги −₴6,400",
-      "платежи и возврат займов до дохода −₴21,800",
-      "свободно ₴25,200",
-      "Свободное — на 9 дней по ₴2,800 в день",
+      "Свои деньги на утро 53\u00A0400\u00A0₴",
+      "отложено на налоги −6\u00A0400\u00A0₴",
+      "платежи и возврат займов до дохода −21\u00A0800\u00A0₴",
+      "свободно 25\u00A0200\u00A0₴",
+      "Свободное — на 9 дней по 2\u00A0800\u00A0₴ в день",
     ]);
-    expect(s.total.value).toBe("₴0");
-    expect(s.notes).toEqual(["Новый лимит ₴450 действует с завтра"]);
+    expect(s.total.value).toBe("0\u00A0₴");
+    expect(s.notes).toEqual(["Новый лимит 450\u00A0₴ действует с завтра"]);
   });
 
   it("once the day runs on the new limit there is no line about tomorrow", () => {

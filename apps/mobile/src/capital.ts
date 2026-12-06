@@ -1,5 +1,5 @@
 import type { CapitalDayDto, CapitalDto, InsightsMonthDto, RunwayDto, TodayDto } from "@hale/contracts";
-import { formatMoney, formatSignedMoney, shiftDate, shortDate } from "./format";
+import { AMOUNT_SPACE, formatMoney, formatSignedMoney, readsAboveZero, readsBelowZero, shiftDate, shortDate } from "./format";
 import type { CategoryList } from "./labels";
 import { monthSection } from "./monthSection";
 import { paymentsSection } from "./paymentsSection";
@@ -89,11 +89,11 @@ export function capitalChange(days: readonly CapitalDayDto[], from: string, to: 
 }
 
 export interface ChangeLine {
-  /** «+₴8,200», «−₴3,100», «₴0». */
+  /** «+8 200 ₴», «−3 100 ₴», «0 ₴». */
   amount: string;
   /** The period's whole phrase, «{sum} за месяц»: the head draws the amount in its place, in its own colour. */
   template: string;
-  /** A rise that reads above «₴0»: the amount is sage. A fall is plain text, never red. */
+  /** A rise that reads above «0 ₴»: the amount is sage. A fall is plain text, never red. */
   up: boolean;
   label: string;
 }
@@ -102,7 +102,7 @@ export function changeLine(change: { delta: number; estimate: boolean }, key: Pe
   const amount = formatSignedMoney(change.delta);
   const period = periodOf(key);
   const template = change.estimate ? period.estimate : period.change;
-  return { amount, template, up: amount.startsWith("+"), label: template.replace("{sum}", amount) };
+  return { amount, template, up: readsAboveZero(change.delta), label: template.replace("{sum}", amount) };
 }
 
 /**
@@ -153,7 +153,7 @@ const TOTAL = "Итого с учётом долгов";
 const PART_SPOKEN = "{label}: {value}";
 const PART_SPOKEN_CREDIT = "{label}: {value}, {credit}";
 
-/** A part that would read «₴0» is not shown. */
+/** A part that would read «0 ₴» is not shown. */
 const reads = (kopecks: number): boolean => Math.round(Math.abs(kopecks) / 100) > 0;
 
 export interface CapitalParts {
@@ -215,7 +215,7 @@ export interface CapitalRow {
  * - «Свободно до дохода» — `state.free` of `GET /today`: the free money the day's limit is a share of (the «свободно»
  *   of «Как посчитан лимит»), with the payments before the income already taken off — the second line says so, and
  *   until which day. Below zero it is what is missing, in sand («Не хватает до дохода»). It is not the runway's
- *   reserve: that is what is left on the income's day if every day spends its limit — about ₴0 by construction. With
+ *   reserve: that is what is left on the income's day if every day spends its limit — about 0 ₴ by construction. With
  *   no income date the stretch is 30 days long and the row says so. The row is always there: its sheet is also the
  *   way to the day's limit, «Как посчитан лимит» and the calendar.
  * - «Платежи до дохода» — the sum of the unpaid payments before the income, as `paymentsSection` counts; the second
@@ -242,8 +242,8 @@ export function capitalRows(i: {
   {
     const incomeOn = i.runway?.incomeOn ?? null;
     const income = i.runway ? incomeOn !== null : i.noIncomeDate !== true;
-    // A shortage is what the figure itself would show with a minus: a few kopecks under zero read «₴0».
-    const short = formatMoney(i.free).startsWith("−");
+    // A shortage is what the figure itself would show with a minus: a few kopecks under zero read «0 ₴».
+    const short = readsBelowZero(i.free);
     const label = short ? (income ? SHORT : SHORT_30) : income ? FREE : FREE_30;
     // Without a runway (an older server) the income's day is not known here: the line says only what is counted.
     row("until", label, formatMoney(Math.abs(i.free)), incomeOn ? FREE_NOTE.replace("{date}", shortDate(incomeOn)) : FREE_NOTE_30, short);
@@ -266,18 +266,21 @@ export function capitalRows(i: {
   return rows;
 }
 
-const THOUSANDS = "{n} тыс.";
-const MILLIONS = "{n} млн";
+// The space in them is the amount's own, so a caption is never split over two lines (task Ф1).
+const THOUSANDS = `{n}${AMOUNT_SPACE}тыс.`;
+const MILLIONS = `{n}${AMOUNT_SPACE}млн`;
+/** Decimals follow a comma, as everywhere a number has thousands apart by spaces. */
+const DECIMAL = ",";
 /** A caption is at most this long, so it stands in its column whole (`CAPITAL_LAYOUT.scale`). */
 const CAPTION_MAX = 10;
 
 /**
  * A caption of the chart's scale: `value` kopecks on a scale whose lines stand `step` kopecks apart.
- * - From a million hryvnias up: «1.2 млн» — as many decimals as the step needs (a step of ₴100,000 one, of ₴10,000
+ * - From a million hryvnias up: «1,2 млн» — as many decimals as the step needs (a step of 100 000 ₴ one, of 10 000 ₴
  *   two, finer three), fewer where more would not fit, and no trailing zeros.
  * - Below that, on a scale of whole thousands: «216 тыс.».
  * - A finer scale below a million, and zero: plain money.
- * Whole phrases with the number in its place. Never longer than `CAPTION_MAX` characters up to ₴10 milliard.
+ * Whole phrases with the number in its place. Never longer than `CAPTION_MAX` characters up to 10 milliard hryvnias.
  */
 export function compactMoney(value: number, step: number): string {
   if (value === 0) return formatMoney(0);
@@ -290,7 +293,7 @@ export function compactMoney(value: number, step: number): string {
     const whole = `${sign}${Math.floor(millions)}`;
     const room = CAPTION_MAX - MILLIONS.replace("{n}", "").length - whole.length - 1;
     const text = millions.toFixed(Math.max(0, Math.min(needed, room)));
-    return MILLIONS.replace("{n}", `${sign}${text.includes(".") ? text.replace(/\.?0+$/, "") : text}`);
+    return MILLIONS.replace("{n}", `${sign}${(text.includes(".") ? text.replace(/\.?0+$/, "") : text).replace(".", DECIMAL)}`);
   }
   if (stepHryvnias % 1_000 === 0 && hryvnias % 1_000 === 0) return THOUSANDS.replace("{n}", `${sign}${hryvnias / 1_000}`);
   return formatMoney(value);

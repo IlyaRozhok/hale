@@ -28,7 +28,7 @@ describe("paymentsSection", () => {
 
   it("one payment: the header counts it, the row carries its name, amount, day and words", () => {
     const s = paymentsSection(run([event("1", "2026-11-25", 1_700_000, "Квартплата")]), [due("1", "2026-11-25")], TODAY)!;
-    expect(s.caption).toBe("1 до дохода · ₴17,000");
+    expect(s.caption).toBe("1 до дохода · 17\u00A0000\u00A0₴");
     expect(s.rows).toEqual([{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-11-25", due: "завтра", soon: true, payable: true }]);
     expect(s.more).toBeNull();
   });
@@ -36,7 +36,7 @@ describe("paymentsSection", () => {
   it("three payments: all three are rows, by due date, and nothing is left for «Ещё»", () => {
     const events = [event("3", "2026-12-02", 445_000), event("1", "2026-11-25", 1_700_000), event("2", "2026-11-28", 35_000)];
     const s = paymentsSection(run(events), events.map((e) => due(e.id, e.date)), TODAY)!;
-    expect(s.caption).toBe("3 до дохода · ₴21,800");
+    expect(s.caption).toBe("3 до дохода · 21\u00A0800\u00A0₴");
     expect(s.rows.map((r) => [r.id, r.due, r.soon])).toEqual([
       ["1", "завтра", true],
       ["2", "через 4 дня", false],
@@ -54,17 +54,17 @@ describe("paymentsSection", () => {
       event("3", "2026-11-28", 445_000),
     ];
     const s = paymentsSection(run(events), events.map((e) => due(e.id, e.date)), TODAY)!;
-    expect(s.caption).toBe("5 до дохода · ₴25,300");
+    expect(s.caption).toBe("5 до дохода · 25\u00A0300\u00A0₴");
     // The figure of the tab (Н1б): the same sum, as kopecks.
     expect(s.total).toBe(2_530_000);
     expect(s.rows.map((r) => r.id)).toEqual(["1", "2", "3"]);
     expect(s.rows[0]).toMatchObject({ due: "сегодня", soon: true });
-    expect(s.more).toEqual({ text: "Ещё 2 · ₴3,500" });
+    expect(s.more).toEqual({ text: "Ещё 2 · 3\u00A0500\u00A0₴" });
   });
 
   it("four payments leave one for «Ещё»", () => {
     const events = [event("1", "2026-11-25", 100_000), event("2", "2026-11-26", 100_000), event("3", "2026-11-27", 100_000), event("4", "2026-11-28", 120_000)];
-    expect(paymentsSection(run(events), [], TODAY)!.more).toEqual({ text: "Ещё 1 · ₴1,200" });
+    expect(paymentsSection(run(events), [], TODAY)!.more).toEqual({ text: "Ещё 1 · 1\u00A0200\u00A0₴" });
   });
 
   it("an overdue payment stands on today in the runway: its real day comes from `upcoming`, and it goes first", () => {
@@ -92,7 +92,7 @@ describe("paymentsSection", () => {
   it("taxes are not here: only what the runway lists is counted, whatever `upcoming` holds", () => {
     const upcoming = [due("1", "2026-11-25"), { ...due("tax:1", "2026-11-26"), kind: "tax", amount: 900_000 }];
     const s = paymentsSection(run([event("1", "2026-11-25", 1_700_000)]), upcoming, TODAY)!;
-    expect(s.caption).toBe("1 до дохода · ₴17,000");
+    expect(s.caption).toBe("1 до дохода · 17\u00A0000\u00A0₴");
     expect(s.rows.map((r) => r.id)).toEqual(["1"]);
   });
 });

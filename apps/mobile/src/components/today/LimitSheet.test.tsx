@@ -9,7 +9,7 @@ import { fakeApi, renderWith } from "../../testing";
 const TODAY = "2026-11-24";
 const HIDDEN = { includeHiddenElements: true };
 
-/** The mockup's morning: ₴53,400 of own money, ₴25,200 free over 9 days. */
+/** The mockup's morning: 53 400 ₴ of own money, 25 200 ₴ free over 9 days. */
 const parts = (over: Partial<LimitPartsDto> = {}): LimitPartsDto => ({
   own: 5_340_000,
   taxReserve: 640_000,
@@ -56,13 +56,13 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
   it("shows the own money, what is taken off it, the days, what is spent and the total", async () => {
     await show(parts());
     expect(await screen.findByText("Как посчитан лимит")).toBeTruthy();
-    expect(row("Свои деньги на утро", "₴53,400")).toBeTruthy();
-    expect(row("отложено на налоги", "−₴6,400")).toBeTruthy();
-    expect(row("платежи и возврат займов до дохода", "−₴21,800")).toBeTruthy();
-    expect(row("свободно", "₴25,200")).toBeTruthy();
-    expect(row("Свободное — на 9 дней", "по ₴2,800 в день")).toBeTruthy();
-    expect(row("Потрачено сегодня", "−₴760")).toBeTruthy();
-    expect(row("Сегодня можно", "₴2,040")).toBeTruthy();
+    expect(row("Свои деньги на утро", "53\u00A0400\u00A0₴")).toBeTruthy();
+    expect(row("отложено на налоги", "−6\u00A0400\u00A0₴")).toBeTruthy();
+    expect(row("платежи и возврат займов до дохода", "−21\u00A0800\u00A0₴")).toBeTruthy();
+    expect(row("свободно", "25\u00A0200\u00A0₴")).toBeTruthy();
+    expect(row("Свободное — на 9 дней", "по 2\u00A0800\u00A0₴ в день")).toBeTruthy();
+    expect(row("Потрачено сегодня", "−760\u00A0₴")).toBeTruthy();
+    expect(row("Сегодня можно", "2\u00A0040\u00A0₴")).toBeTruthy();
     // Zero terms have no row.
     expect(screen.queryByText("взносы в цели")).toBeNull();
     expect(screen.queryByText("взято в долг")).toBeNull();
@@ -81,7 +81,7 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
     // Each row carries the dot of its share.
     expect(fillOf("limit-sheet-dot-tax")).toBe(fillOf("limit-sheet-share-tax"));
     expect(fillOf("limit-sheet-dot-free")).toBe(tokens.color.accent.signal);
-    expect(StyleSheet.flatten(screen.getByText("₴25,200").props.style).color).toBe(tokens.color.accent.signal);
+    expect(StyleSheet.flatten(screen.getByText("25\u00A0200\u00A0₴").props.style).color).toBe(tokens.color.accent.signal);
   });
 
   it("a cell a day, today's the first and the only bright one", async () => {
@@ -100,7 +100,7 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
   it("more than 14 days: the line alone, no cells", async () => {
     await show(parts({ daysLeft: 15, share: 168_000, dailyLimit: 168_000 }));
     expect(await screen.findByText("Свободное — на 15 дней")).toBeTruthy();
-    expect(screen.getByText("по ₴1,680 в день")).toBeTruthy();
+    expect(screen.getByText("по 1\u00A0680\u00A0₴ в день")).toBeTruthy();
     expect(screen.queryAllByTestId("limit-sheet-cell", HIDDEN)).toHaveLength(0);
     expect(screen.queryByText("сегодня")).toBeNull();
   });
@@ -115,29 +115,29 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
   it("the cap: its line and the reserve under the total", async () => {
     await show(parts({ rule: "cap", dailyLimit: 200_000 }), {}, { reserve: 520_000 });
     await screen.findByText("Как посчитан лимит");
-    expect(row("Ваш потолок трат", "₴2,000 в день")).toBeTruthy();
-    expect(row("Сегодня можно", "₴1,240")).toBeTruthy();
-    expect(screen.getByText("Потолок ниже расчёта, поэтому к доходу останется запас ₴5,200.")).toBeTruthy();
+    expect(row("Ваш потолок трат", "2\u00A0000\u00A0₴ в день")).toBeTruthy();
+    expect(row("Сегодня можно", "1\u00A0240\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴.")).toBeTruthy();
   });
 
   it("the cap above the share: no phrase about a reserve (the task's required case)", async () => {
     await show(parts({ own: 3_000_000, free: 180_000, share: 20_000, rule: "cap", dailyLimit: 30_000 }), { leftToday: 30_000 }, { reserve: 520_000 });
     await screen.findByText("Как посчитан лимит");
-    expect(row("Ваш потолок трат", "₴300 в день")).toBeTruthy();
+    expect(row("Ваш потолок трат", "300\u00A0₴ в день")).toBeTruthy();
     expect(screen.queryByText(/останется запас/)).toBeNull();
   });
 
   it("the recommended sum: one whole line", async () => {
     await show(parts({ own: 3_000_000, free: 180_000, share: 20_000, rule: "floor", dailyLimit: 45_000 }), { leftToday: 45_000 });
-    expect(await screen.findByText("Меньше ₴450 в день не ставим")).toBeTruthy();
-    expect(row("Сегодня можно", "₴450")).toBeTruthy();
+    expect(await screen.findByText("Меньше 450\u00A0₴ в день не ставим")).toBeTruthy();
+    expect(row("Сегодня можно", "450\u00A0₴")).toBeTruthy();
   });
 
   it("the shortage: what is missing is said plainly, with no bar and no cells, and nothing is red", async () => {
     await show(parts({ own: -300_000, taxReserve: 0, obligationsDue: 200_000, free: -500_000, share: -55_556, rule: "floor", dailyLimit: 45_000 }), { mode: "bridge", leftToday: 45_000 });
     await screen.findByText("Как посчитан лимит");
-    expect(row("Свои деньги на утро", "−₴3,000")).toBeTruthy();
-    expect(row("не хватает до дохода", "₴5,000")).toBeTruthy();
+    expect(row("Свои деньги на утро", "−3\u00A0000\u00A0₴")).toBeTruthy();
+    expect(row("не хватает до дохода", "5\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.queryByTestId("limit-sheet-bar", HIDDEN)).toBeNull();
     expect(screen.queryAllByTestId("limit-sheet-cell", HIDDEN)).toHaveLength(0);
     expect(screen.queryAllByTestId(/^limit-sheet-dot-/, HIDDEN)).toHaveLength(0);
@@ -155,23 +155,23 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
       const onOpenPlan = jest.fn();
       await show(plan, bridge, { onOpenPlan });
       await screen.findByText("Как посчитан лимит");
-      expect(row("Свои деньги", "₴20,000")).toBeTruthy();
+      expect(row("Свои деньги", "20\u00A0000\u00A0₴")).toBeTruthy();
       expect(screen.queryByText(/на утро/)).toBeNull();
       expect(screen.queryByTestId("limit-sheet-bar", HIDDEN)).toBeNull();
       expect(screen.queryAllByTestId("limit-sheet-cell", HIDDEN)).toHaveLength(0);
       expect(screen.getByText("Свободных денег до дохода нет. Лимит — сумма из плана до дохода.")).toBeTruthy();
-      const link = screen.getByRole("button", { name: "План до дохода ₴600 в день" });
+      const link = screen.getByRole("button", { name: "План до дохода 600\u00A0₴ в день" });
       expect(link.props.accessibilityHint).toBe("Открывает план до дохода");
       expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
       await fireEvent.press(link);
       expect(onOpenPlan).toHaveBeenCalledTimes(1);
-      expect(row("Сегодня можно", "₴500")).toBeTruthy();
+      expect(row("Сегодня можно", "500\u00A0₴")).toBeTruthy();
     });
 
     it("with nowhere to lead the line is plain", async () => {
       await show(plan, bridge);
       await screen.findByText("Как посчитан лимит");
-      expect(row("План до дохода", "₴600 в день")).toBeTruthy();
+      expect(row("План до дохода", "600\u00A0₴ в день")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^План до дохода/ })).toBeNull();
     });
   });
@@ -179,8 +179,8 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
   it("the day the shortage came on: the new limit from tomorrow under the total", async () => {
     await show(parts(), { mode: "bridge", leftToday: -1_000_000, level: 0, shortageStart: { nextLimit: 45_000 } });
     await screen.findByText("Как посчитан лимит");
-    expect(row("Сегодня можно", "₴0")).toBeTruthy();
-    expect(screen.getByText("Новый лимит ₴450 действует с завтра")).toBeTruthy();
+    expect(row("Сегодня можно", "0\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("Новый лимит 450\u00A0₴ действует с завтра")).toBeTruthy();
   });
 
   it("closes as every sheet does, with «Закрыть»", async () => {
@@ -212,7 +212,7 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
 
     it("stays last under the sheet's notes", async () => {
       await show(parts(), { shortageStart: { nextLimit: 45_000 } }, { onOpenCalendar: () => undefined, streak: 1 });
-      await screen.findByText("Новый лимит ₴450 действует с завтра");
+      await screen.findByText("Новый лимит 450\u00A0₴ действует с завтра");
       expect(lastText()).toBe("Серия: 1 день в лимите");
     });
 

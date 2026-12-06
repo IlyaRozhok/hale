@@ -25,14 +25,14 @@ describe("dayPhrase", () => {
   it("then a loan whose return date has passed, the oldest one, which opens the loans (Б7)", () => {
     const loansDue = [{ id: 4, amount: 300_000, dueOn: "2026-11-11" }, { id: 3, amount: 500_000, dueOn: "2026-11-09" }];
     expect(dayPhrase(input({ questions: 2, upcoming: [pay({ dueOn: "2026-11-12" })], loansDue }))).toEqual({
-      text: "Займ ₴5,000 ждёт возврата с 9 ноя. Отметьте, если уже вернули.",
+      text: "Займ 5\u00A0000\u00A0₴ ждёт возврата с 9 ноя. Отметьте, если уже вернули.",
       action: { kind: "loans" },
     });
   });
 
   it("then a loan due today, already inside the limit (Б7)", () => {
     expect(dayPhrase(input({ questions: 2, loansDue: [{ id: 3, amount: 500_000, dueOn: "2026-11-11" }] }))).toEqual({
-      text: "Сегодня срок вернуть займ ₴5,000. Он уже учтён в лимите.",
+      text: "Сегодня срок вернуть займ 5\u00A0000\u00A0₴. Он уже учтён в лимите.",
       action: { kind: "loans" },
     });
   });
@@ -54,29 +54,29 @@ describe("dayPhrase", () => {
 
     it("one: named with its amount, and opens «Оплачено» for it", () => {
       expect(dayPhrase(input({ upcoming: [pay({ dueOn: "2026-11-12" }), internet] }))).toEqual({
-        text: "Сегодня платёж: Интернет, ₴400",
+        text: "Сегодня платёж: Интернет, 400\u00A0₴",
         action: { kind: "pay", payment: internet },
       });
     });
 
     it("a partly paid one shows its whole amount, as its row in «Платежи» does", () => {
-      expect(dayPhrase(input({ upcoming: [{ ...internet, paid: 15_000 }] }))!.text).toBe("Сегодня платёж: Интернет, ₴400");
+      expect(dayPhrase(input({ upcoming: [{ ...internet, paid: 15_000 }] }))!.text).toBe("Сегодня платёж: Интернет, 400\u00A0₴");
     });
 
     it("several: their count and sum in the right word form, and the phrase opens the «Платежи» tab", () => {
       expect(dayPhrase(input({ upcoming: [internet, rent], paymentsTab: true }))).toEqual({
-        text: "Сегодня 2 платежа: ₴17,400",
+        text: "Сегодня 2 платежа: 17\u00A0400\u00A0₴",
         action: { kind: "payments" },
       });
       const five = [1, 2, 3, 4, 5].map((n) => pay({ id: String(n), amount: 10_000, dueOn: "2026-11-11" }));
-      expect(dayPhrase(input({ upcoming: five, paymentsTab: true }))!.text).toBe("Сегодня 5 платежей: ₴500");
+      expect(dayPhrase(input({ upcoming: five, paymentsTab: true }))!.text).toBe("Сегодня 5 платежей: 500\u00A0₴");
       const many = Array.from({ length: 21 }, (_, n) => pay({ id: String(n), amount: 10_000, dueOn: "2026-11-11" }));
-      expect(dayPhrase(input({ upcoming: many, paymentsTab: true }))!.text).toBe("Сегодня 21 платёж: ₴2,100");
+      expect(dayPhrase(input({ upcoming: many, paymentsTab: true }))!.text).toBe("Сегодня 21 платёж: 2\u00A0100\u00A0₴");
     });
 
     it("several with no «Платежи» tab to open: the first of them is named, and opens «Оплачено»", () => {
       expect(dayPhrase(input({ upcoming: [internet, rent] }))).toEqual({
-        text: "Сегодня платёж: Интернет, ₴400",
+        text: "Сегодня платёж: Интернет, 400\u00A0₴",
         action: { kind: "pay", payment: internet },
       });
     });
@@ -100,7 +100,7 @@ describe("dayPhrase", () => {
       const tax = pay({ id: "5", name: "Налог за 3 кв.", kind: "tax", dueOn: "2026-11-11" });
       expect(dayPhrase(input({ upcoming: [tax] }))).toBeNull();
       expect(dayPhrase(input({ upcoming: [tax, internet], paymentsTab: true }))).toEqual({
-        text: "Сегодня платёж: Интернет, ₴400",
+        text: "Сегодня платёж: Интернет, 400\u00A0₴",
         action: { kind: "pay", payment: internet },
       });
     });

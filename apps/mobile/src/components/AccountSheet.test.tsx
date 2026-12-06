@@ -31,12 +31,12 @@ const LIMIT_NOTE = "Покупки с этого счёта всё равно с
 
 describe("the window of a bank account (Д2б, variant А)", () => {
   it("shows its name to change, the balance from monobank that is not changed here, and the switch with its note", async () => {
-    await renderWith(<AccountSheet item={card()} amount="₴2,100" onClose={noop} />, fakeApi());
+    await renderWith(<AccountSheet item={card()} amount={"2\u00A0100\u00A0₴"} onClose={noop} />, fakeApi());
     expect(screen.getByText("monobank")).toBeTruthy();
     expect(screen.getByLabelText("Название").props.value).toBe("Детская карта");
     expect(screen.getByText("Остаток")).toBeTruthy();
     expect(screen.getByText("приходит из monobank")).toBeTruthy();
-    expect(screen.getByText("₴2,100")).toBeTruthy();
+    expect(screen.getByText("2\u00A0100\u00A0₴")).toBeTruthy();
     // The balance is the bank's: there is no field for it.
     expect(screen.queryByLabelText(/^Остаток,/)).toBeNull();
     expect(screen.getByLabelText(OWN).props.value).toBe(true);
@@ -48,7 +48,7 @@ describe("the window of a bank account (Д2б, variant А)", () => {
   it("switches it off, sending only the mark, and closes", async () => {
     const api = fakeApi();
     const onClose = jest.fn();
-    await renderWith(<AccountSheet item={card()} amount="₴2,100" onClose={onClose} />, api);
+    await renderWith(<AccountSheet item={card()} amount={"2\u00A0100\u00A0₴"} onClose={onClose} />, api);
     await fireEvent(screen.getByLabelText(OWN), "valueChange", false);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.patchAccount).toHaveBeenCalledWith(5, { countsAsOwn: false }));
@@ -57,7 +57,7 @@ describe("the window of a bank account (Д2б, variant А)", () => {
 
   it("renames it, and a cleared name gives the default one back", async () => {
     const api = fakeApi();
-    await renderWith(<AccountSheet item={card()} amount="₴2,100" onClose={noop} />, api);
+    await renderWith(<AccountSheet item={card()} amount={"2\u00A0100\u00A0₴"} onClose={noop} />, api);
     await fireEvent.changeText(screen.getByLabelText("Название"), " Карта сына ");
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.patchAccount).toHaveBeenCalledWith(5, { name: "Карта сына" }));
@@ -69,7 +69,7 @@ describe("the window of a bank account (Д2б, variant А)", () => {
   it("closes without a request when nothing was changed", async () => {
     const api = fakeApi();
     const onClose = jest.fn();
-    await renderWith(<AccountSheet item={card()} amount="₴2,100" onClose={onClose} />, api);
+    await renderWith(<AccountSheet item={card()} amount={"2\u00A0100\u00A0₴"} onClose={onClose} />, api);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(api.patchAccount).not.toHaveBeenCalled();
@@ -78,8 +78,8 @@ describe("the window of a bank account (Д2б, variant А)", () => {
   it("shows a switched-off card in debt with its minus and its switch off, and switches it back on", async () => {
     const api = fakeApi();
     const black = card({ kind: "black", name: "Чёрная карта", own: -3_000_000, creditLimit: 3_000_000, id: 1, countsAsOwn: false });
-    await renderWith(<AccountSheet item={black} amount="−₴30,000" onClose={noop} />, api);
-    expect(screen.getByText("−₴30,000")).toBeTruthy();
+    await renderWith(<AccountSheet item={black} amount={"−30\u00A0000\u00A0₴"} onClose={noop} />, api);
+    expect(screen.getByText("−30\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.getByLabelText(OWN).props.value).toBe(false);
     await fireEvent(screen.getByLabelText(OWN), "valueChange", true);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
@@ -91,7 +91,7 @@ describe("the window of a bank account (Д2б, variant А)", () => {
     const patchAccount = jest.fn(async () => {
       throw new NetworkError();
     });
-    await renderWith(<AccountSheet item={card()} amount="₴2,100" onClose={onClose} />, fakeApi({ patchAccount }));
+    await renderWith(<AccountSheet item={card()} amount={"2\u00A0100\u00A0₴"} onClose={onClose} />, fakeApi({ patchAccount }));
     await fireEvent(screen.getByLabelText(OWN), "valueChange", false);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
@@ -102,7 +102,7 @@ describe("the window of a bank account (Д2б, variant А)", () => {
 
 describe("the window of an account kept by hand (Д2б)", () => {
   it("shows its name, its balance in its currency to change, and the switch", async () => {
-    await renderWith(<AccountSheet item={deposit({ currency: "USD", amount: 100_550 })} amount="$1,006" onClose={noop} />, fakeApi());
+    await renderWith(<AccountSheet item={deposit({ currency: "USD", amount: 100_550 })} amount={"1\u00A0006\u00A0$"} onClose={noop} />, fakeApi());
     expect(screen.getByLabelText("Название").props.value).toBe("Депозит Приват");
     expect(screen.getByLabelText("Остаток, $").props.value).toBe("1005.50");
     expect(screen.getByLabelText(OWN).props.value).toBe(false);
@@ -113,7 +113,7 @@ describe("the window of an account kept by hand (Д2б)", () => {
   it("saves the name, the balance and the mark on the same balance, and closes", async () => {
     const api = fakeApi();
     const onClose = jest.fn();
-    await renderWith(<AccountSheet item={deposit()} amount="₴50,000" onClose={onClose} />, api);
+    await renderWith(<AccountSheet item={deposit()} amount={"50\u00A0000\u00A0₴"} onClose={onClose} />, api);
     await fireEvent.changeText(screen.getByLabelText("Остаток, ₴"), "52 000");
     await fireEvent(screen.getByLabelText(OWN), "valueChange", true);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
@@ -123,7 +123,7 @@ describe("the window of an account kept by hand (Д2б)", () => {
 
   it("refuses an empty name or a bad balance before sending", async () => {
     const api = fakeApi();
-    await renderWith(<AccountSheet item={deposit()} amount="₴50,000" onClose={noop} />, api);
+    await renderWith(<AccountSheet item={deposit()} amount={"50\u00A0000\u00A0₴"} onClose={noop} />, api);
     for (const [name, amount] of [["", "100"], ["Депозит", "abc"]] as const) {
       await fireEvent.changeText(screen.getByLabelText("Название"), name);
       await fireEvent.changeText(screen.getByLabelText("Остаток, ₴"), amount);
@@ -137,7 +137,7 @@ describe("the window of an account kept by hand (Д2б)", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
     const api = fakeApi();
     const onClose = jest.fn();
-    await renderWith(<AccountSheet item={deposit()} amount="₴50,000" onClose={onClose} />, api);
+    await renderWith(<AccountSheet item={deposit()} amount={"50\u00A0000\u00A0₴"} onClose={onClose} />, api);
     await fireEvent.press(screen.getByRole("button", { name: "Удалить: Депозит Приват" }));
     expect(api.deleteManualBalance).not.toHaveBeenCalled();
     const buttons = alert.mock.calls[0]![2]!;

@@ -205,7 +205,7 @@ export function answerChoices(current: RecipientLabelName | null): { shown: Labe
 }
 
 /**
- * Who the question is about and what went to them, in one line: "Олена К. · 3 перевода, ₴4,500".
+ * Who the question is about and what went to them, in one line: "Олена К. · 3 перевода, 4 500 ₴".
  * The name alone while the totals are not known; nothing when there is neither.
  */
 export function recipientLine(name: string | undefined, sent: { count: number; total: number } | undefined): string | undefined {

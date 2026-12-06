@@ -5,17 +5,17 @@ import { accountPatchOf, goalDetail, goalMoney, goalPlaces, placeName, placeNote
 
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 /** The total as the screen shows it, in whole hryvnias. */
-const shown = (kopecks: number) => Number(formatMoney(kopecks).replace("−", "-").replace(/[₴,]/g, ""));
+const shown = (kopecks: number) => Number(formatMoney(kopecks).replace("−", "-").replace(/[₴\u00A0]/g, ""));
 
 describe("wholeShares", () => {
   it("keeps whole amounts as they are", () => {
     expect(wholeShares(2_036_200, [-3_000_000, 1_431_300, 3_025_000, 579_900])).toEqual([-30_000, 14_313, 30_250, 5_799]);
   });
 
-  it("makes the reviewer's case add up to the shown −₴12,686", () => {
+  it("makes the reviewer's case add up to the shown −12 686 ₴", () => {
     const rows = [1_431_350, 300_050, -3_000_000];
     const total = sum(rows);
-    expect(formatMoney(total)).toBe("−₴12,686");
+    expect(formatMoney(total)).toBe("−12\u00A0686\u00A0₴");
     const out = wholeShares(total, rows);
     expect(sum(out)).toBe(-12_686);
     // Each row stays within a hryvnia of its own amount.
@@ -88,11 +88,11 @@ describe("places of money as rows (task Д2б)", () => {
   });
 
   it("shows money set aside in its own currency: hryvnias and dollars whole, others with cents when there are any", () => {
-    expect(setAsideDetail(deposit)).toBe("₴50,000");
-    expect(setAsideDetail({ ...deposit, name: "SOL", currency: "USD", amount: 100_500, own: 4_100_000 })).toBe("$1,005");
-    expect(setAsideDetail({ ...deposit, currency: "EUR", amount: 50_000, own: 2_400_000 })).toBe("€500");
+    expect(setAsideDetail(deposit)).toBe("50\u00A0000\u00A0₴");
+    expect(setAsideDetail({ ...deposit, name: "SOL", currency: "USD", amount: 100_500, own: 4_100_000 })).toBe("1\u00A0005\u00A0$");
+    expect(setAsideDetail({ ...deposit, currency: "EUR", amount: 50_000, own: 2_400_000 })).toBe("500\u00A0€");
     // A bank account is shown in hryvnias, as it counts.
-    expect(setAsideDetail({ ...card, own: 210_000, countsAsOwn: false })).toBe("₴2,100");
+    expect(setAsideDetail({ ...card, own: 210_000, countsAsOwn: false })).toBe("2\u00A0100\u00A0₴");
   });
 });
 
@@ -100,7 +100,7 @@ describe("the total of «Отложено» (variant А)", () => {
   it("adds up the set-aside places in hryvnias, and is nothing when there are none or an older server does not say", () => {
     const sol: OwnMoneyItemDto = { kind: "manual", name: "SOL", own: 4_145_625, currency: "USD", amount: 100_500, id: 9, source: "manual", countsAsOwn: false };
     const deposit: OwnMoneyItemDto = { kind: "manual", name: "Депозит", own: 5_000_000, currency: "UAH", amount: 5_000_000, id: 10, source: "manual", countsAsOwn: false };
-    expect(setAsideTotal([sol, deposit])).toBe("₴91,456");
+    expect(setAsideTotal([sol, deposit])).toBe("91\u00A0456\u00A0₴");
     expect(setAsideTotal([])).toBeUndefined();
     expect(setAsideTotal(undefined)).toBeUndefined();
   });
@@ -109,8 +109,8 @@ describe("the total of «Отложено» (variant А)", () => {
 describe("the note under a place (variant А)", () => {
   it("says what a card in credit stands for, or a hand-kept balance in its own currency", () => {
     expect(placeNote({ kind: "black", name: "Чёрная карта", own: -3_000_000, creditLimit: 3_000_000 })).toBe("кредитный лимит потрачен весь");
-    expect(placeNote({ kind: "black", name: "Чёрная карта", own: -2_000_000, creditLimit: 3_000_000 })).toBe("потрачено из кредитного лимита ₴30,000");
-    expect(placeNote({ kind: "binance", name: "Binance", own: 579_900, currency: "USD", amount: 12_600 })).toBe("$126");
+    expect(placeNote({ kind: "black", name: "Чёрная карта", own: -2_000_000, creditLimit: 3_000_000 })).toBe("потрачено из кредитного лимита 30\u00A0000\u00A0₴");
+    expect(placeNote({ kind: "binance", name: "Binance", own: 579_900, currency: "USD", amount: 12_600 })).toBe("126\u00A0$");
     expect(placeNote({ kind: "manual", name: "Конверт", own: 100_000, currency: "UAH", amount: 100_000 })).toBeNull();
     expect(placeNote({ kind: "white", name: "Белая карта", own: 100_000 })).toBeNull();
   });
@@ -128,9 +128,9 @@ describe("goals kept in a place (ЯМ5, variant А)", () => {
   it("offers the places «Отложено» shows, then Binance, each with its balance in its own currency", () => {
     const places = goalPlaces({ items: [white, black, wallet, binance], setAside: [usd, deposit] });
     expect(places.map((p) => [p.source, p.id, p.name, p.currency, p.balance])).toEqual([
-      ["account", 3, "Валютный", "USD", "$1,001"],
-      ["manual", 9, "Депозит", "UAH", "₴60,000"],
-      ["manual", 7, "Binance", "USD", "$1,200"],
+      ["account", 3, "Валютный", "USD", "1\u00A0001\u00A0$"],
+      ["manual", 9, "Депозит", "UAH", "60\u00A0000\u00A0₴"],
+      ["manual", 7, "Binance", "USD", "1\u00A0200\u00A0$"],
     ]);
     expect(places.map((p) => p.icon)).toEqual(["card", "lock", "coin"]);
   });
@@ -144,16 +144,16 @@ describe("goals kept in a place (ЯМ5, variant А)", () => {
   });
 
   it("shows a goal's money whole in its currency, dollars when the server does not say", () => {
-    expect(goalMoney(120_000, "USD")).toBe("$1,200");
-    expect(goalMoney(6_000_000, "UAH")).toBe("₴60,000");
-    expect(goalMoney(50_040, "EUR")).toBe("€500");
-    expect(goalMoney(50_000, undefined)).toBe("$500");
+    expect(goalMoney(120_000, "USD")).toBe("1\u00A0200\u00A0$");
+    expect(goalMoney(6_000_000, "UAH")).toBe("60\u00A0000\u00A0₴");
+    expect(goalMoney(50_040, "EUR")).toBe("500\u00A0€");
+    expect(goalMoney(50_000, undefined)).toBe("500\u00A0$");
   });
 
   it("says saved of target, and where the goal is kept when it has a place", () => {
     const goal = { id: 1, name: "Отпуск", target_cents: 500_000, saved_cents: 120_000, sort: 0 };
-    expect(goalDetail(goal)).toBe("$1,200 из $5,000");
-    expect(goalDetail({ ...goal, currency: "USD", place: { source: "manual", id: 7, name: "Binance" } })).toBe("$1,200 из $5,000 · на Binance");
-    expect(goalDetail({ ...goal, currency: "UAH", target_cents: 9_000_000, saved_cents: 6_000_000, place: null })).toBe("₴60,000 из ₴90,000");
+    expect(goalDetail(goal)).toBe("1\u00A0200\u00A0$ из 5\u00A0000\u00A0$");
+    expect(goalDetail({ ...goal, currency: "USD", place: { source: "manual", id: 7, name: "Binance" } })).toBe("1\u00A0200\u00A0$ из 5\u00A0000\u00A0$ · на Binance");
+    expect(goalDetail({ ...goal, currency: "UAH", target_cents: 9_000_000, saved_cents: 6_000_000, place: null })).toBe("60\u00A0000\u00A0₴ из 90\u00A0000\u00A0₴");
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExpectedIncomeDto, OwnMoneyItemDto } from "@hale/contracts";
-import { hasNamedIncomes, incomeDetail, incomePlaces, incomeOnDay, incomeWhen, installmentGroups, paymentsCount, taxesShown, unpaidTaxCount } from "./planSummary";
+import { hasNamedIncomes, incomeDetail, incomePlaces, incomeOnDay, incomeWhen, installmentGroups, moneyIn, paymentsCount, signedMoneyIn, taxesShown, unpaidTaxCount } from "./planSummary";
 import { dateLabel, monthGrid, monthTitle } from "./format";
 
 const pay = (over: object) => ({ id: 1, kind: "obligation", name: "Квартира", amount: 100_000, currency: "UAH", due_on: "2026-11-26", paid_at: null, recurring_id: null, tax_quarter: null, is_estimate: false, ...over }) as never;
@@ -56,13 +56,13 @@ describe("incomes, named (Д3б)", () => {
   });
 
   it("describes a row: amount, when, and where it comes", () => {
-    expect(incomeDetail(fop, places)).toBe("$5,000 · 1–5 числа · на счёт ФОП");
-    expect(incomeDetail(usdc, places)).toBe("$1,200 · 20-го · на Binance");
-    expect(incomeDetail({ ...fop, account: { source: "cash" } }, places)).toBe("$5,000 · 1–5 числа · наличными");
+    expect(incomeDetail(fop, places)).toBe("5\u00A0000\u00A0$ · 1–5 числа · на счёт ФОП");
+    expect(incomeDetail(usdc, places)).toBe("1\u00A0200\u00A0$ · 20-го · на Binance");
+    expect(incomeDetail({ ...fop, account: { source: "cash" } }, places)).toBe("5\u00A0000\u00A0$ · 1–5 числа · наличными");
     // No account, an account not in the list, or an older server: no third part.
-    expect(incomeDetail({ ...fop, account: null }, places)).toBe("$5,000 · 1–5 числа");
-    expect(incomeDetail({ ...fop, account: { source: "account", id: 99 } }, places)).toBe("$5,000 · 1–5 числа");
-    expect(incomeDetail({ ...fop, account: undefined }, [])).toBe("$5,000 · 1–5 числа");
+    expect(incomeDetail({ ...fop, account: null }, places)).toBe("5\u00A0000\u00A0$ · 1–5 числа");
+    expect(incomeDetail({ ...fop, account: { source: "account", id: 99 } }, places)).toBe("5\u00A0000\u00A0$ · 1–5 числа");
+    expect(incomeDetail({ ...fop, account: undefined }, [])).toBe("5\u00A0000\u00A0$ · 1–5 числа");
   });
 
   it("knows an older server by incomes without names", () => {
@@ -129,5 +129,17 @@ describe("the income on its day", () => {
     expect(incomeOnDay(expected, events, "2026-11-25")).toMatchObject({ id: 2 });
     expect(incomeOnDay(expected, events, "2026-11-08")).toBeUndefined();
     expect(incomeOnDay(expected, [event(4, 9, "2026-11-07")], "2026-11-07")).toBeUndefined();
+  });
+});
+
+describe("an amount in its own currency (Ф1)", () => {
+  it("whole units, the sign after the number", () => {
+    expect(moneyIn(6_500_000, "UAH")).toBe("65\u00A0000\u00A0₴");
+    expect(moneyIn(270_000, "USD")).toBe("2\u00A0700\u00A0$");
+  });
+
+  it("money coming in carries its plus before the number, from the formatter itself", () => {
+    expect(signedMoneyIn(6_500_000, "UAH")).toBe("+65\u00A0000\u00A0₴");
+    expect(signedMoneyIn(270_000, "USD")).toBe("+2\u00A0700\u00A0$");
   });
 });

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { TransactionDto } from "@hale/contracts";
-import { amountTone, cardTransferTitle, formatDollars, formatOriginal, formatSignedMoney, formatSignedOriginal } from "../format";
+import { amountTone, cardTransferTitle, formatDollars, formatOriginal, formatRate, formatSignedMoney, formatSignedOriginal } from "../format";
 import { categoryName, type CategoryList, typeLabel } from "../labels";
 import { categoryIcon } from "../categoryIcon";
 import { Icon } from "./Icon";
@@ -23,13 +23,16 @@ type Props = {
 const TONES = { expense: color.money.neutral, income: color.accent.signal, neutral: color.money.neutral };
 const ICON = 22;
 
+/** A whole phrase, so it can be translated as it is: «1 400 $ · курс 46,74 ₴». */
+const EXCHANGE = "{usdc} · курс {rate}";
+
 /** One operation: hryvnias first, the original currency noted. No money is calculated here. */
 export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, categories }: Props) {
   const foreign = tx.currency !== "UAH";
   const main = tx.amountUah !== null ? formatSignedMoney(tx.amountUah) : formatSignedOriginal(tx.amount, tx.currency);
   const title = tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
   // USDC exchanged for cash (task Б22): the dollars and the rate under the title, «свои» under the amount.
-  const exchange = tx.exchange ? `${formatDollars(tx.exchange.usdc)} · курс ₴${tx.exchange.rate.toFixed(2)}` : null;
+  const exchange = tx.exchange ? EXCHANGE.replace("{usdc}", formatDollars(tx.exchange.usdc)).replace("{rate}", formatRate(tx.exchange.rate)) : null;
   // ЯВ4: cash entered by hand as «Получил» in «+» is stored as person_in; the list names it as the menu does. A bank
   // row of that type stays «От человека». The word is aligned with the menu only; the dictionary (ЯВ17) replaces it.
   const received = tx.manual && tx.type === "person_in";

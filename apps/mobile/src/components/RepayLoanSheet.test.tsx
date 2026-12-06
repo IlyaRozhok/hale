@@ -6,7 +6,7 @@ import { ApiError } from "../api/client";
 import { kyivDate, shiftDate } from "../format";
 import { fakeApi, pickDate, renderWith } from "../testing";
 
-const NAME = "Займ ₴5,000 от 01.11";
+const NAME = "Займ 5\u00A0000\u00A0₴ от 01.11";
 const open = async (api = fakeApi(), onClose = jest.fn()) => {
   await renderWith(<RepayLoanSheet loanId={7} remaining={500_000} name={NAME} onClose={onClose} />, api);
   return { api, onClose };
@@ -27,9 +27,9 @@ describe("the repayment form", () => {
   it("says what a different repayment amount will do, and rejects a bad one", async () => {
     const { api } = await open();
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "2000");
-    expect(screen.getByText("Останется ₴3,000, займ будет открыт.")).toBeTruthy();
+    expect(screen.getByText("Останется 3\u00A0000\u00A0₴, займ будет открыт.")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "5500");
-    expect(screen.getByText("₴500 сверх займа уйдут в обслуживание.")).toBeTruthy();
+    expect(screen.getByText("500\u00A0₴ сверх займа уйдут в обслуживание.")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "ноль");
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     expect(screen.getByText("Проверьте сумму и дату.")).toBeTruthy();

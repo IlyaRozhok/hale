@@ -70,14 +70,14 @@ export interface LimitSheet {
    * rows under it, so it can differ from `formatMoney(amount)` by a hryvnia or two.
    */
   own: LimitSheetRow & { amount: number };
-  /** Those that would read «₴0» are left out. */
+  /** Those that would read «0 ₴» are left out. */
   terms: LimitSheetTerm[];
   /** What is left of the own money: «свободно», or how much is missing as a figure above zero. `amount` is `parts.free`. */
   free: LimitSheetRow & { amount: number; short: boolean };
   /** Whether the terms and the free money are drawn as shares of one bar: only when they are parts of a whole. */
   bar: boolean;
   /**
-   * «Свободное — на 10 дней» and «по ₴2,520 в день». `cells` is how many day cells stand under it, today's the first;
+   * «Свободное — на 10 дней» and «по 2 520 ₴ в день». `cells` is how many day cells stand under it, today's the first;
    * null when there are too many days for cells. `end` is the caption under the last cell.
    */
   days: (LimitSheetRow & { cells: number | null; start: string; end: string | null; note: string | null }) | null;
@@ -86,7 +86,7 @@ export interface LimitSheet {
    * `plan`: the line leads to the plan until the income; `text` is then said above it.
    */
   rule: { label: string; value: string | null; text: string | null; plan: boolean } | null;
-  /** «Потрачено сегодня −₴760», as the screen's line says it; or «Вернулось сегодня +₴200». `amount` is the limit less what is left. */
+  /** «Потрачено сегодня −760 ₴», as the screen's line says it; or «Вернулось сегодня +200 ₴». `amount` is the limit less what is left. */
   spent: LimitSheetRow & { amount: number };
   /** The figure of the screen: what is left today, never below zero. */
   total: LimitSheetRow & { amount: number };
@@ -108,11 +108,11 @@ type Runway = Pick<RunwayDto, "reserve" | "zeroOn" | "incomeOn">;
  *
  * What is shown adds up as shown (the lead's decision, 25 November):
  * - The upper column holds in whole hryvnias. Every term and the free money read exactly as `formatMoney` shows them
- *   everywhere in the app; a term that would read «₴0» is left out; the own money is the sum of the shown rows under
- *   it, so it may differ from `formatMoney(parts.own)` by a hryvnia or two. Free money that would read «₴0» is
- *   «свободно ₴0» with no days row.
+ *   everywhere in the app; a term that would read «0 ₴» is left out; the own money is the sum of the shown rows under
+ *   it, so it may differ from `formatMoney(parts.own)` by a hryvnia or two. Free money that would read «0 ₴» is
+ *   «свободно 0 ₴» with no days row.
  * - The lower pair is exactly the screen's: the limit, «Потрачено сегодня» as the screen's line «потрачено ₴X из ₴L»
- *   says it, and «Сегодня можно» as the screen's figure. It is not derived, so it can be ₴1 apart, as on the screen.
+ *   says it, and «Сегодня можно» as the screen's figure. It is not derived, so it can be 1 ₴ apart, as on the screen.
  */
 export function limitSheet(state: DailyStateDto, runway: Runway | null, today: string): LimitSheet | null {
   const p = state.parts;
@@ -130,7 +130,7 @@ export function limitSheet(state: DailyStateDto, runway: Runway | null, today: s
     ["borrowed", BORROWED, p.borrowed],
   ];
   const terms = taken.filter(([, , amount]) => hryvnias(amount) !== 0).map(([key, label, amount]) => ({ key, label, amount, value: formatSignedMoney(-amount) }));
-  // What the free money reads as, in whole hryvnias: the rows are decided by it, so nothing reads «не хватает ₴0».
+  // What the free money reads as, in whole hryvnias: the rows are decided by it, so nothing reads «не хватает 0 ₴».
   const freeShown = hryvnias(p.free);
   const short = freeShown < 0;
   // The own money as the sum of the rows shown under it.
@@ -144,7 +144,7 @@ export function limitSheet(state: DailyStateDto, runway: Runway | null, today: s
   // reserve is named on that day.
   const incomeOn = runway?.incomeOn ?? null;
   const sameStretch = runway !== null && (p.noIncomeDate ? incomeOn === null : incomeOn !== null && incomeOn === shiftDate(today, p.daysLeft));
-  // The days row needs free money and a share that read above «₴0»: a few hryvnias over many days have no «по ₴0 в день».
+  // The days row needs free money and a share that read above «0 ₴»: a few hryvnias over many days have no «по 0 ₴ в день».
   if (!plan && freeShown > 0 && hryvnias(p.share) > 0) {
     days = {
       label: fill(DAYS[pluralIndex(p.daysLeft)], { n: String(p.daysLeft) }),

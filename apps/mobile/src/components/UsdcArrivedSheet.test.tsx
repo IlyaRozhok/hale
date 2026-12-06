@@ -17,7 +17,7 @@ describe("«Сколько пришло на Binance?»", () => {
     await renderWith(sheet(), fakeApi());
     expect(screen.getByText("Сколько пришло на Binance?")).toBeTruthy();
     expect(screen.getByLabelText("Пришло, $").props.value).toBe("2700");
-    expect(screen.getByText("Ожидали $2,700. Если пришло другое — поправьте.")).toBeTruthy();
+    expect(screen.getByText("Ожидали 2\u00A0700\u00A0$. Если пришло другое — поправьте.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Сохранить" })).toBeTruthy();
   });
 

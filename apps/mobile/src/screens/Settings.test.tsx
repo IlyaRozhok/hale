@@ -48,7 +48,7 @@ describe("Settings, lifestyle cap", () => {
     expect(screen.getByText("Сколько тратить в месяц")).toBeTruthy();
     expect(screen.getByText("Даже если денег больше, дневной лимит не будет выше этой суммы, делённой на 30.")).toBeTruthy();
     expect(screen.queryByText(/[Пп]отол/)).toBeNull();
-    expect(await screen.findByText("₴500")).toBeTruthy(); // the current cap's consequence is shown from the start
+    expect(await screen.findByText("500\u00A0₴")).toBeTruthy(); // the current cap's consequence is shown from the start
     await fireEvent(slider, "valueChange", 140000);
     await settle(200);
     await fireEvent(slider, "valueChange", 150000);
@@ -57,7 +57,7 @@ describe("Settings, lifestyle cap", () => {
     await settle(2);
     expect(api.previewSettings).toHaveBeenCalledTimes(2); // the current cap, then one request for 150,000 (never 140,000)
     expect(api.previewSettings).toHaveBeenLastCalledWith(15_000_000);
-    expect(await screen.findByText("₴900")).toBeTruthy(); // daily limit under this cap, as the server said
+    expect(await screen.findByText("900\u00A0₴")).toBeTruthy(); // daily limit under this cap, as the server said
   });
 
   it("shows only the daily limit under the slider, not what is left for goals (Я10)", async () => {
@@ -66,10 +66,10 @@ describe("Settings, lifestyle cap", () => {
     });
     await renderWith(<Settings onClose={noop} />, api);
     expect(await screen.findByText("Дневной лимит при такой сумме")).toBeTruthy();
-    expect(await screen.findByText("₴900")).toBeTruthy();
+    expect(await screen.findByText("900\u00A0₴")).toBeTruthy();
     // The server still sends the figure; it sums every income of the month, so it read as bigger than any income.
     expect(screen.queryByText("Останется на цели в месяц")).toBeNull();
-    expect(screen.queryByText("₴86,200")).toBeNull();
+    expect(screen.queryByText("86\u00A0200\u00A0₴")).toBeNull();
   });
 
   it("saves the cap when the slider is released", async () => {
@@ -217,7 +217,7 @@ describe("Settings, ledger check (Б11)", () => {
 
   it("says what differs, where and since when, for one problem", async () => {
     await show({ ranAt, issues: [bank()] });
-    expect(await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя.")).toBeTruthy();
+    expect(await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя.")).toBeTruthy();
     expect(screen.queryByText(/Ещё/)).toBeNull();
   });
 
@@ -227,32 +227,32 @@ describe("Settings, ledger check (Б11)", () => {
       expect(await screen.findByText(text)).toBeTruthy();
       await view.unmount();
     };
-    await one(bank({ accountKind: "white", amount: 20_000 }), "На белой карте не сходится ₴200 с 8 ноя.");
-    await one(bank({ accountKind: "fop" }), "На счёте ФОП не сходится ₴320 с 8 ноя.");
-    await one(bank({ accountKind: "jar", accountTitle: "Отпуск" }), "В банке «Отпуск» не сходится ₴320 с 8 ноя.");
-    await one(bank({ accountKind: "other", currency: "USD", amount: -1_050 }), "На одном из счетов не сходится $10.50 с 8 ноя.");
+    await one(bank({ accountKind: "white", amount: 20_000 }), "На белой карте не сходится 200\u00A0₴ с 8 ноя.");
+    await one(bank({ accountKind: "fop" }), "На счёте ФОП не сходится 320\u00A0₴ с 8 ноя.");
+    await one(bank({ accountKind: "jar", accountTitle: "Отпуск" }), "В банке «Отпуск» не сходится 320\u00A0₴ с 8 ноя.");
+    await one(bank({ accountKind: "other", currency: "USD", amount: -1_050 }), "На одном из счетов не сходится 10,50\u00A0$ с 8 ноя.");
     await one({ kind: "own_transfers", amount: 0, currency: "UAH", since: "2026-11-03", count: 3 }, "У 3 переводов между своими счетами нет второй части, с 3 ноя.");
     await one({ kind: "own_transfers", amount: 0, currency: "UAH", since: "2026-11-03", count: 1 }, "У 1 перевода между своими счетами нет второй части, с 3 ноя.");
-    await one({ kind: "categories", amount: 1_000, currency: "UAH", since: "2026-11-10" }, "С 10 ноя траты по категориям не сходятся с общей суммой на ₴10.");
-    await one({ kind: "day_spent", amount: -50_000, currency: "UAH", since: "2026-11-06" }, "Потрачено за 6 ноя не везде одинаково: разница ₴500.");
-    await one({ kind: "cash_wallet", amount: -10_000, currency: "UAH", since: "2026-11-09" }, "Наличных по записям −₴100 с 9 ноя.");
+    await one({ kind: "categories", amount: 1_000, currency: "UAH", since: "2026-11-10" }, "С 10 ноя траты по категориям не сходятся с общей суммой на 10\u00A0₴.");
+    await one({ kind: "day_spent", amount: -50_000, currency: "UAH", since: "2026-11-06" }, "Потрачено за 6 ноя не везде одинаково: разница 500\u00A0₴.");
+    await one({ kind: "cash_wallet", amount: -10_000, currency: "UAH", since: "2026-11-09" }, "Наличных по записям −100\u00A0₴ с 9 ноя.");
   });
 
   it("shows the first problem and how many more there are", async () => {
     const cash = { kind: "cash_wallet", amount: -10_000, currency: "UAH", since: "2026-11-09" };
     let view = await show({ ranAt, issues: [bank(), cash] });
-    expect(await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя. Ещё 1 расхождение.")).toBeTruthy();
+    expect(await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя. Ещё 1 расхождение.")).toBeTruthy();
     await view.unmount();
     view = await show({ ranAt, issues: [bank(), cash, cash] });
-    expect(await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя. Ещё 2 расхождения.")).toBeTruthy();
+    expect(await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя. Ещё 2 расхождения.")).toBeTruthy();
     await view.unmount();
     await show({ ranAt, issues: [bank(), ...Array.from({ length: 5 }, () => cash)] });
-    expect(await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя. Ещё 5 расхождений.")).toBeTruthy();
+    expect(await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя. Ещё 5 расхождений.")).toBeTruthy();
   });
 
   it("starts with a problem it can name when a newer server sends one it cannot", async () => {
     await show({ ranAt, issues: [{ kind: "something_new", amount: 1, currency: "UAH", since: null }, bank()] });
-    expect(await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя. Ещё 1 расхождение.")).toBeTruthy();
+    expect(await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя. Ещё 1 расхождение.")).toBeTruthy();
   });
 
   it("shows nothing when the server has no result: the check is off, it never ran, or the server is older", async () => {
@@ -269,7 +269,7 @@ describe("Settings, ledger check (Б11)", () => {
 
   it("is plain muted text, no warning colour", async () => {
     await show({ ranAt, issues: [bank()] });
-    const line = await screen.findByText("На чёрной карте не сходится ₴320 с 8 ноя.");
+    const line = await screen.findByText("На чёрной карте не сходится 320\u00A0₴ с 8 ноя.");
     expect(StyleSheet.flatten(line.props.style).color).toBe(tokens.color.fg.muted);
   });
 });

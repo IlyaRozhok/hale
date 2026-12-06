@@ -4,7 +4,7 @@ import type { DailyStateDto } from "@hale/contracts";
 import { LimitArc } from "../../metal";
 import { ARC, ARC_HEIGHT, ARC_WIDTH } from "../../metal/arc";
 import { limitState } from "../../limitState";
-import { formatMoney, streakLabel } from "../../format";
+import { AMOUNT_SPACE, formatMoney, moneyParts, streakLabel } from "../../format";
 import { useCountUp } from "../../useEntrance";
 import { LAYOUT } from "../layout";
 
@@ -58,14 +58,14 @@ export function spentWithoutLimit(state: DailyStateDto): string | null {
  * With «Как посчитано» the calendar opens from that sheet's last row.
  * Its states:
  * - a limit and money left — nothing under the amount: the arc says how much of the day is left;
- * - nothing left or overspent — «₴0», an empty arc and only «завтра снова ₴L» (tasks Я2, ЯМ1);
+ * - nothing left or overspent — «0 ₴», an empty arc and only «завтра снова ₴L» (tasks Я2, ЯМ1);
  * - the day the shortage mode came on (`state.shortageStart`) — «Новый лимит ₴Y действует с завтра» under the amount;
  * - no limit — the arc's track alone, and under the arc a note why, with «Потрачено ₴X» when something was spent.
  * `streak` only extends the accessibility hint of the way to the calendar.
  * `entrance` is the screen's entrance key (task ЧЛ8; 0 or absent — no motion): with a new one the figure counts up to
  * its amount and the arc grows to its length. The amount itself is laid out and read aloud from the first frame —
  * the counting figure is drawn over it — so nothing moves around it and VoiceOver never hears a figure on the way.
- * «₴0» has nothing to count, and a day over the limit grows nothing.
+ * «0 ₴» has nothing to count, and a day over the limit grows nothing.
  */
 export function LimitCard({
   state,
@@ -137,13 +137,16 @@ export function LimitCard({
  */
 function Amount({ left, entrance }: { left: number; entrance: number }) {
   const counted = useCountUp(left, entrance);
-  const figure = formatMoney(left);
-  const counting = counted === null ? null : formatMoney(counted);
+  const figure = moneyParts(left);
+  const counting = counted === null ? null : moneyParts(counted);
   return (
     <View style={styles.figure}>
       <Text style={[styles.amount, counting !== null && styles.clear]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={FIGURE_MIN_SCALE}>
-        <Text style={[styles.sign, counting !== null && styles.clear]}>{figure.slice(0, 1)}</Text>
-        {figure.slice(1)}
+        {figure.number}
+        <Text style={[styles.sign, counting !== null && styles.clear]}>
+          {AMOUNT_SPACE}
+          {figure.sign}
+        </Text>
       </Text>
       {counting !== null && (
         <Text
@@ -155,8 +158,11 @@ function Amount({ left, entrance }: { left: number; entrance: number }) {
           adjustsFontSizeToFit
           minimumFontScale={FIGURE_MIN_SCALE}
         >
-          <Text style={styles.sign}>{counting.slice(0, 1)}</Text>
-          {counting.slice(1)}
+          {counting.number}
+          <Text style={styles.sign}>
+            {AMOUNT_SPACE}
+            {counting.sign}
+          </Text>
         </Text>
       )}
     </View>
@@ -188,8 +194,8 @@ const styles = StyleSheet.create({
   eyebrow: { ...type.body, color: color.fg.muted, minHeight: LAYOUT.eyebrow + 4, textAlign: "center" },
   figure: { marginTop: space.xs, maxWidth: FIGURE_WIDTH },
   amount: { ...type.hero, color: color.fg.default, fontVariant: ["tabular-nums"], textAlign: "center", maxWidth: FIGURE_WIDTH },
-  // Its own spacing is the small gap between the sign and the figure.
-  sign: { fontSize: type.hero.fontSize / 2, letterSpacing: 3, color: color.fg.subtle },
+  // After the figure, on its baseline (task Ф1). The space before it is in its own half size: that is the gap.
+  sign: { fontSize: type.hero.fontSize / 2, color: color.fg.subtle },
   clear: { color: "transparent" },
   count: { position: "absolute", left: 0, right: 0, top: 0 },
   under: { marginTop: 2, maxWidth: UNDER_WIDTH, textAlign: "center" },

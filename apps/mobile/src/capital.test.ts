@@ -150,18 +150,18 @@ describe("capitalChange", () => {
 
 describe("changeLine", () => {
   it("is one whole phrase per period, with the amount's place marked; a rise has a plus, a fall a real minus", () => {
-    expect(changeLine({ delta: 820_000, estimate: false }, "month")).toEqual({ amount: "+₴8,200", template: "{sum} за месяц", up: true, label: "+₴8,200 за месяц" });
-    expect(changeLine({ delta: -310_000, estimate: false }, "week")).toEqual({ amount: "−₴3,100", template: "{sum} за неделю", up: false, label: "−₴3,100 за неделю" });
+    expect(changeLine({ delta: 820_000, estimate: false }, "month")).toEqual({ amount: "+8\u00A0200\u00A0₴", template: "{sum} за месяц", up: true, label: "+8\u00A0200\u00A0₴ за месяц" });
+    expect(changeLine({ delta: -310_000, estimate: false }, "week")).toEqual({ amount: "−3\u00A0100\u00A0₴", template: "{sum} за неделю", up: false, label: "−3\u00A0100\u00A0₴ за неделю" });
   });
 
   it("an estimate says so in the same phrase", () => {
-    expect(changeLine({ delta: 820_000, estimate: true }, "month")).toMatchObject({ template: "{sum} за месяц · оценка", label: "+₴8,200 за месяц · оценка", up: true });
-    expect(changeLine({ delta: -310_000, estimate: true }, "week").label).toBe("−₴3,100 за неделю · оценка");
+    expect(changeLine({ delta: 820_000, estimate: true }, "month")).toMatchObject({ template: "{sum} за месяц · оценка", label: "+8\u00A0200\u00A0₴ за месяц · оценка", up: true });
+    expect(changeLine({ delta: -310_000, estimate: true }, "week").label).toBe("−3\u00A0100\u00A0₴ за неделю · оценка");
   });
 
-  it("a change that rounds to no hryvnia is «₴0», not a rise", () => {
-    expect(changeLine({ delta: 40, estimate: false }, "month")).toMatchObject({ amount: "₴0", up: false });
-    expect(changeLine({ delta: -40, estimate: false }, "month")).toMatchObject({ amount: "₴0", up: false });
+  it("a change that rounds to no hryvnia is «0 ₴», not a rise", () => {
+    expect(changeLine({ delta: 40, estimate: false }, "month")).toMatchObject({ amount: "0\u00A0₴", up: false });
+    expect(changeLine({ delta: -40, estimate: false }, "month")).toMatchObject({ amount: "0\u00A0₴", up: false });
   });
 });
 
@@ -175,19 +175,19 @@ describe("the head", () => {
 
   it("is said aloud by a whole phrase: the total, its date when it is an earlier one, the change when there is one", () => {
     const change = changeLine({ delta: 820_000, estimate: false }, "month");
-    expect(headLabel(21_240_000, change, null, false)).toBe("Мои деньги ₴212,400, +₴8,200 за месяц");
-    expect(headLabel(21_240_000, null, null, false)).toBe("Мои деньги ₴212,400");
-    expect(headLabel(-100_000, null, null, false)).toBe("Мои деньги −₴1,000");
-    expect(headLabel(21_240_000, null, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: ₴212,400");
-    expect(headLabel(21_240_000, change, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: ₴212,400, +₴8,200 за месяц");
+    expect(headLabel(21_240_000, change, null, false)).toBe("Мои деньги 212\u00A0400\u00A0₴, +8\u00A0200\u00A0₴ за месяц");
+    expect(headLabel(21_240_000, null, null, false)).toBe("Мои деньги 212\u00A0400\u00A0₴");
+    expect(headLabel(-100_000, null, null, false)).toBe("Мои деньги −1\u00A0000\u00A0₴");
+    expect(headLabel(21_240_000, null, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: 212\u00A0400\u00A0₴");
+    expect(headLabel(21_240_000, change, "2026-11-02", false)).toBe("Мои деньги на 2 ноя: 212\u00A0400\u00A0₴, +8\u00A0200\u00A0₴ за месяц");
   });
 
   it("a restored figure is said as an estimate", () => {
     const change = changeLine({ delta: 820_000, estimate: true }, "month");
-    expect(headLabel(21_000_000, null, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: ₴210,000");
-    expect(headLabel(21_000_000, change, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: ₴210,000, +₴8,200 за месяц · оценка");
-    expect(headLabel(21_000_000, null, null, true)).toBe("Мои деньги, оценка: ₴210,000");
-    expect(headLabel(21_000_000, change, null, true)).toBe("Мои деньги, оценка: ₴210,000, +₴8,200 за месяц · оценка");
+    expect(headLabel(21_000_000, null, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: 210\u00A0000\u00A0₴");
+    expect(headLabel(21_000_000, change, "2026-11-01", true)).toBe("Мои деньги на 1 ноя, оценка: 210\u00A0000\u00A0₴, +8\u00A0200\u00A0₴ за месяц · оценка");
+    expect(headLabel(21_000_000, null, null, true)).toBe("Мои деньги, оценка: 210\u00A0000\u00A0₴");
+    expect(headLabel(21_000_000, change, null, true)).toBe("Мои деньги, оценка: 210\u00A0000\u00A0₴, +8\u00A0200\u00A0₴ за месяц · оценка");
   });
 
   it("«Из чего состоит» says the same under its title", () => {
@@ -205,24 +205,24 @@ describe("capitalParts", () => {
     );
     // Each row is said aloud by a whole phrase; the cards' with the credit inside them.
     expect(parts.rows).toEqual([
-      { key: "cards", label: "Карты", value: "−₴10,000", spoken: "Карты: −₴10,000, в том числе долг по кредитке ₴10,000" },
-      { key: "fop", label: "ФОП", value: "₴3,000", spoken: "ФОП: ₴3,000" },
-      { key: "cash", label: "Наличные", value: "₴2,000", spoken: "Наличные: ₴2,000" },
-      { key: "setAside", label: "Отложено", value: "₴20,000", spoken: "Отложено: ₴20,000" },
-      { key: "loans", label: "Займы", value: "−₴5,000", spoken: "Займы: −₴5,000" },
+      { key: "cards", label: "Карты", value: "−10\u00A0000\u00A0₴", spoken: "Карты: −10\u00A0000\u00A0₴, в том числе долг по кредитке 10\u00A0000\u00A0₴" },
+      { key: "fop", label: "ФОП", value: "3\u00A0000\u00A0₴", spoken: "ФОП: 3\u00A0000\u00A0₴" },
+      { key: "cash", label: "Наличные", value: "2\u00A0000\u00A0₴", spoken: "Наличные: 2\u00A0000\u00A0₴" },
+      { key: "setAside", label: "Отложено", value: "20\u00A0000\u00A0₴", spoken: "Отложено: 20\u00A0000\u00A0₴" },
+      { key: "loans", label: "Займы", value: "−5\u00A0000\u00A0₴", spoken: "Займы: −5\u00A0000\u00A0₴" },
     ]);
-    expect(parts.credit).toBe("в том числе долг по кредитке ₴10,000");
-    expect(parts.total).toEqual({ label: "Итого с учётом долгов", value: "₴10,000", spoken: "Итого с учётом долгов: ₴10,000" });
+    expect(parts.credit).toBe("в том числе долг по кредитке 10\u00A0000\u00A0₴");
+    expect(parts.total).toEqual({ label: "Итого с учётом долгов", value: "10\u00A0000\u00A0₴", spoken: "Итого с учётом долгов: 10\u00A0000\u00A0₴" });
   });
 
   it("the total is the server's own, not the sum of the rows; no credit line without used credit", () => {
     const parts = capitalParts(day("2026-12-05", 0, { cards: 100_000, binance: 50_000, total: 777_700 }));
     expect(parts.rows.map((r) => r.key)).toEqual(["cards", "binance"]);
-    expect(parts.total.value).toBe("₴7,777");
+    expect(parts.total.value).toBe("7\u00A0777\u00A0₴");
     expect(parts.credit).toBeNull();
   });
 
-  it("a part of a few kopecks would read «₴0»: it is left out", () => {
+  it("a part of a few kopecks would read «0 ₴»: it is left out", () => {
     expect(capitalParts(day("2026-12-05", 100_000, { cards: 100_000, cash: 30, loans: 20, creditUsed: 10 }))).toMatchObject({
       rows: [{ key: "cards" }],
       credit: null,
@@ -239,9 +239,9 @@ describe("capitalRows", () => {
 
   it("an ordinary day, the picture's numbers: three rows, the first two with a quiet second line", () => {
     expect(capitalRows(input())).toEqual([
-      { key: "until", label: "Свободно до дохода", note: "До 10 дек · платежи учтены", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000. До 10 дек · платежи учтены" },
-      { key: "payments", label: "Платежи до дохода", note: "Ближайший — завтра", value: "₴17,400", sand: false, spoken: "Платежи до дохода: ₴17,400. Ближайший — завтра" },
-      { key: "month", label: "Потрачено в этом месяце", note: null, value: "₴2,420", sand: false, spoken: "Потрачено в этом месяце: ₴2,420" },
+      { key: "until", label: "Свободно до дохода", note: "До 10 дек · платежи учтены", value: "16\u00A0000\u00A0₴", sand: false, spoken: "Свободно до дохода: 16\u00A0000\u00A0₴. До 10 дек · платежи учтены" },
+      { key: "payments", label: "Платежи до дохода", note: "Ближайший — завтра", value: "17\u00A0400\u00A0₴", sand: false, spoken: "Платежи до дохода: 17\u00A0400\u00A0₴. Ближайший — завтра" },
+      { key: "month", label: "Потрачено в этом месяце", note: null, value: "2\u00A0420\u00A0₴", sand: false, spoken: "Потрачено в этом месяце: 2\u00A0420\u00A0₴" },
     ]);
   });
 
@@ -256,7 +256,7 @@ describe("capitalRows", () => {
   });
 
   it("the first row is the free money (`state.free`), not the runway's reserve; a day a little over its limit is not a shortage", () => {
-    expect(capitalRows(input({ free: 1_550_000, runway: runway({ reserve: -50_000 }) }))[0]).toMatchObject({ label: "Свободно до дохода", value: "₴15,500", sand: false });
+    expect(capitalRows(input({ free: 1_550_000, runway: runway({ reserve: -50_000 }) }))[0]).toMatchObject({ label: "Свободно до дохода", value: "15\u00A0500\u00A0₴", sand: false });
   });
 
   it("free money below zero is the shortage: what is missing, in sand, with no minus, the second line as it was", () => {
@@ -264,26 +264,26 @@ describe("capitalRows", () => {
       key: "until",
       label: "Не хватает до дохода",
       note: "До 10 дек · платежи учтены",
-      value: "₴11,970",
+      value: "11\u00A0970\u00A0₴",
       sand: true,
-      spoken: "Не хватает до дохода: ₴11,970. До 10 дек · платежи учтены",
+      spoken: "Не хватает до дохода: 11\u00A0970\u00A0₴. До 10 дек · платежи учтены",
     });
-    // A few kopecks under zero read «₴0»: that is not a shortage.
-    expect(capitalRows(input({ free: -30 }))[0]).toMatchObject({ label: "Свободно до дохода", value: "₴0", sand: false });
+    // A few kopecks under zero read «0 ₴»: that is not a shortage.
+    expect(capitalRows(input({ free: -30 }))[0]).toMatchObject({ label: "Свободно до дохода", value: "0\u00A0₴", sand: false });
   });
 
   it("with no income date the first row says the money is for 30 days, and there are no payments «до дохода»", () => {
     const open = runway({ incomeOn: null });
     expect(capitalRows(input({ runway: open, insights: null }))).toEqual([
-      { key: "until", label: "Свободно на 30 дней", note: "Платежи учтены", value: "₴16,000", sand: false, spoken: "Свободно на 30 дней: ₴16,000. Платежи учтены" },
+      { key: "until", label: "Свободно на 30 дней", note: "Платежи учтены", value: "16\u00A0000\u00A0₴", sand: false, spoken: "Свободно на 30 дней: 16\u00A0000\u00A0₴. Платежи учтены" },
     ]);
-    expect(capitalRows(input({ free: -500_000, runway: open, insights: null }))[0]).toMatchObject({ label: "Не хватает на 30 дней", value: "₴5,000", sand: true });
+    expect(capitalRows(input({ free: -500_000, runway: open, insights: null }))[0]).toMatchObject({ label: "Не хватает на 30 дней", value: "5\u00A0000\u00A0₴", sand: true });
   });
 
   it("the first row is always there — its sheet is the way to the limit and the calendar; the others only with something to say", () => {
     // No runway (an older server): the income's day is not known here, so the second line names none.
     expect(capitalRows(input({ runway: null, insights: undefined }))).toEqual([
-      { key: "until", label: "Свободно до дохода", note: "Платежи учтены", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000. Платежи учтены" },
+      { key: "until", label: "Свободно до дохода", note: "Платежи учтены", value: "16\u00A0000\u00A0₴", sand: false, spoken: "Свободно до дохода: 16\u00A0000\u00A0₴. Платежи учтены" },
     ]);
     expect(capitalRows(input({ runway: null, noIncomeDate: true, insights: undefined }))[0]).toMatchObject({ label: "Свободно на 30 дней" });
     expect(capitalRows(input({ runway: runway({ events: [] }), upcoming: [], insights: insights({ spent: 0 }) })).map((r) => r.key)).toEqual(["until"]);
@@ -292,26 +292,26 @@ describe("capitalRows", () => {
 
 describe("compactMoney", () => {
   it("whole thousands of hryvnias are «N тыс.»: a whole phrase, the number in its place", () => {
-    expect(compactMoney(21_600_000, 800_000)).toBe("216 тыс.");
-    expect(compactMoney(20_000_000, 800_000)).toBe("200 тыс.");
-    expect(compactMoney(-400_000, 200_000)).toBe("−4 тыс.");
-    expect(compactMoney(99_900_000, 100_000)).toBe("999 тыс.");
+    expect(compactMoney(21_600_000, 800_000)).toBe("216\u00A0тыс.");
+    expect(compactMoney(20_000_000, 800_000)).toBe("200\u00A0тыс.");
+    expect(compactMoney(-400_000, 200_000)).toBe("−4\u00A0тыс.");
+    expect(compactMoney(99_900_000, 100_000)).toBe("999\u00A0тыс.");
   });
 
   it("from a million up it is «N млн», with as many decimals as the scale's step needs and no trailing zeros", () => {
-    expect(compactMoney(200_000_000, 100_000_000)).toBe("2 млн");
-    expect(compactMoney(120_000_000, 10_000_000)).toBe("1.2 млн");
-    expect(compactMoney(100_000_000, 10_000_000)).toBe("1 млн");
-    expect(compactMoney(125_000_000, 5_000_000)).toBe("1.25 млн");
-    expect(compactMoney(123_400_000, 100_000)).toBe("1.234 млн");
-    expect(compactMoney(-120_000_000, 20_000_000)).toBe("−1.2 млн");
-    expect(compactMoney(1_234_000_000, 2_000_000)).toBe("12.34 млн");
+    expect(compactMoney(200_000_000, 100_000_000)).toBe("2\u00A0млн");
+    expect(compactMoney(120_000_000, 10_000_000)).toBe("1,2\u00A0млн");
+    expect(compactMoney(100_000_000, 10_000_000)).toBe("1\u00A0млн");
+    expect(compactMoney(125_000_000, 5_000_000)).toBe("1,25\u00A0млн");
+    expect(compactMoney(123_400_000, 100_000)).toBe("1,234\u00A0млн");
+    expect(compactMoney(-120_000_000, 20_000_000)).toBe("−1,2\u00A0млн");
+    expect(compactMoney(1_234_000_000, 2_000_000)).toBe("12,34\u00A0млн");
   });
 
   it("a finer scale below a million, and zero, are plain money", () => {
-    expect(compactMoney(21_240_000, 20_000)).toBe("₴212,400");
-    expect(compactMoney(0, 800_000)).toBe("₴0");
-    expect(compactMoney(50_000, 50_000)).toBe("₴500");
+    expect(compactMoney(21_240_000, 20_000)).toBe("212\u00A0400\u00A0₴");
+    expect(compactMoney(0, 800_000)).toBe("0\u00A0₴");
+    expect(compactMoney(50_000, 50_000)).toBe("500\u00A0₴");
   });
 
   it("a caption is never longer than ten characters, so it fits its column whole: large and negative values too", () => {
@@ -321,7 +321,7 @@ describe("compactMoney", () => {
     ];
     for (const [value, step] of cases) expect([compactMoney(value, step), compactMoney(value, step).length <= 10]).toEqual([compactMoney(value, step), true]);
     // Where the step would need more decimals than fit, the caption is rounded rather than cut.
-    expect(compactMoney(-9_876_400_000, 400_000)).toBe("−98.76 млн");
+    expect(compactMoney(-9_876_400_000, 400_000)).toBe("−98,76\u00A0млн");
   });
 });
 
@@ -334,13 +334,13 @@ describe("pointNote", () => {
 
 describe("chartLabel", () => {
   it("says the picture in one sentence, by its real dates; with one day, that day alone", () => {
-    expect(chartLabel({ from: "2026-11-05", start: 20_420_000, to: "2026-12-05", now: 21_240_000, estimate: false })).toBe("Мои деньги с 5 ноя по 5 дек: было ₴204,200, стало ₴212,400.");
-    expect(chartLabel({ from: null, start: null, to: "2026-12-05", now: 21_240_000, estimate: false })).toBe("Мои деньги на 5 дек: ₴212,400.");
+    expect(chartLabel({ from: "2026-11-05", start: 20_420_000, to: "2026-12-05", now: 21_240_000, estimate: false })).toBe("Мои деньги с 5 ноя по 5 дек: было 204\u00A0200\u00A0₴, стало 212\u00A0400\u00A0₴.");
+    expect(chartLabel({ from: null, start: null, to: "2026-12-05", now: 21_240_000, estimate: false })).toBe("Мои деньги на 5 дек: 212\u00A0400\u00A0₴.");
   });
 
   it("says that a part of the line is an estimate", () => {
     expect(chartLabel({ from: "2026-11-05", start: 20_420_000, to: "2026-12-05", now: 21_240_000, estimate: true })).toBe(
-      "Мои деньги с 5 ноя по 5 дек: было ₴204,200, стало ₴212,400. Часть дней — оценка.",
+      "Мои деньги с 5 ноя по 5 дек: было 204\u00A0200\u00A0₴, стало 212\u00A0400\u00A0₴. Часть дней — оценка.",
     );
   });
 });

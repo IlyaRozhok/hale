@@ -106,7 +106,7 @@ describe("the loading skeleton of Today", () => {
     const height = flatOf(rows[0]!).height;
     await loading.unmount();
 
-    await render(<CapitalRows rows={[{ key: "until", label: "Свободно до дохода", note: "До 10 дек · платежи учтены", value: "₴16,000", sand: false, spoken: "Свободно до дохода: ₴16,000. До 10 дек · платежи учтены" }]} onOpen={noop} />);
+    await render(<CapitalRows rows={[{ key: "until", label: "Свободно до дохода", note: "До 10 дек · платежи учтены", value: "16\u00A0000\u00A0₴", sand: false, spoken: "Свободно до дохода: 16\u00A0000\u00A0₴. До 10 дек · платежи учтены" }]} onOpen={noop} />);
     expect(flat("capital-row-until").minHeight).toBe(height);
   });
 });

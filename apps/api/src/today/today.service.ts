@@ -19,7 +19,7 @@ import { usdcMatchRows } from "../domain/usdc-match";
 import { PAID_QUESTION_WINDOW_DAYS, type PayableTx, type Payment, paidQuestions } from "../domain/recurring-match";
 import { BINANCE } from "../plan/plan.service";
 import { cardTail, isCounterpartyName, transfersWord, unnamedTransferQuestion } from "../domain/counterparty";
-import { cardDots, shortDate } from "../domain/text-format";
+import { cardDots, formatMoney as fmt, shortDate } from "../domain/text-format";
 import { TRANSFER_MCCS } from "../domain/merchants";
 import { counterKeySql } from "../transactions/counter-key";
 import { paymentCandidateIds } from "../cash/candidates";
@@ -30,9 +30,9 @@ import { paysFopTax, quarterTaxFacts } from "./tax-facts";
 const STALE_SYNC_MS = 6 * 3_600_000;
 const AVG_DAYS = 7;
 const HORIZON_DAYS = 30;
-/** Design §5.2 default: ₴100,000 a month, used until the owner sets one. */
+/** Design §5.2 default: 100 000 ₴ a month, used until the owner sets one. */
 const DEFAULT_LIFESTYLE_CAP = 10_000_000;
-/** Design §5.3: about ₴450 a day, used while the owner has not set a food floor (0 would mean a ₴0 bridge limit). */
+/** Design §5.3: about 450 ₴ a day, used while the owner has not set a food floor (0 would mean a 0 ₴ bridge limit). */
 const DEFAULT_FOOD_FLOOR = 45_000;
 const MAX_RECIPIENT_QUESTIONS = 3;
 /**
@@ -121,8 +121,6 @@ interface Resolved {
  * the same source as the limit, or null when that source has none (ЧЛ2).
  */
 type Shown = Omit<DailyState, "parts"> & { parts: LimitPartsDto | null };
-
-const fmt = (kopecks: number) => `₴${Math.round(kopecks / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 
 /**
  * The second line of «Это оплата?» (task Б45): the operation, its day and the payment's due date, so the
@@ -617,7 +615,7 @@ export class TodayService {
       if (a.kind === "fop") fop += item.own;
       else cards += item.own;
       if (part.own === 0) {
-        // A switched-off account with nothing in it and nothing owed is listed as set aside at ₴0, so the person can
+        // A switched-off account with nothing in it and nothing owed is listed as set aside at 0 ₴, so the person can
         // still find it and switch it back (Д2в); an empty jar is not a place money lies.
         if (!a.own) {
           if (a.kind !== SET_ASIDE_BY_DEFAULT_KIND) setAside.push(item);

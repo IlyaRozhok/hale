@@ -22,13 +22,13 @@ describe("dates in the sheet (Я4)", () => {
     const api = fakeApi({ paymentCandidates: jest.fn(async () => [silpo]) });
     await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-09" onClose={noop} />, api);
     expect(await screen.findByText("8 ноя")).toBeTruthy();
-    expect(screen.getByText("₴17,000 · просрочен с 6 ноя")).toBeTruthy();
+    expect(screen.getByText("17\u00A0000\u00A0₴ · просрочен с 6 ноя")).toBeTruthy();
   });
 
   it("an upcoming payment reads «до 6 ноя»", async () => {
     const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
     await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-02" onClose={noop} />, api);
-    expect(await screen.findByText("₴17,000 · до 6 ноя")).toBeTruthy();
+    expect(await screen.findByText("17\u00A0000\u00A0₴ · до 6 ноя")).toBeTruthy();
   });
 });
 
@@ -40,14 +40,14 @@ describe("a payment paid in parts (Б9)", () => {
     expect(screen.queryByText(SHORT)).toBeNull();
 
     await tick(/Видача готівки Сільпо/);
-    expect(screen.getByText("Платёж останется открытым: не хватает ₴13,895. Остальное можно отметить потом.")).toBeTruthy();
+    expect(screen.getByText("Платёж останется открытым: не хватает 13\u00A0895\u00A0₴. Остальное можно отметить потом.")).toBeTruthy();
     expect(screen.queryByText(CLOSES)).toBeNull();
 
     await tick(/545708/);
     expect(screen.queryByText(SHORT)).toBeNull();
     expect(screen.getByText(CLOSES)).toBeTruthy();
 
-    // ₴20 short still closes it, as on the server.
+    // 20 ₴ short still closes it, as on the server.
     await tick(/Видача готівки Сільпо/);
     await tick(/545708/);
     await tick(/Переказ Олені/);
@@ -71,12 +71,12 @@ describe("a payment paid in parts (Б9)", () => {
       cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 5_000_000 })),
     });
     await renderWith(<PaymentPaidSheet payment={{ ...payment, paid: 1_000_000 }} today="2026-11-09" onClose={noop} />, api);
-    expect(await screen.findByText("Уже оплачено ₴10,000 из ₴17,000")).toBeTruthy();
+    expect(await screen.findByText("Уже оплачено 10\u00A0000\u00A0₴ из 17\u00A0000\u00A0₴")).toBeTruthy();
     await screen.findByLabelText("Из моих наличных");
 
     await tick(/Видача готівки Сільпо/);
     expect(screen.queryByLabelText("Из моих наличных")).toBeNull();
-    expect(screen.getByText("Платёж останется открытым: не хватает ₴3,895. Остальное можно отметить потом.")).toBeTruthy();
+    expect(screen.getByText("Платёж останется открытым: не хватает 3\u00A0895\u00A0₴. Остальное можно отметить потом.")).toBeTruthy();
     await tick(/Видача готівки Сільпо/);
     await tick(/Переказ решти/);
     expect(screen.queryByText(SHORT)).toBeNull();
@@ -95,7 +95,7 @@ describe("a payment paid in parts (Б9)", () => {
   });
 
   describe("the rest in cash from the wallet (Б54)", () => {
-    // ₴36,000 a month: ₴27,000 sent from the card, the rest handed over in cash.
+    // 36 000 ₴ a month: 27 000 ₴ sent from the card, the rest handed over in cash.
     const partly = { ...payment, name: "Ежемесячно", amount: 3_600_000, paid: 2_700_000 };
     const wallet = (balance: number) => ({ cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance })) });
 
@@ -104,7 +104,7 @@ describe("a payment paid in parts (Б9)", () => {
       const api = fakeApi(wallet(2_000_000));
       await renderWith(<PaymentPaidSheet payment={partly} today="2026-11-09" onClose={onClose} />, api);
       await fireEvent(await screen.findByLabelText("Из моих наличных"), "valueChange", true);
-      expect(screen.getByText("Наличные уменьшатся на ₴9,000 — остаток платежа.")).toBeTruthy();
+      expect(screen.getByText("Наличные уменьшатся на 9\u00A0000\u00A0₴ — остаток платежа.")).toBeTruthy();
       await press("Оплачено");
       await waitFor(() => expect(api.payFromWallet).toHaveBeenCalledWith(11));
       expect(api.markPaid).not.toHaveBeenCalled();
@@ -116,7 +116,7 @@ describe("a payment paid in parts (Б9)", () => {
       await renderWith(<PaymentPaidSheet payment={partly} today="2026-11-09" onClose={noop} />, api);
       expect((await screen.findByLabelText("Из моих наличных")).props.disabled).toBe(true);
       expect(
-        screen.getByText("Наличных по записям ₴5,000, остаток платежа — ₴9,000. Если их было больше — просто отметьте оплату."),
+        screen.getByText("Наличных по записям 5\u00A0000\u00A0₴, остаток платежа — 9\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату."),
       ).toBeTruthy();
       await press("Оплачено");
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(11));

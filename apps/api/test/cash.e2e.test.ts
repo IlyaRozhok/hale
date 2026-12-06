@@ -131,7 +131,7 @@ describe("cash withdrawals", () => {
     const spentOn = async (date: string) =>
       ((await api.get("/today/calendar?month=2026-11").expect(200)).body.days as { date: string; spent: number }[]).find((d) => d.date === date)!.spent;
 
-    it("a withdrawal at 10:00 and a start at 15:00 with ₴1,000: the wallet is ₴1,000, the day spent nothing", async () => {
+    it("a withdrawal at 10:00 and a start at 15:00 with 1 000 ₴: the wallet is 1 000 ₴, the day spent nothing", async () => {
       const c = await card();
       await bankTx(c, -100_000, "cash_out", "2026-11-10", { time: "08:00:00" });
       at("2026-11-10T13:00:00Z");
@@ -287,7 +287,7 @@ describe("counting the pocket", () => {
   });
 
   it("less than recorded: the difference is written today as «Не записано», out of the day's limit (Б47 (2))", async () => {
-    // ₴10,000 on the card and ₴5,000 in the pocket: a day limit of about ₴500, less than the ₴600 found missing.
+    // 10 000 ₴ on the card and 5 000 ₴ in the pocket: a day limit of about 500 ₴, less than the 600 ₴ found missing.
     await card(1_000_000);
     await op({ kind: "spend", amount: 5_000, category: "cafe" }).expect(201);
     const before = (await today()).state;
@@ -296,7 +296,7 @@ describe("counting the pocket", () => {
     expect(await row(`SELECT description, type, category, amount::int AS amount, local_date::text AS date FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.kind='cash' ORDER BY t.id DESC LIMIT 1`)).toEqual({
       description: "Не записано", type: "spend", category: "uncategorized", amount: -60_000, date: "2026-11-10",
     });
-    // «Сегодня»: the limit, «потрачено» and what is left are as before the count; the wallet is ₴600 lower.
+    // «Сегодня»: the limit, «потрачено» and what is left are as before the count; the wallet is 600 ₴ lower.
     const after = await today();
     expect(after.state.dailyLimit).toBe(before.dailyLimit);
     expect(after.state.leftToday).toBe(before.leftToday);
@@ -332,7 +332,7 @@ describe("counting the pocket", () => {
     const limit = (await today()).state.dailyLimit as number;
     expect(limit).toBeGreaterThan(45_000);
     await api.post("/cash/count", { amount: 435_000 }).expect(201);
-    // Any change by hand fixes the day afresh from the facts of now, the wallet ₴600 lower among them.
+    // Any change by hand fixes the day afresh from the facts of now, the wallet 600 ₴ lower among them.
     await app.get(LimitService).invalidate("settings");
     const after = (await today()).state;
     expect(after.dailyLimit).toBe(limit);
@@ -441,7 +441,7 @@ describe("cash paid in at a terminal", () => {
     const deposit = await bankTx(c, 200_000, "cash_in", "2026-11-10");
     const questions = (await today()).questions as { id: string; kind: string; text: string }[];
     expect(questions.filter((q) => q.kind === "cash_source")).toEqual([
-      { id: `cash_source:${deposit}:0`, kind: "cash_source", text: "Внесено ₴2,000 (10 ноя). Откуда наличные?" },
+      { id: `cash_source:${deposit}:0`, kind: "cash_source", text: "Внесено 2\u00A0000\u00A0₴ (10 ноя). Откуда наличные?" },
     ]);
     await api.post(`/cash/deposits/${deposit}/from-wallet`).expect(201);
     expect((await wallet()).balance).toBe(300_000);
@@ -678,7 +678,7 @@ describe("a planned payment paid with chosen operations", () => {
       await api.post(`/cash/payments/${id}/links`, { transactionIds: [second] }).expect(409);
     });
 
-    it("one operation up to ₴20 short closes the payment; one far below does not", async () => {
+    it("one operation up to 20 ₴ short closes the payment; one far below does not", async () => {
       const c = await card();
       const near = await plan(1_700_000);
       const far = await plan(1_700_000);
@@ -704,7 +704,7 @@ describe("a planned payment paid with chosen operations", () => {
 
   });
 
-  // Б54: ₴36,000 a month, ₴27,000 sent from the card and the rest handed over in cash.
+  // Б54: 36 000 ₴ a month, 27 000 ₴ sent from the card and the rest handed over in cash.
   describe("the rest of a partly paid payment in cash (Б54)", () => {
     const paidAt = async (id: number) => (await row(`SELECT paid_at FROM scheduled_payments WHERE id=$1`, [id])).paid_at as Date | null;
     const links = async (id: number) =>
@@ -725,7 +725,7 @@ describe("a planned payment paid with chosen operations", () => {
       const spent = await spentOn("2026-11-10");
       expect((await today()).state.leftToday).toBe(280_000);
       expect((await api.post(`/cash/payments/${id}`).expect(201)).body.balance).toBe(1_100_000);
-      // The open payment kept its whole ₴36,000 reserved (Б9); closed, it frees it while the wallet gives only ₴9,000:
+      // The open payment kept its whole 36 000 ₴ reserved (Б9); closed, it frees it while the wallet gives only 9 000 ₴:
       // the day gets more, as when the last part is linked or the payment is closed by hand.
       expect((await today()).state.leftToday).toBe(370_000);
 
@@ -885,18 +885,18 @@ describe("operations larger than the payment, and foreign payments (Б44)", () =
   const paid = async (id: number) => (await row(`SELECT paid_at IS NOT NULL AS paid FROM scheduled_payments WHERE id=$1`, [id])).paid as boolean;
   const usdRate = (rate = 41.5) => ds.query(`INSERT INTO fx_rates (currency, fetched_at, rate) VALUES ('USD', '2026-11-09T09:00:00Z', $1)`, [rate]);
 
-  it("a hryvnia payment is offered a transfer up to ₴20 above it, not more; smaller and equal ones stay", async () => {
+  it("a hryvnia payment is offered a transfer up to 20 ₴ above it, not more; smaller and equal ones stay", async () => {
     const c = await card();
     const id = await plan(1_000_000);
     const over = await bankTx(c, -1_001_500, "person_transfer", "2026-11-08", { time: "12:00:00" });
-    await bankTx(c, -1_002_100, "person_transfer", "2026-11-08", { time: "11:00:00" }); // ₴21 above
+    await bankTx(c, -1_002_100, "person_transfer", "2026-11-08", { time: "11:00:00" }); // 21 ₴ above
     const equal = await bankTx(c, -1_000_000, "person_transfer", "2026-11-07");
     const part = await bankTx(c, -400_000, "cash_out", "2026-11-06");
     expect(await candidates(id)).toEqual([over, equal, part]);
     expect((await api.post(`/cash/payments/${id}/links`, { transactionIds: [over] }).expect(201)).body).toEqual({ linked: 1, closed: true, remaining: 0 });
   });
 
-  it("a $20 payment at 41.5 is offered a ₴850 debit, not ₴880; with no rate, nothing", async () => {
+  it("a $20 payment at 41.5 is offered a 850 ₴ debit, not 880 ₴; with no rate, nothing", async () => {
     const c = await card();
     const id = await plan(2_000, "USD");
     const near = await bankTx(c, -85_000, "person_transfer", "2026-11-08", { time: "12:00:00" });
@@ -915,7 +915,7 @@ describe("operations larger than the payment, and foreign payments (Б44)", () =
     expect((await api.post(`/cash/payments/${whole}/links`, { transactionIds: [near] }).expect(201)).body).toEqual({ linked: 1, closed: true, remaining: 0 });
     expect(await paid(whole)).toBe(true);
 
-    // In parts: ₴400 of ₴830 leaves ₴430 to pay, in hryvnias; the next ₴420 is within ₴20 and closes it.
+    // In parts: 400 ₴ of 830 ₴ leaves 430 ₴ to pay, in hryvnias; the next 420 ₴ is within 20 ₴ and closes it.
     const parts = await plan(2_000, "USD");
     const first = await bankTx(c, -40_000, "person_transfer", "2026-11-07");
     const second = await bankTx(c, -42_000, "person_transfer", "2026-11-06");
@@ -935,7 +935,7 @@ describe("operations larger than the payment, and foreign payments (Б44)", () =
     expect(await paid(id)).toBe(true);
     const closed = (await today()).state.dailyLimit as number;
 
-    // ₴400 left of ₴830: not covered, the payment is open again and its money held from the day.
+    // 400 ₴ left of 830 ₴: not covered, the payment is open again and its money held from the day.
     await api.patch(`/transactions/${second}`, { type: "spend" }).expect(200);
     expect(await paid(id)).toBe(false);
     expect((await today()).state.dailyLimit).toBeLessThan(closed);
@@ -966,7 +966,7 @@ describe("the owner's card at another bank", () => {
     await start(100_000, "2026-11-09").expect(201);
     const t = await send(c, 1_560_000, "2026-11-09");
     expect(await questions()).toEqual([
-      { id: `cash_card:${t}`, kind: "cash_card", text: "Перевод ₴15,600 на карту ··4563 (9 ноя). Снял наличными?" },
+      { id: `cash_card:${t}`, kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на карту ··4563 (9 ноя). Снял наличными?" },
     ]);
     expect((await wallet()).balance).toBe(100_000);
   });
@@ -986,7 +986,7 @@ describe("the owner's card at another bank", () => {
     const dollars = (await ds.query(`INSERT INTO accounts (external_id, kind, currency, balance) VALUES ($1,'black','USD',0) RETURNING id`, [`acc-${seq}`]))[0]
       .id as number;
     await start(0, "2026-11-09").expect(201);
-    // ₴4,130 left the card; the $100 that arrived is worth ₴4,100 at the day's rate.
+    // 4 130 ₴ left the card; the $100 that arrived is worth 4 100 ₴ at the day's rate.
     const out = await send(c, 413_000, "2026-11-09", "Переказ на картку");
     const inn = await bankTx(dollars, 10_000, "own_transfer", "2026-11-09", { time: "10:00:40" });
     await ds.query(`UPDATE transactions SET amount_uah=410000 WHERE id=$1`, [inn]);
@@ -1052,7 +1052,7 @@ describe("the owner's card at another bank", () => {
     await send(c, 300_000, "2026-12-11");
     at("2026-12-11T12:00:00Z");
     expect(await questions()).toEqual([
-      { id: `cash_card:${due}`, kind: "cash_card", text: "Перевод ₴2,000 на карту ··4563 (10 дек). Снял наличными?" },
+      { id: `cash_card:${due}`, kind: "cash_card", text: "Перевод 2\u00A0000\u00A0₴ на карту ··4563 (10 дек). Снял наличными?" },
     ]);
     expect((await wallet()).balance).toBe(1_560_000 + 100_000 + 200_000 + 300_000);
 
@@ -1207,8 +1207,8 @@ describe("the owner's card at another bank", () => {
 });
 
 describe("changing the answer to «Откуда наличные?» (Б21)", () => {
-  const DEPOSIT = 2_950_000; // ₴29,500
-  const TAKEN = 73_750; // its cents at ₴40 a dollar
+  const DEPOSIT = 2_950_000; // 29 500 ₴
+  const TAKEN = 73_750; // its cents at 40 ₴ a dollar
   const binance = async () => (await row(`SELECT amount::int AS amount FROM manual_balances WHERE name='Binance'`)).amount as number;
   const answer = (id: number, a: string) => api.post(`/cash/deposits/${id}/answer`, { answer: a });
   const rate = (r: number, fetched = "2026-11-10T09:00:00Z") =>
@@ -1227,7 +1227,7 @@ describe("changing the answer to «Откуда наличные?» (Б21)", () 
     )[0].id as number;
   };
   const terminal = { description: "Термінал City24", mcc: 4829 };
-  /** The wallet started with ₴30,000, Binance holds $5,000 at ₴40, and ₴29,500 was paid in at a terminal. */
+  /** The wallet started with 30 000 ₴, Binance holds $5,000 at 40 ₴, and 29 500 ₴ was paid in at a terminal. */
   const setup = async (eventStatus = "received") => {
     const c = await card();
     await start(3_000_000, "2026-11-10").expect(201);
@@ -1435,7 +1435,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
    * no other leg in the bank, which that check reports with or without a count.
    */
   const issues = async () => (await app.get(LedgerCheckService).run()).issues.filter((i) => i.kind !== "own_transfers");
-  /** The wallet started at 10:00 with ₴5,000; ₴500 paid in at a terminal at 11:00. */
+  /** The wallet started at 10:00 with 5 000 ₴; 500 ₴ paid in at a terminal at 11:00. */
   const setup = async (amount = 50_000) => {
     const c = await card();
     await start(500_000).expect(201);
@@ -1562,7 +1562,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     await api.post(`/cash/deposits/${a}/from-wallet`).expect(201);
     const b = await bankTx(c, 30_000, "cash_in", "2026-11-10", { ...terminal, time: "11:30:00" });
     at("2026-11-10T12:00:00Z");
-    await count(400_000); // ₴300 for B, ₴200 not recorded
+    await count(400_000); // 300 ₴ for B, 200 ₴ not recorded
     await answer(a, "other").expect(201);
     await answer(a, "wallet").expect(201);
     expect(await shortfalls()).toMatchObject([{ amount: -50_000 }]);
@@ -1618,7 +1618,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
 });
 
 describe("USDC exchanged for cash in one action (Б22)", () => {
-  // The owner's exchange of 15 November: $1,400 USDC for ₴65,430 in cash.
+  // The owner's exchange of 15 November: $1,400 USDC for 65 430 ₴ in cash.
   const USDC = 140_000;
   const UAH = 6_543_000;
   const binance = async () => (await row(`SELECT amount::int AS amount FROM manual_balances WHERE name='Binance'`))?.amount as number | undefined;

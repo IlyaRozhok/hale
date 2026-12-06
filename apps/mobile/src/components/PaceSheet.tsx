@@ -26,12 +26,12 @@ export const paceSheetText = (p: PaceDto, today: string): string =>
     ? `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе денег хватит только на сегодня, а доход — ${day(p.incomeOn)}.`
     : `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе денег хватит до ${day(p.runOutOn)}, а доход — ${day(p.incomeOn)}.`;
 
-/** A whole ₴100, rounded down. */
+/** A whole 100 ₴, rounded down. */
 const HUNDRED = 10_000;
 
 /**
  * The calm middle step of the pace sheet. Its second sentence names the smaller of what lasts until the income and the
- * day's own limit, rounded down to ₴100: still true, and never an invitation to spend above the limit (lead's
+ * day's own limit, rounded down to 100 ₴: still true, and never an invitation to spend above the limit (lead's
  * decision). With nothing left to name only the first sentence stays.
  */
 export function paceHintText(hint: NonNullable<PaceDto["hint"]>, dailyLimit: number): string {

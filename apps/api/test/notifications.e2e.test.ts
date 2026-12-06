@@ -94,7 +94,7 @@ describe("tick", () => {
     await device("b", "ExponentPushToken[b]");
     await svc.tick();
     expect(sent.map((m) => m.to).sort()).toEqual(["ExponentPushToken[a]", "ExponentPushToken[b]"]);
-    expect(sent[0]!.body).toContain("₴12 345");
+    expect(sent[0]!.body).toContain("12\u00A0345\u00A0₴");
     expect(await logged()).toEqual(["tax:1:d7"]);
     await svc.tick();
     expect(sent).toHaveLength(2);
@@ -234,7 +234,7 @@ describe("fix round 1", () => {
     at("2026-11-02T08:00:00Z");
     await svc.tick();
     expect((await app.get(TodayService).getToday()).state).toMatchObject({ mode: "normal", dailyLimit: 100_000 });
-    // Spending far over the day's ₴1,000 brings on the shortage the same day.
+    // Spending far over the day's 1 000 ₴ brings on the shortage the same day.
     await spendTx(card, -1_100_000, "spend", "2026-11-02");
     await ds.query(`UPDATE accounts SET balance=2900000 WHERE id=$1`, [card]);
     await evening("2026-11-02");
@@ -277,8 +277,8 @@ describe("fix round 1", () => {
     expect((await logged()).filter((k) => k.startsWith("over_limit:"))).toEqual(["over_limit:2026-11-02"]);
   });
 
-  // Б47 (3): near zero the ordinary limit is already ₴450, so crossing into shortage changes no limit.
-  it("speaks up about an overspend that crosses into shortage on the same ₴450: the day is judged by its limit", async () => {
+  // Б47 (3): near zero the ordinary limit is already 450 ₴, so crossing into shortage changes no limit.
+  it("speaks up about an overspend that crosses into shortage on the same 450 ₴: the day is judged by its limit", async () => {
     await device("a", "ExponentPushToken[a]");
     await ds.query(`TRUNCATE income_events, expected_incomes RESTART IDENTITY CASCADE`);
     const fop = (await ds.query(`INSERT INTO expected_incomes (source, pays_fop_tax, crypto, amount, currency, window_start_day, window_end_day) VALUES ('fop', true, false, 500000,'UAH',15,25) RETURNING id`))[0].id;

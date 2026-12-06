@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import { headLabel, headTitle, type ChangeLine } from "../../capital";
-import { formatMoney } from "../../format";
+import { AMOUNT_SPACE, moneyParts } from "../../format";
 import { Icon } from "../Icon";
 import { CAPITAL_LAYOUT } from "./capitalLayout";
 
@@ -15,7 +15,8 @@ const HINT = "Открывает состав суммы";
  * chosen period. Not a card: it stands on the screen itself.
  *
  * Contract:
- * - `total` is the server's total of a day, in kopecks, shown as it is; below zero it gets a real minus.
+ * - `total` is the server's total of a day, in kopecks, shown as it is; below zero it gets a real minus. The sign
+ *   «₴» stands after the number, smaller and quieter, on the number's baseline (task Ф1).
  * - `on` is that day when it is not the day the screen shows (no fresh row yet): the title then reads «Мои деньги на
  *   2 ноя», so an earlier figure is never taken for the day's. Null when the figure is the day's own.
  * - `estimate`: the figure's row was restored from the operations (К2), not seen by the server on its day; the title
@@ -39,8 +40,7 @@ export function CapitalHead({
   change: ChangeLine | null;
   onOpenParts: () => void;
 }) {
-  const figure = formatMoney(total);
-  const minus = figure.startsWith("−");
+  const figure = moneyParts(total);
   return (
     <Pressable testID="capital-head" accessibilityRole="button" accessibilityLabel={headLabel(total, change, on, estimate)} accessibilityHint={HINT} onPress={onOpenParts} style={styles.head}>
       <View style={styles.titleRow}>
@@ -50,9 +50,11 @@ export function CapitalHead({
         <Icon name="chevron" color={color.fg.subtle} size={14} />
       </View>
       <Text testID="capital-total" style={styles.amount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
-        {minus && "−"}
-        <Text style={styles.sign}>₴</Text>
-        {figure.slice(minus ? 2 : 1)}
+        {figure.number}
+        <Text style={styles.sign}>
+          {AMOUNT_SPACE}
+          {figure.sign}
+        </Text>
       </Text>
       <Text testID="capital-change" style={styles.change} numberOfLines={1}>
         {change && (
@@ -79,8 +81,8 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: CAPITAL_LAYOUT.labelLine },
   label: { ...type.body, color: color.fg.muted },
   amount: { ...type.hero, color: color.fg.strong, fontVariant: ["tabular-nums"] },
-  // Its own spacing is the small gap between the sign and the figure.
-  sign: { fontSize: type.hero.fontSize / 2, letterSpacing: 3, color: color.fg.subtle },
+  // After the figure, on its baseline. The space before it is in its own half size: that is the gap.
+  sign: { fontSize: type.hero.fontSize / 2, color: color.fg.subtle },
   change: { ...type.label, fontWeight: "400", color: color.fg.muted, fontVariant: ["tabular-nums"], minHeight: CAPITAL_LAYOUT.changeLine },
   up: { color: color.accent.signal },
 });

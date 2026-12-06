@@ -13,8 +13,8 @@ const pace = (over: Partial<PaceDto> = {}): PaceDto => ({
   ...over,
 });
 
-const FIRST = "Последние 7 дней уходило около ₴5,000 в день. В таком темпе денег хватит до 13 дек, а доход — 15 дек.";
-const STEP = "Если держаться лимита ₴2,000 в день, хватит до дохода и останется ₴12,000.";
+const FIRST = "Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе денег хватит до 13 дек, а доход — 15 дек.";
+const STEP = "Если держаться лимита 2\u00A0000\u00A0₴ в день, хватит до дохода и останется 12\u00A0000\u00A0₴.";
 const NOTE = "Лимит от этого не меняется.";
 
 describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
@@ -43,11 +43,11 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
     await renderWith(<PaceSheet pace={pace()} dailyLimit={200_000} reserve={-300_000} today="2026-11-23" onClose={() => undefined} />, fakeApi());
     expect(await screen.findByText(FIRST)).toBeTruthy();
     expect(screen.queryByText(/останется/)).toBeNull();
-    expect(screen.getByText("Если тратить около ₴3,800 в день — хватит до 14 дек. Около ₴1,500 — до самого дохода.")).toBeTruthy();
+    expect(screen.getByText("Если тратить около 3\u00A0800\u00A0₴ в день — хватит до 14 дек. Около 1\u00A0500\u00A0₴ — до самого дохода.")).toBeTruthy();
     expect(screen.getByText(NOTE)).toBeTruthy();
   });
 
-  it("a zero reserve is not «останется ₴0»", async () => {
+  it("a zero reserve is not «останется 0 ₴»", async () => {
     await renderWith(<PaceSheet pace={pace({ hint: undefined })} dailyLimit={200_000} reserve={0} today="2026-11-23" onClose={() => undefined} />, fakeApi());
     expect(await screen.findByText(FIRST)).toBeTruthy();
     expect(screen.queryByText(/останется/)).toBeNull();
@@ -58,12 +58,12 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
     await renderWith(<PaceSheet pace={pace()} dailyLimit={200_000} reserve={null} today="2026-11-23" onClose={() => undefined} />, fakeApi());
     expect(await screen.findByText(FIRST)).toBeTruthy();
     expect(screen.queryByText(/останется/)).toBeNull();
-    expect(screen.getByText(/^Если тратить около ₴3,800/)).toBeTruthy();
+    expect(screen.getByText(/^Если тратить около 3 800 ₴/)).toBeTruthy();
   });
 
   it("money that lasts only today is said so, with no date of today", async () => {
     await renderWith(<PaceSheet pace={pace({ runOutOn: "2026-11-23" })} dailyLimit={200_000} reserve={1_200_000} today="2026-11-23" onClose={() => undefined} />, fakeApi());
-    expect(await screen.findByText("Последние 7 дней уходило около ₴5,000 в день. В таком темпе денег хватит только на сегодня, а доход — 15 дек.")).toBeTruthy();
+    expect(await screen.findByText("Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе денег хватит только на сегодня, а доход — 15 дек.")).toBeTruthy();
     expect(screen.queryByText(/23 ноя/)).toBeNull();
   });
 
@@ -80,22 +80,22 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
   describe("the hint's words", () => {
     const hint = pace().hint!;
 
-    it("never names more than the person's own limit, rounded down to ₴100", () => {
+    it("never names more than the person's own limit, rounded down to 100 ₴", () => {
       expect(paceHintText({ ...hint, untilIncome: 260_000 }, 230_434)).toBe(
-        "Если тратить около ₴3,800 в день — хватит до 14 дек. Около ₴2,300 — до самого дохода.",
+        "Если тратить около 3\u00A0800\u00A0₴ в день — хватит до 14 дек. Около 2\u00A0300\u00A0₴ — до самого дохода.",
       );
       expect(paceHintText({ ...hint, untilIncome: 220_000 }, 230_434)).toBe(
-        "Если тратить около ₴3,800 в день — хватит до 14 дек. Около ₴2,200 — до самого дохода.",
+        "Если тратить около 3\u00A0800\u00A0₴ в день — хватит до 14 дек. Около 2\u00A0200\u00A0₴ — до самого дохода.",
       );
     });
 
-    it("a limit below ₴100 leaves only the first sentence", () => {
-      expect(paceHintText(hint, 9_000)).toBe("Если тратить около ₴3,800 в день — хватит до 14 дек.");
+    it("a limit below 100 ₴ leaves only the first sentence", () => {
+      expect(paceHintText(hint, 9_000)).toBe("Если тратить около 3\u00A0800\u00A0₴ в день — хватит до 14 дек.");
     });
 
     it("a server without the amount to the income (before А24а2) leaves only the first sentence", () => {
       const old = { daily: 380_000, lastsUntil: "2026-12-14" } as unknown as NonNullable<PaceDto["hint"]>;
-      expect(paceHintText(old, 230_000)).toBe("Если тратить около ₴3,800 в день — хватит до 14 дек.");
+      expect(paceHintText(old, 230_000)).toBe("Если тратить около 3\u00A0800\u00A0₴ в день — хватит до 14 дек.");
     });
   });
 

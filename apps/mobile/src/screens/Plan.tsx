@@ -20,7 +20,7 @@ import { SetAsideSheet } from "../components/SetAsideSheet";
 import { TaxSheet } from "../components/TaxPayments";
 import { formatDollars, formatMoney, formatOriginal } from "../format";
 import { placeIcon, placeName, placeNote, placeOpens, setAsideDetail, setAsideTotal, wholeShares } from "../ownMoney";
-import { incomeOnDay, installmentGroups, moneyIn, paymentsCount, taxesShown, unpaidTaxCount } from "../planSummary";
+import { incomeOnDay, installmentGroups, paymentsCount, signedMoneyIn, taxesShown, unpaidTaxCount } from "../planSummary";
 
 const { color, space, type } = tokens;
 
@@ -109,7 +109,7 @@ export function Plan() {
     accounts.push(<ListRow key="credit" icon="card" label="Кредитные" value={formatMoney(data.accounts.credit)} />);
   }
   if (older) {
-    // No «Отложено» list from this server: a place at zero (a started wallet at ₴0, Binance at $0) stays a row here.
+    // No «Отложено» list from this server: a place at zero (a started wallet at 0 ₴, Binance at 0 $) stays a row here.
     accounts.push(...empty.map((item, i) => placeRow(item, formatMoney(0), `empty:${keyOf(item, i)}`)), cashRow, binanceRow);
     asideRows = setAsideBalances.map((b) => <ListRow key={`b${b.id}`} icon="lock" label={b.name} value={balanceDetail(b)} onPress={() => openBalance(b)} />);
   } else if (setAside) {
@@ -161,7 +161,7 @@ export function Plan() {
           {beforeIncome.map((e) => (
             <DateRow key={`e${e.id}:${e.date}`} date={e.date} label={e.name} value={formatMoney(-e.amount)} />
           ))}
-          <DateRow key="income" date={incomeOn} label={income?.name ?? "Доход"} value={income ? `+${moneyIn(income.amount, income.currency)}` : undefined} income />
+          <DateRow key="income" date={incomeOn} label={income?.name ?? "Доход"} value={income ? signedMoneyIn(income.amount, income.currency) : undefined} income />
         </PlanSection>
       )}
       {!today.isPending && (

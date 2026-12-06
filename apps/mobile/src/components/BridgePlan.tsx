@@ -10,8 +10,8 @@ import { Glass } from "./Glass";
 
 const { color, radius, space, touchMin, type } = tokens;
 
-const STEP = 5000; // ₴50
-const MIN = 10000; // ₴100
+const STEP = 5000; // 50 ₴
+const MIN = 10000; // 100 ₴
 
 type Props = {
   state: DailyStateDto;

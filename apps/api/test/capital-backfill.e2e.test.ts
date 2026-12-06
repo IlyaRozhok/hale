@@ -140,7 +140,7 @@ const days = async (from: string, to: string): Promise<CapitalDayDto[]> => {
  * Returns the five real rows as the server wrote them.
  */
 async function history(): Promise<Row[]> {
-  // Before the first day: the card holds ₴5,000 of its own over a ₴30,000 limit; ₴2,000 is still owed on an old loan.
+  // Before the first day: the card holds 5 000 ₴ of its own over a 30 000 ₴ limit; 2 000 ₴ is still owed on an old loan.
   const black = await account("black", 3_500_000, { creditLimit: 3_000_000 });
   const fop = await account("fop", 1_000_000);
   const jar = await account("jar", 0, { title: "На отпуск" });
@@ -266,10 +266,10 @@ describe("the command works the past days back from the earliest real row", () =
       real.slice(0, 4).map((r) => ({ date: r.date, cards: r.cards, cash: r.cash, loans: r.loans })),
     );
     expect(lines[0]).toBe(`Опора: ${D4}, сегодняшний расчёт; строка за сегодня не пишется.`);
-    // 31 October: cards ₴2,600, fop ₴25,000, cash ₴1,000, Binance carried at ₴4,250, set aside ₴25,000, loans ₴5,000.
+    // 31 October: cards 2 600 ₴, fop 25 000 ₴, cash 1 000 ₴, Binance carried at 4 250 ₴, set aside 25 000 ₴, loans 5 000 ₴.
     expect(lines[2]).toBe(
-      `${D1}  всего ₴52,850  карты ₴2,600  ФОП ₴25,000  наличные ₴1,000  Binance ₴4,250  отложено ₴25,000  займы ₴5,000  ` +
-        `из них долг по кредитке ₴1,500  перенесено без восстановления: Binance и свои ручные счета, отложенное на ручных счетах  [будет записан]`,
+      `${D1}  всего 52\u00A0850\u00A0₴  карты 2\u00A0600\u00A0₴  ФОП 25\u00A0000\u00A0₴  наличные 1\u00A0000\u00A0₴  Binance 4\u00A0250\u00A0₴  отложено 25\u00A0000\u00A0₴  займы 5\u00A0000\u00A0₴  ` +
+        `из них долг по кредитке 1\u00A0500\u00A0₴  перенесено без восстановления: Binance и свои ручные счета, отложенное на ручных счетах  [будет записан]`,
     );
     expect(lines.at(-1)).toBe("Пробный запуск: ничего не записано. Было бы записано дней: 4; уже есть и не будут тронуты: 0.");
     expect(await raw()).toEqual(was);
@@ -307,7 +307,7 @@ describe("the earliest real row is today's", () => {
     const real = await history();
     await forget(D0, D1, D2, D3);
     const stored = await raw();
-    // A ₴1,000 purchase arrives after the last tick; no tick has rewritten today's row yet when the command runs.
+    // A 1 000 ₴ purchase arrives after the last tick; no tick has rewritten today's row yet when the command runs.
     at(`${D4}T10:20:00Z`);
     const black = (await ds.query(`SELECT id FROM accounts WHERE kind='black'`))[0].id as number;
     await op(black, -100_000, "spend", D4, { at: `${D4}T10:10:00Z` });
@@ -316,14 +316,14 @@ describe("the earliest real row is today's", () => {
     const { report, lines } = await command();
     expect(report).toMatchObject({ anchor: { date: D4, real: false }, written: 4 });
     expect(lines[0]).toBe(`Опора: ${D4}, сегодняшний расчёт; строка за сегодня не пишется.`);
-    // The past is what the real rows held: 2 November cards ₴11,700, not ₴12,700.
+    // The past is what the real rows held: 2 November cards 11 700 ₴, not 12 700 ₴.
     let now = await rows();
     expect(now.slice(0, 4).map(restorable)).toEqual(real.slice(0, 4).map(restorable));
     expect(now[3]!.cards).toBe(1_170_000);
     // Today's stored row is not touched by the command.
     expect((await raw()).slice(4)).toEqual(stored);
 
-    // The next tick rewrites today: from 2 to 3 November the cards move by what really happened, ₴1,525 down.
+    // The next tick rewrites today: from 2 to 3 November the cards move by what really happened, 1 525 ₴ down.
     at(`${D4}T10:30:00Z`);
     await ensure();
     now = await rows();
