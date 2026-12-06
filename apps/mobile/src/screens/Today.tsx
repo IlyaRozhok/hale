@@ -1,26 +1,36 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Modal, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
-import type { TodayDto } from "@hale/contracts";
+import type { CapitalDto, TodayDto } from "@hale/contracts";
+import type { CapitalAnswer } from "../capital";
+import { DEFAULT_PERIOD, capitalChange, capitalRange, capitalRows, changeLine, knownDays, partsNote, type CapitalRowKey, type PeriodKey } from "../capital";
 import { dayPhrase, type PhraseAction } from "../dayPhrase";
-import { useCategoryList, useInsights, useToday } from "../api/queries";
+import { CAPITAL_KEY, useCapital, useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
 import { BadCaseCard } from "../components/BadCaseCard";
 import { LAYOUT } from "../components/layout";
 import { LimitCalendar } from "../components/LimitCalendar";
 import { LoansSheet } from "../components/LoansSheet";
 import { PaceSheet } from "../components/PaceSheet";
+import { Sheet } from "../components/Sheet";
 import { TodaySkeleton } from "../components/TodaySkeleton";
 import { BridgePlanRow } from "../components/today/BridgePlanRow";
 import { BridgeSheet } from "../components/today/BridgeSheet";
+import { CapitalChart } from "../components/today/CapitalChart";
+import { CapitalHead } from "../components/today/CapitalHead";
+import { CapitalPartsSheet } from "../components/today/CapitalPartsSheet";
+import { CapitalRows } from "../components/today/CapitalRows";
 import { DayPhraseRow } from "../components/today/DayPhraseRow";
 import { Freshness } from "../components/today/Freshness";
 import { LimitCard } from "../components/today/LimitCard";
+import { LimitRow } from "../components/today/LimitRow";
 import { LimitSheet } from "../components/today/LimitSheet";
 import { LoadError } from "../components/today/LoadError";
 import { MonthSection } from "../components/today/MonthSection";
 import { PaymentsSection } from "../components/today/PaymentsSection";
+import { PeriodSwitch } from "../components/today/PeriodSwitch";
 import { QuestionsSheet, openQuestions } from "../components/today/QuestionsSheet";
 import { TodayHeader, TodayHeaderProfileOnly } from "../components/today/TodayHeader";
 import { TodayTabs } from "../components/today/TodayTabs";
@@ -46,6 +56,13 @@ type Props = {
   now?: () => Date;
 };
 
+/** The sheets of «Сегодня»; the last four belong to the capital screen (task К3). */
+type SheetName = "bridge" | "questions" | "calendar" | "loans" | "pace" | "limit" | "parts" | CapitalRowKey;
+
+/** Whole phrases, so they can be translated as they are: the titles of the rows' sheets. */
+const UNTIL_TITLE = "До дохода";
+const PAYMENTS_TITLE = "Платежи до дохода";
+
 /**
  * «Сегодня», the shell: the data hooks, the state several sections share (which sheet is open, the answers hidden
  * while their call runs, the payment being marked paid, the settings) and the figures more than one section reads.
@@ -61,6 +78,25 @@ type Props = {
  *   tab that is gone after a refresh gives way to the first existing one.
  * - Choosing a tab plays no entrance: a panel drawn by a touch is simply there.
  * - The notes stand right under the panel, whatever tab is chosen.
+ *
+ * The capital screen («Обзор», task К3) takes the place of the limit's arc and the tabs whenever any capital is known:
+ * «Мои деньги» with a day's total and its change over the chosen period, one chart of the past, the period switch,
+ * the line of action, and up to three rows. The figure opens «Из чего состоит».
+ * - What is shown is everything known about the capital, one row a day (`knownDays`): from the answer for the current
+ *   span and from every other answer of `GET /capital` in memory or restored from the device (`api/persist.ts`). Of
+ *   two rows of one day the one the server wrote later is taken, so a total renewed under one period is not undone by
+ *   the other period's older answer. The figure, its change, the chart and «Из чего состоит» all read these same rows.
+ *   They are derived on every render from the query cache, with no state of the screen's own, so a refetch, a failure
+ *   or a hung request cannot bring back something else.
+ * - When that row is not of the day «Сегодня» names — the new day's request is running, failed, or the server has no
+ *   row for the day yet — the figure stays and is named with its own date («Мои деньги на 2 ноя»), the chart ends on
+ *   that date, and the change is counted inside the span that ends on it. An earlier figure is never shown as the
+ *   day's, in any state.
+ * - The arc screen is the fallback only when no capital was ever received: an older server (no `GET /capital`), or
+ *   the first answer is still on its way or failed with nothing in memory or on the device.
+ * - A screen that can be drawn is never replaced by the skeleton: that is only for «Сегодня» itself having nothing.
+ * - Each row opens its section in a sheet; the payments' sheet lists the nearest ones, each one touch from «Оплачено»,
+ *   and its «Ещё N» leads on to «Впереди». The capital screen plays no entrance.
  */
 export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
@@ -69,11 +105,35 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   // one or an older server's is just no month section.
   const insights = useInsights();
   const refetchInsights = insights.refetch;
-  // A pull asks for the month again as well; the spinner follows «Сегодня» alone.
+  // The capital by day (task К3), for the period chosen under the chart. The span ends on the day the server named
+  // in `GET /today`, so nothing is asked for before that answer.
+  const [period, setPeriod] = useState<PeriodKey>(DEFAULT_PERIOD);
+  const day = today.data?.date;
+  const range = useMemo(() => (day === undefined ? null : capitalRange(day, period)), [day, period]);
+  const capital = useCapital(range);
+  const refetchCapital = capital.refetch;
+  // Every answer about the capital at hand — this span's, another period's, an earlier day's, what the device kept —
+  // as one row a day, the freshest of each. The last row is the screen's figure, under its own date.
+  const client = useQueryClient();
+  // The hook's own answer goes first: reading it here is also what draws the screen again when it changes.
+  const answers: CapitalAnswer[] = [
+    { dto: capital.data, updatedAt: capital.dataUpdatedAt },
+    ...client
+      .getQueryCache()
+      .findAll({ queryKey: CAPITAL_KEY })
+      .map((query) => ({ dto: query.state.data as CapitalDto | null | undefined, updatedAt: query.state.dataUpdatedAt })),
+  ];
+  // Counted on every render: a few dozen rows.
+  const capitalDays = day === undefined ? [] : knownDays(answers, day);
+  const capitalDay = capitalDays[capitalDays.length - 1] ?? null;
+  /** The span on the screen: the chosen period ending on the day of the figure, which is not always «Сегодня»'s day. */
+  const span = useMemo(() => (capitalDay ? capitalRange(capitalDay.date, period) : null), [capitalDay, period]);
+  // A pull asks for the month and the capital again as well; the spinner follows «Сегодня» alone.
   const refetchAll = useCallback(() => {
     void refetchInsights();
+    if (range !== null) void refetchCapital();
     return today.refetch();
-  }, [refetchInsights, today.refetch]);
+  }, [refetchInsights, refetchCapital, range, today.refetch]);
   const pull = usePullRefresh(refetchAll);
   // The entrance (task ЧЛ8): its key is new once when the data is first shown and once after a pull that brought
   // data, and 0 the rest of the time — on a background refetch, a sheet, a re-render, under reduce motion. The tab
@@ -82,7 +142,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const entrance = useEntrance({ shown: today.data !== undefined, stamp: today.dataUpdatedAt, pulling: pull.refreshing, fetching: today.isFetching });
   const monthEntrance = useEntrance({ shown: insights.data != null, stamp: insights.dataUpdatedAt, pulling: pull.refreshing, fetching: insights.isFetching });
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
-  const [sheet, setSheet] = useState<"bridge" | "questions" | "calendar" | "loans" | "pace" | "limit" | null>(null);
+  const [sheet, setSheet] = useState<SheetName | null>(null);
   const [paying, setPaying] = useState<TodayDto["upcoming"][number] | null>(null);
   // The tab the owner chose; null until a touch, and until then the first existing tab is the one shown.
   const [chosen, setChosen] = useState<TabKey | null>(null);
@@ -105,6 +165,10 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   // the month is called: the panels ask the same pure functions for what they show.
   const hasPayments = useMemo(() => paymentsSection(data?.runway, data?.upcoming ?? [], data?.date ?? "") !== null, [data?.runway, data?.upcoming, data?.date]);
   const monthTitle = useMemo(() => monthSection(insights.data, categories)?.title ?? null, [insights.data, categories]);
+  const rows = useMemo(
+    () => capitalRows({ free: data?.state.free ?? 0, noIncomeDate: data?.state.needsIncomeDate, runway: data?.runway, upcoming: data?.upcoming ?? [], today: data?.date ?? "", insights: insights.data, categories }),
+    [data?.state.free, data?.state.needsIncomeDate, data?.runway, data?.upcoming, data?.date, insights.data, categories],
+  );
   const top = insets.top + space.sm;
   const closeSheet = () => setSheet(null);
   /** Closes the sheet only if it is still the one open: a late answer must not close another. */
@@ -181,9 +245,20 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const monthPanelEntrance = monthEntrance === stale.month ? 0 : monthEntrance;
   const act = (action: PhraseAction) => {
     if (action.kind === "pay") setPaying(action.payment);
+    // Several payments due today: their tab, or on the capital screen their sheet.
+    else if (action.kind === "payments" && capitalDay) setSheet("payments");
     else if (action.kind === "payments") choose("payments");
     else setSheet(action.kind);
   };
+  // From a row's sheet «Оплачено» takes the sheet's place: two sheets are never open at once.
+  const payFromSheet = (id: string) => {
+    closeSheet();
+    pay(id);
+  };
+  const change = span ? capitalChange(capitalDays, span.from, span.to) : null;
+  /** The figure's own day, when it is not the day shown: said beside the figure. */
+  const capitalOn = capitalDay && capitalDay.date !== data.date ? capitalDay.date : null;
+  const capitalEstimate = capitalDay?.restored === true;
 
   return (
     <View style={styles.root}>
@@ -195,19 +270,34 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
       >
         <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
         <Freshness data={data} offlineSince={offlineSince} now={now()} />
-        <LimitCard
-          state={state}
-          streak={data.streak ?? 0}
-          onOpenCalendar={() => setSheet("calendar")}
-          onOpenParts={limitParts ? () => setSheet("limit") : undefined}
-          entrance={entrance}
-        />
+        {capitalDay && span ? (
+          <>
+            <CapitalHead
+              total={capitalDay.total}
+              on={capitalOn}
+              estimate={capitalEstimate}
+              change={change === null ? null : changeLine(change, period)}
+              onOpenParts={() => setSheet("parts")}
+            />
+            <CapitalChart days={capitalDays} from={span.from} to={span.to} />
+            <PeriodSwitch chosen={period} onChoose={setPeriod} />
+          </>
+        ) : (
+          <LimitCard
+            state={state}
+            streak={data.streak ?? 0}
+            onOpenCalendar={() => setSheet("calendar")}
+            onOpenParts={limitParts ? () => setSheet("limit") : undefined}
+            entrance={entrance}
+          />
+        )}
         {phrase && <DayPhraseRow phrase={phrase} onAct={act} />}
-        {/* With no runway (an older server) there is no «До дохода» tab to hold the plan's row: it stays here. */}
+        {capitalDay && <CapitalRows rows={rows} onOpen={setSheet} />}
+        {/* With no runway (an older server) there is no «До дохода» section to hold the plan's row: it stays here. */}
         {plan && !runway && <BridgePlanRow dailyLimit={plan.dailyLimit} onPress={plan.onOpen} />}
 
-        {tab !== null && <TodayTabs tabs={tabs} chosen={tab} onChoose={choose} />}
-        {tab === "until" && runway && (
+        {!capitalDay && tab !== null && <TodayTabs tabs={tabs} chosen={tab} onChoose={choose} />}
+        {!capitalDay && tab === "until" && runway && (
           <UntilIncomeCard
             runway={runway}
             pace={pace}
@@ -219,16 +309,59 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
             entrance={panelEntrance}
           />
         )}
-        {tab === "payments" && (
+        {!capitalDay && tab === "payments" && (
           <PaymentsSection runway={runway} upcoming={data.upcoming} today={data.date} onPay={pay} onOpenPlan={onOpenPlan} entrance={panelEntrance} />
         )}
-        {tab === "month" && <MonthSection insights={insights.data} categories={categories} onOpenInsights={onOpenInsights} entrance={monthPanelEntrance} />}
-        {/* A note is a warning: it stands right under the panel, whatever tab is chosen. */}
+        {!capitalDay && tab === "month" && <MonthSection insights={insights.data} categories={categories} onOpenInsights={onOpenInsights} entrance={monthPanelEntrance} />}
+        {/* A note is a warning: it stands right under the panel (under the rows of the capital screen), whatever tab is chosen. */}
         {notes.map((b) => (
           <BadCaseCard key={b.id} text={b.text} />
         ))}
       </ScrollView>
 
+      {/* The capital screen's sheets (task К3): what the sum is made of, and each row's section as it is. */}
+      {sheet === "parts" && capitalDay && <CapitalPartsSheet day={capitalDay} note={partsNote(capitalOn, capitalEstimate)} onClose={closeSheet} />}
+      {sheet === "until" && capitalDay && (
+        <Sheet title={UNTIL_TITLE} onClose={closeSheet}>
+          {runway && (
+            <UntilIncomeCard runway={runway} pace={pace} daysLeft={state.daysLeft} today={data.date} plan={plan} onOpenPace={() => setSheet("pace")} onPay={payFromSheet} />
+          )}
+          {/* The day's limit is here, not the screen's main figure: the row says what the arc said and opens what it opened. */}
+          <LimitRow state={state} streak={data.streak ?? 0} onOpenCalendar={() => setSheet("calendar")} onOpenParts={limitParts ? () => setSheet("limit") : undefined} />
+        </Sheet>
+      )}
+      {sheet === "payments" && capitalDay && hasPayments && (
+        <Sheet title={PAYMENTS_TITLE} onClose={closeSheet}>
+          <PaymentsSection
+            runway={runway}
+            upcoming={data.upcoming}
+            today={data.date}
+            onPay={payFromSheet}
+            onOpenPlan={
+              onOpenPlan &&
+              (() => {
+                closeSheet();
+                onOpenPlan();
+              })
+            }
+          />
+        </Sheet>
+      )}
+      {sheet === "month" && capitalDay && monthTitle !== null && (
+        <Sheet title={monthTitle} onClose={closeSheet}>
+          <MonthSection
+            insights={insights.data}
+            categories={categories}
+            onOpenInsights={
+              onOpenInsights &&
+              (() => {
+                closeSheet();
+                onOpenInsights();
+              })
+            }
+          />
+        </Sheet>
+      )}
       {/* A loan to return opens the same list as in Plan (task Б7). */}
       {sheet === "loans" && <LoansSheet onClose={closeSheet} />}
       {sheet === "pace" && pace && <PaceSheet pace={pace} dailyLimit={runwayLimit} reserve={runway?.reserve ?? null} today={data.date} onClose={closeSheet} />}

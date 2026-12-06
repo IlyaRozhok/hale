@@ -31,6 +31,14 @@ export const CASH_KEY = ["cash"] as const;
 export const LEDGER_CHECK_KEY = ["ledger-check"] as const;
 /** «Итоги» of a month (task В2): spending by category, so whatever moves a day's spending refreshes it too. */
 export const INSIGHTS_KEY = ["insights"] as const;
+/** The capital by day (task К3), one entry per span asked for. */
+export const CAPITAL_KEY = ["capital"] as const;
+/**
+ * Asks for «Сегодня» again, and with it for the capital (task К3): whatever may have moved the day's money may have
+ * moved its total. The server writes the day's capital row when it recounts the day, so the new answer can still be
+ * the old figure for a while.
+ */
+const invalidateToday = (client: QueryClient) => Promise.all([TODAY_KEY, CAPITAL_KEY].map((queryKey) => client.invalidateQueries({ queryKey })));
 /** Debounce between the last slider move and the preview request. */
 export const PREVIEW_DELAY_MS = 300;
 
@@ -43,6 +51,20 @@ export function useToday() {
 export function useInsights(month?: string, enabled = true) {
   const api = useApi();
   return useQuery({ queryKey: [...INSIGHTS_KEY, month ?? "current"], queryFn: () => api.insights(month), enabled });
+}
+
+/**
+ * The capital by day from `from` to `to` (task К3); null from an older server. Asked for only once the span is known
+ * (`range` null until «Сегодня» has named its day). Like every query it is asked for again when the app comes back
+ * to the foreground.
+ */
+export function useCapital(range: { from: string; to: string } | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...CAPITAL_KEY, range?.from ?? "", range?.to ?? ""],
+    queryFn: () => api.capital(range!.from, range!.to),
+    enabled: range !== null,
+  });
 }
 
 /**
@@ -106,7 +128,7 @@ export function useConfirmIncome() {
     // Without `amount` the call carries no body: «Да, $2,700» works against an older server.
     mutationFn: ({ eventId, amount }: { eventId: number; amount?: number }) =>
       amount === undefined ? api.confirmIncome(eventId) : api.confirmIncome(eventId, amount),
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: TODAY_KEY }), client.invalidateQueries({ queryKey: MANUAL_BALANCES_KEY })]),
+    onSuccess: () => Promise.all([invalidateToday(client), client.invalidateQueries({ queryKey: MANUAL_BALANCES_KEY })]),
   });
 }
 
@@ -118,7 +140,7 @@ export function useMatchUsdc() {
     mutationFn: ({ eventId, transactionId }: { eventId: number; transactionId: number }) => api.matchUsdc(eventId, transactionId),
     onSuccess: () =>
       Promise.all([
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: TRANSACTIONS_KEY }),
         client.invalidateQueries({ queryKey: MANUAL_BALANCES_KEY }),
       ]),
@@ -130,7 +152,7 @@ export function useDismissUsdcMatch() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (transactionId: number) => api.dismissUsdcMatch(transactionId),
-    onSuccess: () => client.invalidateQueries({ queryKey: TODAY_KEY }),
+    onSuccess: () => invalidateToday(client),
   });
 }
 
@@ -155,7 +177,7 @@ function useManualBalanceMutation<V>(mutationFn: (vars: V) => Promise<unknown>) 
     onSuccess: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: MANUAL_BALANCES_KEY }),
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY }),
         client.invalidateQueries({ queryKey: INSIGHTS_KEY }),
         // A goal kept in a place shows that place's balance (ЯМ5).
@@ -204,7 +226,7 @@ export function useSetIncomeDate() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ eventId, date }: { eventId: number; date: string }) => api.setIncomeDate(eventId, date),
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: TODAY_KEY }), client.invalidateQueries({ queryKey: INCOME_EVENTS_KEY })]),
+    onSuccess: () => Promise.all([invalidateToday(client), client.invalidateQueries({ queryKey: INCOME_EVENTS_KEY })]),
   });
 }
 
@@ -247,7 +269,7 @@ export function useEditTransaction() {
       api.editTransaction(id, patch),
     // A new type undoes an answer about where cash came from (Б21): the wallet and Binance may change too.
     onSuccess: () =>
-      Promise.all([TRANSACTIONS_KEY, TODAY_KEY, CASH_KEY, MANUAL_BALANCES_KEY, INSIGHTS_KEY].map((queryKey) => client.invalidateQueries({ queryKey }))),
+      Promise.all([TRANSACTIONS_KEY, TODAY_KEY, CAPITAL_KEY, CASH_KEY, MANUAL_BALANCES_KEY, INSIGHTS_KEY].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }
 
@@ -264,7 +286,7 @@ export function useLabelRecipient() {
     onSuccess: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: TRANSACTIONS_KEY }),
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: RECIPIENTS_KEY }),
         client.invalidateQueries({ queryKey: INSIGHTS_KEY }),
       ]),
@@ -306,7 +328,7 @@ export function useSaveSettings() {
       if (previous?.today) client.setQueryData(TODAY_KEY, previous.today);
     },
     onSuccess: (saved) => client.setQueryData(SETTINGS_KEY, saved),
-    onSettled: () => client.invalidateQueries({ queryKey: TODAY_KEY }),
+    onSettled: () => invalidateToday(client),
   });
 }
 
@@ -340,7 +362,7 @@ function usePlanMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
     mutationFn,
     onSuccess: () =>
       Promise.all(
-        [TODAY_KEY, PAYMENTS_KEY, RECURRING_KEY, EXPECTED_INCOMES_KEY, INCOME_EVENTS_KEY, CAP_PREVIEW_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
+        [TODAY_KEY, CAPITAL_KEY, PAYMENTS_KEY, RECURRING_KEY, EXPECTED_INCOMES_KEY, INCOME_EVENTS_KEY, CAP_PREVIEW_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
 }
@@ -430,7 +452,7 @@ export function useMarkPaid() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api.markPaid(id),
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: PAYMENTS_KEY }), client.invalidateQueries({ queryKey: TODAY_KEY }), client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY })]),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: PAYMENTS_KEY }), invalidateToday(client), client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY })]),
   });
 }
 
@@ -446,7 +468,7 @@ function useLoanMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
     mutationFn,
     onSuccess: () =>
       Promise.all([
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: LOANS_KEY }),
         client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY }),
       ]),
@@ -489,7 +511,7 @@ function useGoalMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: GOALS_KEY }), client.invalidateQueries({ queryKey: TODAY_KEY })]),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: GOALS_KEY }), invalidateToday(client)]),
   });
 }
 
@@ -522,7 +544,7 @@ function useCashMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
     onSuccess: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: CASH_KEY }),
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: TRANSACTIONS_KEY }),
         client.invalidateQueries({ queryKey: CALENDAR_KEY }),
         client.invalidateQueries({ queryKey: INSIGHTS_KEY }),
@@ -569,7 +591,7 @@ export function useChangeDepositAnswer() {
     mutationFn: ({ id, answer }: { id: number; answer: CashDepositAnswerName }) => api.changeDepositAnswer(id, answer),
     onSuccess: () =>
       Promise.all(
-        [CASH_KEY, TODAY_KEY, TRANSACTIONS_KEY, MANUAL_BALANCES_KEY, INCOME_EVENTS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CAP_PREVIEW_KEY].map((queryKey) =>
+        [CASH_KEY, TODAY_KEY, CAPITAL_KEY, TRANSACTIONS_KEY, MANUAL_BALANCES_KEY, INCOME_EVENTS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CAP_PREVIEW_KEY].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       ),
@@ -585,7 +607,7 @@ export function usePayFromWallet() {
     onSuccess: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: CASH_KEY }),
-        client.invalidateQueries({ queryKey: TODAY_KEY }),
+        invalidateToday(client),
         client.invalidateQueries({ queryKey: PAYMENTS_KEY }),
         client.invalidateQueries({ queryKey: TRANSACTIONS_KEY }),
         client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY }),
@@ -607,7 +629,7 @@ export function usePayWith() {
     mutationFn: ({ paymentId, transactionIds }: { paymentId: number; transactionIds: number[] }) => api.payWith(paymentId, transactionIds),
     onSuccess: () =>
       Promise.all(
-        [CASH_KEY, TODAY_KEY, PAYMENTS_KEY, TRANSACTIONS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CAP_PREVIEW_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
+        [CASH_KEY, TODAY_KEY, CAPITAL_KEY, PAYMENTS_KEY, TRANSACTIONS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CAP_PREVIEW_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
 }
@@ -618,7 +640,7 @@ export function useDismissPaymentMatch() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ paymentId, transactionId }: { paymentId: number; transactionId: number }) => api.dismissPaymentMatch(paymentId, transactionId),
-    onSuccess: () => client.invalidateQueries({ queryKey: TODAY_KEY }),
+    onSuccess: () => invalidateToday(client),
   });
 }
 
@@ -653,7 +675,7 @@ export function useDeleteRule() {
     mutationFn: (id: number) => api.deleteRule(id),
     onSuccess: () =>
       Promise.all(
-        [RULES_KEY, TODAY_KEY, TRANSACTIONS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CASH_KEY, PAYMENTS_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
+        [RULES_KEY, TODAY_KEY, CAPITAL_KEY, TRANSACTIONS_KEY, CALENDAR_KEY, INSIGHTS_KEY, CASH_KEY, PAYMENTS_KEY].map((queryKey) => client.invalidateQueries({ queryKey })),
       ),
   });
 }

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Animated } from "react-native";
-import type { CalendarDto, GoalDto, InsightsMonthDto, LoanHistoryDto, LoanRowDto, ManualBalanceDto, OwnMoneyItemDto, ScheduledPaymentDto, SettingsDto, TodayDto, TransactionDto } from "@hale/contracts";
+import type { CalendarDto, CapitalDayDto, GoalDto, InsightsMonthDto, LoanHistoryDto, LoanRowDto, ManualBalanceDto, OwnMoneyItemDto, ScheduledPaymentDto, SettingsDto, TodayDto, TransactionDto } from "@hale/contracts";
 import { ApiProvider } from "./api/context";
 import type { Api } from "./api/client";
 import { dateLabel, kyivDate } from "./format";
@@ -146,6 +146,11 @@ export function insightsFixture(over: Partial<InsightsMonthDto> = {}): InsightsM
   };
 }
 
+/** One day of the capital (task К1): all of it on the cards unless said otherwise. */
+export function capitalDayFixture(date: string, total: number, over: Partial<CapitalDayDto> = {}): CapitalDayDto {
+  return { date, cards: total, fop: 0, binance: 0, cash: 0, setAside: 0, creditUsed: 0, loans: 0, total, items: [], writtenAt: `${date}T10:00:00.000Z`, ...over };
+}
+
 export function loanFixture(over: Partial<LoanRowDto> = {}): LoanRowDto {
   return { id: 7, amount: 500_000, remaining: 500_000, receivedOn: "2026-11-01", repaidOn: null, repaidDateKnown: true, repaidAmount: 0, serviceCost: 0, title: "Друг", manual: true, ...over };
 }
@@ -235,6 +240,8 @@ export function fakeApi(over: Partial<Api> = {}): { [K in keyof Api]: jest.Mock 
     deleteRule: jest.fn(async () => undefined),
     ledgerCheck: jest.fn(async () => null),
     insights: jest.fn(async () => insightsFixture()),
+    // An older server by default: «Сегодня» is the screen it was before the capital (task К3).
+    capital: jest.fn(async () => null),
     markNotSubscription: jest.fn(async () => undefined),
     unmarkNotSubscription: jest.fn(async () => undefined),
     observation: jest.fn(async () => null),

@@ -2023,11 +2023,11 @@ describe("Today, the header and settings (ЯМ7, Н1а)", () => {
     const profile = screen.getByRole("button", { name: "Настройки" });
     expect(StyleSheet.flatten(bell.props.style).minHeight).toBe(tokens.touchMin);
     expect(StyleSheet.flatten(profile.props.style).minHeight).toBe(tokens.touchMin);
-    // Nothing is written in the header's row: the buttons stand at its right.
+    // The only thing written in the header's row is the wordmark, at its left (К3); the buttons stand at its right.
     let row = bell.parent;
-    while (row && StyleSheet.flatten(row.props.style)?.justifyContent !== "flex-end") row = row.parent;
+    while (row && StyleSheet.flatten(row.props.style)?.justifyContent !== "space-between") row = row.parent;
     expect(row).toBeTruthy();
-    expect(within(row!).queryAllByText(/./)).toHaveLength(0);
+    expect(within(row!).queryAllByText(/./).map((t) => t.props.children)).toEqual(["hale"]);
   });
 
   it.each([
@@ -2796,10 +2796,12 @@ describe("Today, the tabs under the sum (Н1б)", () => {
     expect(selected()).toEqual(["Платежи"]);
   });
 
-  it("while the screen loads there is the skeleton with its tab row, and no tabs to press", async () => {
+  it("while the screen loads there is the skeleton with the place of the period switch (К3), and no tabs to press", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(() => new Promise<never>(() => undefined)) }));
     expect(await screen.findByTestId("today-skeleton")).toBeTruthy();
-    expect(screen.getByTestId("skeleton-tabs")).toBeTruthy();
+    // The skeleton has the shape of the capital screen since К3: no row of word tabs any more.
+    expect(screen.getByTestId("skeleton-periods")).toBeTruthy();
+    expect(screen.queryByTestId("skeleton-tabs")).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
   });
 });

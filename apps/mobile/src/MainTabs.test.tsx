@@ -61,27 +61,25 @@ const cash = () => fakeApi({ cash: jest.fn(async () => ({ started: true, start: 
 const tab = (name: string) => screen.getByRole("tab", { name });
 
 describe("MainTabs: the native tab bar", () => {
-  it("has four tabs and «Добавить» apart, in the search place, named for VoiceOver only", async () => {
+  it("has four named tabs — «Обзор», «Операции», «Впереди», «Итоги» — and «Добавить» apart, in the search place", async () => {
     await renderWith(<MainTabs />, cash());
-    for (const name of ["Сегодня", "Операции", "План", "Итоги", "Добавить"]) {
-      expect(tab(name)).toBeTruthy();
-      // Icons only: the name is the tab's accessibility label, not text in the bar.
-      expect(screen.queryByText(name)).toBeNull();
-    }
-    expect(tab("Сегодня").props.accessibilityState.selected).toBe(true);
+    expect(screen.getAllByRole("tab").map((t) => t.props.accessibilityLabel)).toEqual(["Обзор", "Операции", "Впереди", "Итоги", "Добавить"]);
+    // The names are drawn in the bar, under the icons.
+    for (const name of ["Обзор", "Операции", "Впереди", "Итоги"]) expect(within(tab(name)).getByText(name)).toBeTruthy();
+    for (const old of ["Сегодня", "План"]) expect(screen.queryByRole("tab", { name: old })).toBeNull();
+    expect(tab("Обзор").props.accessibilityState.selected).toBe(true);
     // iOS 26 draws the search role as its own glass circle after the tabs.
     expect(screen.getByTestId("tab-role-Add").props.accessibilityHint).toBe("search");
   });
 
-  it("draws an outline symbol for a tab and the filled one for the current tab", async () => {
+  it("draws an SF Symbol for each tab: the filled one for the current tab where the symbol has both", async () => {
     await renderWith(<MainTabs />, cash());
-    const symbols = { Сегодня: "house", Операции: "list.bullet.rectangle", План: "wallet.bifold", Итоги: "chart.pie" } as const;
+    const symbols = { Обзор: ["house", "house.fill"], Операции: ["list.bullet", "list.bullet"], Впереди: ["calendar", "calendar"], Итоги: ["chart.pie", "chart.pie.fill"] } as const;
     for (const current of Object.keys(symbols)) {
       await fireEvent.press(tab(current));
       await waitFor(() => expect(tab(current).props.accessibilityState.selected).toBe(true));
-      for (const [name, symbol] of Object.entries(symbols)) {
-        const shown = name === current ? `${symbol}.fill` : symbol;
-        expect(within(tab(name)).getByTestId(`tab-symbol-${shown}`)).toBeTruthy();
+      for (const [name, [plain, filled]] of Object.entries(symbols)) {
+        expect(within(tab(name)).getByTestId(`tab-symbol-${name === current ? filled : plain}`)).toBeTruthy();
       }
     }
     expect(within(tab("Добавить")).getByTestId("tab-symbol-plus")).toBeTruthy();
@@ -110,9 +108,9 @@ describe("MainTabs: the native tab bar", () => {
   it("switches tabs", async () => {
     await renderWith(<MainTabs />, cash());
     expect(screen.getByText("экран Сегодня")).toBeTruthy();
-    await fireEvent.press(tab("План"));
+    await fireEvent.press(tab("Впереди"));
     expect(await screen.findByText("экран План")).toBeTruthy();
-    expect(tab("План").props.accessibilityState.selected).toBe(true);
+    expect(tab("Впереди").props.accessibilityState.selected).toBe(true);
     await fireEvent.press(tab("Итоги"));
     expect(await screen.findByText("экран Итоги")).toBeTruthy();
   });
@@ -121,7 +119,7 @@ describe("MainTabs: the native tab bar", () => {
     await renderWith(<MainTabs />, cash());
     await fireEvent.press(screen.getByRole("button", { name: "ещё платежи" }));
     expect(await screen.findByText("экран План")).toBeTruthy();
-    expect(tab("План").props.accessibilityState.selected).toBe(true);
+    expect(tab("Впереди").props.accessibilityState.selected).toBe(true);
   });
 
   it("the month's header on «Сегодня» opens the «Итоги» tab (ЧЛ7)", async () => {
@@ -133,10 +131,10 @@ describe("MainTabs: the native tab bar", () => {
 
   it("«Добавить» opens the add sheet over the current tab and does not leave it (Д5)", async () => {
     await renderWith(<MainTabs />, cash());
-    await fireEvent.press(tab("План"));
+    await fireEvent.press(tab("Впереди"));
     await fireEvent.press(tab("Добавить"));
     expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
-    expect(tab("План").props.accessibilityState.selected).toBe(true);
+    expect(tab("Впереди").props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("экран План")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
     expect(await screen.findByLabelText("Сумма")).toBeTruthy();
@@ -170,7 +168,7 @@ describe("MainTabs: the native tab bar", () => {
     expect(screen.getByText("Итоги не на экране", { includeHiddenElements: true })).toBeTruthy();
     await fireEvent.press(tab("Итоги"));
     expect(await screen.findByText("Итоги на экране")).toBeTruthy();
-    await fireEvent.press(tab("План"));
+    await fireEvent.press(tab("Впереди"));
     await waitFor(() => expect(screen.getByText("Итоги не на экране", { includeHiddenElements: true })).toBeTruthy());
   });
 
