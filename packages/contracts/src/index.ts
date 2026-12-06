@@ -841,12 +841,19 @@ export type ExchangeTarget = z.infer<typeof exchangeTarget>;
  * whole minor units of the target's own currency: kopecks for cash, the balance's currency for a balance kept by hand
  * (`balanceId`, required for "manual" and refused for "cash"). Sent again with the same body it changes nothing; with
  * another target or amount it moves what the exchange added. An older server answers 404.
+ *
+ * `alreadyCounted` (task О1в, «уже учтено»): the person raised the balance by hand for this purchase before marking
+ * the transfer, so the exchange is recorded and the balance is NOT raised again; ending or changing such an exchange
+ * takes nothing off the balance. Left out, false: the request an app without the option sends. Only for a balance
+ * kept by hand: with "cash" and true the server answers 422 (the wallet is the sum of its changes, there is no
+ * figure a hand could have raised). A server from before О1в answers 400 to a body that names it.
  */
 export const exchangeInput = z
   .object({
     target: exchangeTarget,
     balanceId: z.number().int().positive().max(2_147_483_647).optional(),
     received: z.number().int().positive().max(100_000_000_00),
+    alreadyCounted: z.boolean().optional(),
   })
   .strict()
   .refine((v) => (v.target === "manual") === (v.balanceId !== undefined), {
@@ -870,6 +877,11 @@ export interface TransferExchangeDto {
    * (its opening balance already holds that cash, so the wallet did not grow), and for a balance deleted since.
    */
   counted: boolean;
+  /**
+   * Task О1в, «уже учтено»: the exchange was recorded without raising the balance, which the person had already
+   * raised by hand. Not the same as `counted`: such a balance does hold what came. Absent from an older server.
+   */
+  alreadyCounted?: boolean;
 }
 
 export interface CashExchangeDto {

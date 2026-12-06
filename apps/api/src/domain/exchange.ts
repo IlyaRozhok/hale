@@ -8,6 +8,9 @@
  *   LedgerRow, walletChange), so the wallet's balance and the days restored from operations (К2) see it.
  * - A balance kept by hand: grows by the amount received, in the balance's own currency (raisedBalance), and an undo
  *   takes off the same amount (exchangeTakeBack).
+ * - «Уже учтено» (task О1в, the owner's answer of 6 December 2026): the person raised the balance by hand for the
+ *   purchase before marking the transfer. The exchange is recorded, the transfer is no spending, and the balance is
+ *   left alone — when it is made, changed and ended (exchangeRaised, exchangeMove).
  * THE INVARIANT: a transaction that is an exchange is never spending. It holds because the row stays
  * EXCHANGE_STORED_TYPE, typed by the owner, for as long as the exchange stands: whatever gives a row another type
  * either leaves an exchanged row alone or ends its exchange first, and the database refuses the rest (the triggers of
@@ -96,6 +99,17 @@ export interface ExchangeFacts {
   balanceId: number | null;
   received: Minor;
   currency: string;
+  /** «Уже учтено» (О1в): the balance held what came before the exchange was recorded, so the exchange raised nothing. */
+  alreadyCounted: boolean;
+}
+
+/**
+ * Whether the exchange itself put its amount on a balance kept by hand. Only then is there something of the
+ * exchange's own to take back when it ends or changes. Not for cash (the wallet is the sum of its changes, and the
+ * exchange's row is one of them), and not for an exchange «уже учтено»: the hand raised that balance, not the exchange.
+ */
+export function exchangeRaised(e: ExchangeFacts): boolean {
+  return e.target === "manual" && !e.alreadyCounted;
 }
 
 /**
@@ -103,9 +117,15 @@ export interface ExchangeFacts {
  * names a target and an amount, no currency, so the currency is not compared: an exchange keeps the currency it was
  * made in even after its balance was re-entered in another one, and the same request again still adds nothing.
  * Another amount is then recorded in the balance's currency of now, and adds nothing either (exchangeAdds).
+ * «Уже учтено» said or taken back is a change even with the same target and amount: it moves the amount (exchangeMove).
  */
 export function sameExchange(kept: ExchangeFacts, asked: ExchangeFacts): boolean {
-  return kept.target === asked.target && kept.balanceId === asked.balanceId && kept.received === asked.received;
+  return (
+    kept.target === asked.target &&
+    kept.balanceId === asked.balanceId &&
+    kept.received === asked.received &&
+    kept.alreadyCounted === asked.alreadyCounted
+  );
 }
 
 /**
@@ -118,11 +138,60 @@ export function sameExchange(kept: ExchangeFacts, asked: ExchangeFacts): boolean
  * cannot be taken back from it (other units), so adding the new amount would count the one transfer twice. Nothing is
  * added: the exchange is only recorded anew, in the balance's currency of now, and a later undo takes off exactly
  * that recorded amount. The difference between the new amount and what the earlier one was worth is not applied.
+ * That case is only about a kept exchange that raised the balance itself: one «уже учтено» put nothing there, so
+ * there is nothing of it inside the hand's figure to protect.
+ *
+ * An exchange asked for as «уже учтено» adds nothing, whatever it replaces.
  */
 export function exchangeAdds(kept: ExchangeFacts | null, asked: ExchangeFacts): Minor {
-  if (asked.target !== "manual") return 0;
-  const reEntered = kept !== null && kept.target === "manual" && kept.balanceId === asked.balanceId && kept.currency !== asked.currency;
+  if (!exchangeRaised(asked)) return 0;
+  const reEntered = kept !== null && exchangeRaised(kept) && kept.balanceId === asked.balanceId && kept.currency !== asked.currency;
   return reEntered ? 0 : asked.received;
+}
+
+/**
+ * Task О1в: what one step in the life of a transfer's exchange moves on the balances kept by hand. `kept` is the
+ * exchange that stands (null: none yet), `asked` the one it becomes (null: it is ended — an undo, or a type given to
+ * the row by hand).
+ * - `back`: the amount asked back from the balance `kept` went to — what `kept` itself put there, so nothing for cash
+ *   and nothing for one «уже учтено». How much of it the balance really gives is exchangeTakeBack (never below zero;
+ *   a balance gone or in another currency now is left alone).
+ * - `adds`: the amount the balance `asked` names gets (exchangeAdds).
+ * `back` is taken first, then `adds` is added.
+ *
+ * ONE TRANSFER IS COUNTED ONCE, in every direction (a = the amount of `kept`, b = the amount of `asked`):
+ *
+ *   kept                  → asked                 | back (from kept's balance) | adds (to asked's balance)
+ *   none                  → balance               | 0                          | b
+ *   none                  → balance, уже учтено   | 0                          | 0
+ *   none                  → cash                  | 0                          | 0 (the wallet grows by its own change)
+ *   balance               → same balance          | a                          | b
+ *   balance               → same, уже учтено      | a                          | 0     false → true
+ *   balance, уже учтено   → same balance          | 0                          | b     true → false
+ *   balance, уже учтено   → same, уже учтено      | 0                          | 0
+ *   balance               → other balance         | a                          | b
+ *   balance               → other, уже учтено     | a                          | 0
+ *   balance, уже учтено   → other balance         | 0                          | b
+ *   balance, уже учтено   → other, уже учтено     | 0                          | 0
+ *   balance               → cash                  | a                          | 0
+ *   balance, уже учтено   → cash                  | 0                          | 0
+ *   cash                  → balance               | 0                          | b
+ *   cash                  → balance, уже учтено   | 0                          | 0
+ *   balance               → ended                 | a                          | —
+ *   balance, уже учтено   → ended                 | 0                          | —
+ *   cash                  → ended                 | 0                          | —
+ *   The same balance re-entered in another currency since `kept` (the rule of exchangeAdds):
+ *   balance               → same (any flag)       | a (not given: other units) | 0
+ *   balance, уже учтено   → same balance          | 0                          | b
+ *
+ * So after any chain of steps a balance holds, of this transfer, exactly what the exchange that stands put there:
+ * its amount, or nothing when it is «уже учтено», cash, or ended.
+ */
+export function exchangeMove(kept: ExchangeFacts | null, asked: ExchangeFacts | null): { back: Minor; adds: Minor } {
+  return {
+    back: kept !== null && exchangeRaised(kept) ? kept.received : 0,
+    adds: asked === null ? 0 : exchangeAdds(kept, asked),
+  };
 }
 
 /**

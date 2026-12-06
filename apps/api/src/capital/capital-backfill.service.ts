@@ -54,7 +54,7 @@ export interface BackfillReport {
  * last write that day: an operation of that day that came later (after the last 15-minute tick before midnight, or
  * while the server was down) is taken off the row though it is not in it, and shifts every restored day by its
  * amount. The balances kept by hand are carried back as the anchor has them, less what the exchanges on record (О1)
- * brought into them after the day (К2а). The money itself is not computed here:
+ * brought into them after the day (К2а); an exchange «уже учтено» (О1в) counts for that whenever it was recorded. The money itself is not computed here:
  * the reading is this class's, the figures are domain/capital-history.ts.
  */
 @Injectable()
@@ -114,16 +114,19 @@ export class CapitalBackfillService {
       const exchanges: HistoryExchange[] = (
         (await m.query(
           `SELECT t.local_date::text AS date, (${kyivDaySql("ex.created_at")})::text AS "recordedOn", ex.received::float8 AS received,
-                  ex.currency, b.currency AS "balanceCurrency", b.counts_as_own AS "balanceOwn"
+                  ex.currency, ex.already_counted AS "alreadyCounted", b.currency AS "balanceCurrency", b.counts_as_own AS "balanceOwn"
              FROM transfer_exchanges ex JOIN transactions t ON t.id = ex.transaction_id
              LEFT JOIN manual_balances b ON b.id = ex.manual_balance_id
             WHERE ex.target_kind = 'manual' ORDER BY ex.transaction_id`,
-        )) as { date: string; recordedOn: string; received: number; currency: string; balanceCurrency: string | null; balanceOwn: boolean | null }[]
+        )) as {
+          date: string; recordedOn: string; received: number; currency: string; alreadyCounted: boolean; balanceCurrency: string | null; balanceOwn: boolean | null;
+        }[]
       ).map((e) => ({
         date: e.date,
         recordedOn: e.recordedOn,
         received: e.received,
         currency: e.currency,
+        alreadyCounted: e.alreadyCounted,
         balance: e.balanceCurrency === null ? null : { currency: e.balanceCurrency, own: e.balanceOwn === true },
       }));
       const restored = restoreCapital({ anchor, days, accounts, moves, cashByDay, rates, loans, exchanges });

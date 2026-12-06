@@ -8,7 +8,7 @@ import {
   EXCHANGE_STORED_TYPE,
   type ExchangeFacts,
   type ExchangeRefusal,
-  exchangeAdds,
+  exchangeMove,
   exchangeRefusal,
   restoresExactly,
   sameExchange,
@@ -77,6 +77,12 @@ export class ExchangeService {
    * request never adds twice. Neither does another amount for a balance that was re-entered in another currency since:
    * the exchange is recorded anew and the balance is left as the hand entered it (exchangeAdds).
    *
+   * «Уже учтено» (`alreadyCounted`, task О1в): the person had raised the balance by hand for this purchase. The
+   * exchange is recorded and the transfer is no spending, and the balance is not raised again; changing the flag, the
+   * amount or the target of an exchange keeps the one transfer counted once in every direction (the table at
+   * exchangeMove). Refused for cash (422): the wallet has no figure a hand could have raised — it is the sum of its
+   * changes, and the cash received for a transfer from before the wallet started is already left out (`counted`).
+   *
    * Cash: the wallet must be started (409 otherwise — there is nowhere to keep the cash). For a transfer from before
    * the wallet started the exchange is kept and the transfer is no spending, but the wallet does not grow: its
    * opening balance already holds that cash (`counted` false in the answer).
@@ -110,7 +116,8 @@ export class ExchangeService {
         );
         await keepExchange(m, id, asked, row, this.clock.now());
       }
-      const adds = exchangeAdds(kept, asked);
+      // What the earlier one added has been taken back above (takeBack looks at the same table).
+      const { adds } = exchangeMove(kept, asked);
       if (adds !== 0) await raiseBalance(m, asked.balanceId!, adds);
       await this.limit.invalidate("exchange", m);
     });
@@ -119,7 +126,8 @@ export class ExchangeService {
 
   /**
    * The transfer is no exchange any more: its target loses what the exchange added (a balance kept by hand never
-   * goes below zero and keeps a hand edit made since; one deleted or re-entered in another currency is left alone)
+   * goes below zero and keeps a hand edit made since; one deleted or re-entered in another currency is left alone;
+   * an exchange «уже учтено» added nothing, so nothing is taken off)
    * and the row is what it was before. When the recipient's answer it was typed through has been changed or deleted
    * since, or the recipient was answered after the exchange with another type, the row is instead recognised afresh
    * under the answers of now, as a deleted rule's rows are (restoresExactly). Asked for a transfer that is no
@@ -174,15 +182,17 @@ export class ExchangeService {
 
   /** The target asked for, with its name and currency as they are now. */
   private async target(m: EntityManager, p: ExchangeInput): Promise<ExchangeFacts & { name: string }> {
+    const alreadyCounted = p.alreadyCounted === true;
     if (p.target === "cash") {
+      if (alreadyCounted) throw new UnprocessableEntityException("cash is counted by the wallet itself: only a balance kept by hand can be already counted");
       const s = (await m.query(`SELECT cash_start FROM settings WHERE id = 1`))[0] as { cash_start: string | null };
       if (s.cash_start === null) throw new ConflictException("the wallet is not started");
-      return { target: "cash", balanceId: null, received: p.received, currency: "UAH", name: CASH_TARGET_NAME };
+      return { target: "cash", balanceId: null, received: p.received, currency: "UAH", name: CASH_TARGET_NAME, alreadyCounted: false };
     }
     const b = (await m.query(`SELECT id, name, currency FROM manual_balances WHERE id = $1`, [p.balanceId]))[0] as
       | { id: number; name: string; currency: string }
       | undefined;
     if (!b) throw new UnprocessableEntityException("the balance does not exist");
-    return { target: "manual", balanceId: b.id, received: p.received, currency: b.currency, name: b.name };
+    return { target: "manual", balanceId: b.id, received: p.received, currency: b.currency, name: b.name, alreadyCounted };
   }
 }

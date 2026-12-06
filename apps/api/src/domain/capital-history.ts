@@ -79,6 +79,11 @@ export interface HistoryExchange {
   currency: string;
   /** The balance as it is now: its currency and whether it counts as own money; null when it was deleted since. */
   balance: { currency: string; own: boolean } | null;
+  /**
+   * «Уже учтено» (О1в): the exchange was recorded without raising the balance — the person had raised it by hand for
+   * this purchase earlier. So `recordedOn` is NOT the day the balance got the amount; it got it before.
+   */
+  alreadyCounted: boolean;
 }
 
 export interface HistoryInput {
@@ -203,9 +208,20 @@ export interface ExchangesOffInput {
  * - the balance is gone (when it went, and whether the anchor still held it, is not on record);
  * - the balance is in another currency now than the exchange was recorded in (no rate between the two is assumed);
  * - there is no rate for the currency by the anchor day (the anchor counts such a balance as nothing);
- * - the exchange was recorded after the anchor day. The anchor is then a stored row written before the exchange raised
- *   the balance: it holds the amount only if the person had already raised the balance by hand, which is not on
- *   record. Taken off where the row does not hold it, every earlier day would be too low by the amount for good.
+ * - the exchange was recorded after the anchor day, and is not «уже учтено». The anchor is then a stored row written
+ *   before the exchange raised the balance: it holds the amount only if the person had already raised the balance by
+ *   hand, which is not on record. Taken off where the row does not hold it, every earlier day would be too low by
+ *   the amount for good.
+ *
+ * «УЖЕ УЧТЕНО» (task О1в) is that record. Such an exchange raised nothing when it was made: the person says the
+ * balance already held the amount, raised by hand. So for it the day of the record means nothing, and it is taken off
+ * the days before D like an exchange recorded by the anchor day — also when it was recorded after the anchor day.
+ * THE ASSUMPTION, which nothing on record can check: the hand raised the balance NO LATER THAN THE ANCHOR DAY, so the
+ * anchor's figure holds the amount. The owner said so for his purchases made before 6 December 2026, the day of his
+ * earliest real row («Вы поднимали остаток Solana руками за покупки, сделанные до 6 декабря?» — «Да, поднял»). Where
+ * the balance was raised by hand only after the anchor day, the days before D come out too low by the amount.
+ * A transfer after the anchor day is left alone as any other (the first rule above), and the other reasons to leave
+ * an exchange out — the balance gone or in another currency now, no rate, no more than `held` — hold for it too.
  * Never more leaves a part than `held`: a balance lowered by hand since gives only what there is (as exchangeTakeBack
  * does), and the day says `notApplied` for the rest.
  */
@@ -214,7 +230,9 @@ export function exchangesOff(i: ExchangesOffInput, day: string): ExchangedOff & 
   for (const e of i.exchanges) {
     if (e.date <= day || e.date > i.anchorDate) continue;
     const rate = e.currency === "UAH" ? { rate: 1, late: false } : rateOn(i.rates, e.currency, i.anchorDate);
-    if (e.balance === null || e.balance.currency !== e.currency || e.recordedOn > i.anchorDate || rate === null || rate.late) {
+    // Raised by the exchange itself after the anchor's row was written: the row does not hold the amount.
+    const afterAnchor = !e.alreadyCounted && e.recordedOn > i.anchorDate;
+    if (e.balance === null || e.balance.currency !== e.currency || afterAnchor || rate === null || rate.late) {
       out.notApplied = true;
       continue;
     }

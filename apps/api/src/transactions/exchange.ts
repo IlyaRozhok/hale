@@ -1,6 +1,6 @@
 import type { EntityManager } from "typeorm";
 import { sinceWalletStartSql } from "../cash/wallet";
-import { type ExchangeFacts, type ExchangeTarget, exchangeTakeBack, raisedBalance } from "../domain/exchange";
+import { type ExchangeFacts, type ExchangeTarget, exchangeMove, exchangeTakeBack, raisedBalance } from "../domain/exchange";
 
 /**
  * Task О1: a transfer that was an exchange is kept in transfer_exchanges with where the value came, how much, and the
@@ -45,18 +45,21 @@ export interface ExchangeToRow {
   received: number;
   currency: string;
   counted: boolean;
+  alreadyCounted: boolean;
 }
 
 /**
  * SQL column over `t` (transactions): the exchange's other side as the app is given it, null when the row is no
  * exchange. The balance is named as it is now, or as it was at the exchange when it is gone. `counted`: cash is in
- * the wallet only for a transfer since the wallet start (walletChangesSql); a balance holds it while it exists.
+ * the wallet only for a transfer since the wallet start (walletChangesSql); a balance holds it while it exists —
+ * also one «уже учтено» (`alreadyCounted`, О1в), which the hand raised instead of the exchange.
  */
 export const exchangeToColumnSql = (t = "t"): string =>
   `(SELECT json_build_object(
       'target', ex.target_kind, 'balanceId', b.id, 'name', COALESCE(b.name, ex.target_name),
       'received', ex.received, 'currency', ex.currency,
-      'counted', CASE WHEN ex.target_kind = 'cash' THEN COALESCE(${sinceWalletStartSql(t)}, false) ELSE b.id IS NOT NULL END)
+      'counted', CASE WHEN ex.target_kind = 'cash' THEN COALESCE(${sinceWalletStartSql(t)}, false) ELSE b.id IS NOT NULL END,
+      'alreadyCounted', ex.already_counted)
      FROM transfer_exchanges ex LEFT JOIN manual_balances b ON b.id = ex.manual_balance_id
     WHERE ex.transaction_id = ${t}.id) AS exchange_to`;
 
@@ -64,6 +67,7 @@ async function readExchange(m: EntityManager, id: number, lock: boolean): Promis
   const r = (
     await m.query(
       `SELECT target_kind AS target, manual_balance_id AS "balanceId", target_name AS name, received::float8 AS received, currency,
+              already_counted AS "alreadyCounted",
               type_before AS "typeBefore", category_before AS "categoryBefore", type_source_before AS "typeSourceBefore",
               owner_rule_id_before AS "ownerRuleIdBefore", needs_label_before AS "needsLabelBefore", last_rule_id_before AS "lastRuleIdBefore"
          FROM transfer_exchanges WHERE transaction_id = $1${lock ? " FOR UPDATE" : ""}`,
@@ -100,10 +104,11 @@ export async function raiseBalance(m: EntityManager, balanceId: number, received
 /**
  * Takes back from its target what the exchange added (exchangeTakeBack): a balance kept by hand loses the same amount,
  * never below zero, unless it is gone or in another currency now. Cash needs nothing: the wallet is the sum of its
- * changes, and the exchange's row is one of them.
+ * changes, and the exchange's row is one of them. An exchange «уже учтено» (О1в) needs nothing either: it added
+ * nothing, so its balance is not touched (exchangeMove). Every way an exchange ends or changes comes through here.
  */
 export async function takeBack(m: EntityManager, e: KeptExchange): Promise<void> {
-  if (e.target !== "manual" || e.balanceId === null) return;
+  if (exchangeMove(e, null).back === 0 || e.balanceId === null) return;
   const b = (await m.query(`SELECT amount::float8 AS amount, currency FROM manual_balances WHERE id = $1 FOR UPDATE`, [e.balanceId]))[0] as
     | { amount: number; currency: string }
     | undefined;
@@ -119,17 +124,18 @@ export async function keepExchange(m: EntityManager, id: number, e: ExchangeFact
   await m.query(
     `INSERT INTO transfer_exchanges (transaction_id, target_kind, manual_balance_id, target_name, received, currency,
                                      type_before, category_before, type_source_before, owner_rule_id_before, needs_label_before, created_at,
-                                     last_rule_id_before)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, COALESCE((SELECT max(id) FROM rules), 0))`,
-    [id, e.target, e.balanceId, e.name, e.received, e.currency, before.type, before.category, before.type_source, before.owner_rule_id, before.needs_label, at],
+                                     last_rule_id_before, already_counted)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, COALESCE((SELECT max(id) FROM rules), 0), $13)`,
+    [id, e.target, e.balanceId, e.name, e.received, e.currency, before.type, before.category, before.type_source, before.owner_rule_id, before.needs_label, at, e.alreadyCounted],
   );
 }
 
-/** Gives a kept exchange another target or amount; the row as the first exchange found it stays. */
+/** Gives a kept exchange another target, amount or «уже учтено»; the row as the first exchange found it stays. */
 export async function retargetExchange(m: EntityManager, id: number, e: ExchangeFacts & { name: string }): Promise<void> {
   await m.query(
-    `UPDATE transfer_exchanges SET target_kind = $2, manual_balance_id = $3, target_name = $4, received = $5, currency = $6 WHERE transaction_id = $1`,
-    [id, e.target, e.balanceId, e.name, e.received, e.currency],
+    `UPDATE transfer_exchanges SET target_kind = $2, manual_balance_id = $3, target_name = $4, received = $5, currency = $6, already_counted = $7
+      WHERE transaction_id = $1`,
+    [id, e.target, e.balanceId, e.name, e.received, e.currency, e.alreadyCounted],
   );
 }
 
@@ -139,8 +145,8 @@ export async function isExchanged(m: EntityManager, id: number): Promise<boolean
 }
 
 /**
- * Ends the transfer's exchange without putting the row back: its target loses what the exchange added and the
- * exchange is forgotten. For a type the owner gives the row by hand, which says what the row is from now on.
+ * Ends the transfer's exchange without putting the row back: its target loses what the exchange added (nothing for
+ * one «уже учтено») and the exchange is forgotten. For a type the owner gives the row by hand, which says what the row is from now on.
  * True when the row was an exchange. The caller has locked the transfer's row first, as ExchangeService does: the
  * same order everywhere, so the two never wait on each other.
  */

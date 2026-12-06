@@ -24,6 +24,7 @@ import { LimitParts1797120000000 } from "../src/db/migrations/0042-limit-parts";
 import { CapitalSnapshots1797206400000 } from "../src/db/migrations/0043-capital-snapshots";
 import { CapitalRestored1797292800000 } from "../src/db/migrations/0044-capital-restored";
 import { TransferExchanges1797379200000 } from "../src/db/migrations/0045-transfer-exchanges";
+import { ExchangeAlreadyCounted1797465600000 } from "../src/db/migrations/0046-exchange-already-counted";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -1001,6 +1002,70 @@ describe("migrations", () => {
     await ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [tx]);
     await ds.query(`UPDATE transactions SET type='own_transfer' WHERE id=$1`, [tx]);
     expect(await ds.query(`SELECT to_regclass('transfer_exchanges') AS t`)).toEqual([{ t: null }]);
+    expect(await listTables(url)).toEqual(tables);
+    expect(await dump(ds)).toEqual(was);
+    await ds.destroy();
+  });
+
+  it("0046 marks every existing exchange as counted by the exchange itself and changes nothing else (О1в)", async () => {
+    const url = await createTestDatabase();
+    const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(ExchangeAlreadyCounted1797465600000)) });
+    await before.initialize();
+    await before.runMigrations();
+    await fillOwnerAccounts((sql, args) => before.query(sql, args));
+    const card = (await before.query(`SELECT id FROM accounts WHERE external_id='black'`))[0].id as number;
+    const sol = (await before.query(`SELECT id FROM manual_balances WHERE name='SOL'`))[0].id as number;
+    const transfer = async (q: DataSource, name: string): Promise<number> =>
+      (
+        await q.query(
+          `INSERT INTO transactions (external_id, account_id, occurred_at, local_date, description, amount, amount_uah, type, category, type_source, raw)
+           VALUES ($2, $1, '2026-11-09T10:00:00Z', '2026-11-09', '545708****4563', -400000, -400000, 'own_transfer', 'own', 'owner', '{}') RETURNING id`,
+          [card, name],
+        )
+      )[0].id as number;
+    const exchangeSql = (extra = "", value = "") =>
+      `INSERT INTO transfer_exchanges (transaction_id, target_kind, manual_balance_id, target_name, received, currency, type_before, needs_label_before, created_at${extra})
+       VALUES ($1,$2,$3,'x',$4,$5,'person_transfer',true,'2026-12-06T10:00:00Z'${value})`;
+    // Exchanges made before the flag existed: each of them raised its target.
+    await before.query(exchangeSql(), [await transfer(before, "p2p-1"), "manual", sol, 10000, "USD"]);
+    await before.query(exchangeSql(), [await transfer(before, "p2p-2"), "cash", null, 150000, "UAH"]);
+    const tables = await listTables(url);
+    const dump = async (q: DataSource): Promise<Record<string, string[]>> => {
+      const out: Record<string, string[]> = {};
+      for (const t of tables) out[t] = ((await q.query(`SELECT row_to_json(x)::text AS r FROM ${t} x ORDER BY 1`)) as { r: string }[]).map((x) => x.r);
+      return out;
+    };
+    const was = await dump(before);
+    await before.destroy();
+
+    const ds = createDataSource(url);
+    await ds.initialize();
+    await ds.runMigrations();
+    expect(await listTables(url)).toEqual(tables);
+    // Every column a row had is as it was; the new one says «the exchange raised its target», which is what happened.
+    const now = await dump(ds);
+    expect(now.transfer_exchanges!.map((r) => JSON.parse(r))).toEqual(was.transfer_exchanges!.map((r) => ({ ...JSON.parse(r), already_counted: false })));
+    expect({ ...now, transfer_exchanges: [] }).toEqual({ ...was, transfer_exchanges: [] });
+
+    // A row written without naming the column is an ordinary exchange; the flag is never unknown.
+    const third = await transfer(ds, "p2p-3");
+    await ds.query(exchangeSql(), [third, "manual", sol, 5000, "USD"]);
+    expect(await ds.query(`SELECT already_counted FROM transfer_exchanges WHERE transaction_id=$1`, [third])).toEqual([{ already_counted: false }]);
+    await expect(ds.query(`UPDATE transfer_exchanges SET already_counted = NULL WHERE transaction_id=$1`, [third])).rejects.toThrow();
+    // A balance kept by hand can be «уже учтено»; the cash wallet cannot — it is the sum of its changes.
+    await ds.query(`UPDATE transfer_exchanges SET already_counted = true WHERE transaction_id=$1`, [third]);
+    await expect(ds.query(`UPDATE transfer_exchanges SET already_counted = true WHERE target_kind = 'cash'`)).rejects.toThrow(/exchange_cash_not_already_counted/);
+    await expect(ds.query(exchangeSql(", already_counted", ", true"), [await transfer(ds, "p2p-4"), "cash", null, 1, "UAH"])).rejects.toThrow(
+      /exchange_cash_not_already_counted/,
+    );
+    await ds.query(`DELETE FROM transactions WHERE external_id IN ('p2p-3', 'p2p-4')`);
+
+    // Down: the column and its check go; the rows and every other column stay.
+    for (let i = migrations.indexOf(ExchangeAlreadyCounted1797465600000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await ds.query(`SELECT conname FROM pg_constraint WHERE conname = 'exchange_cash_not_already_counted'`)).toEqual([]);
+    expect(
+      await ds.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'transfer_exchanges' AND column_name = 'already_counted'`),
+    ).toEqual([]);
     expect(await listTables(url)).toEqual(tables);
     expect(await dump(ds)).toEqual(was);
     await ds.destroy();
