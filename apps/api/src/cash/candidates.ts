@@ -2,7 +2,7 @@ import { NotFoundException } from "@nestjs/common";
 import type { EntityManager } from "typeorm";
 import { isWithdrawal } from "../domain/classify";
 import { candidateCap } from "../domain/recurring-match";
-import { internalTransferSql } from "./wallet";
+import { exchangedSql, internalTransferSql } from "./wallet";
 
 /**
  * Operations that could have paid this payment, newest first: the one rule shared by the «Оплачено»
@@ -12,7 +12,7 @@ import { internalTransferSql } from "./wallet";
  * date to today, none larger than candidateCap (task Б44: a hryvnia payment up to ₴20 above its amount, a foreign
  * one up to 5% above it at the latest rate, none without a rate) and none already paying another one. A transfer
  * between the owner's own accounts is not offered: nothing can be paid with it. A transfer to the
- * owner's card at another bank is.
+ * owner's card at another bank is. A transfer that was an exchange (О1) is not: its money came back in another form.
  */
 export async function paymentCandidateIds(m: EntityManager, paymentId: number, today: string): Promise<number[]> {
   const p = (await m.query(`SELECT amount::float8 AS amount, currency, due_on::text AS due_on FROM scheduled_payments WHERE id=$1`, [paymentId]))[0] as
@@ -28,6 +28,7 @@ export async function paymentCandidateIds(m: EntityManager, paymentId: number, t
         AND t.local_date BETWEEN $2::date - 7 AND $3::date
         AND t.amount_uah IS NOT NULL AND -t.amount_uah <= $1
         AND NOT ${internalTransferSql("t")}
+        AND NOT ${exchangedSql("t")}
         AND NOT EXISTS (SELECT 1 FROM payment_links l WHERE l.transaction_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM scheduled_payments s WHERE s.transaction_id = t.id)
       ORDER BY t.occurred_at DESC, t.id DESC`,

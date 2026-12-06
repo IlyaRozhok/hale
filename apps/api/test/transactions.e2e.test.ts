@@ -241,7 +241,7 @@ describe("GET /transactions", () => {
       [
         "accountKind", "amount", "cashAnswer", "cashOut", "cashOutAnswered", "amountUah", "category", "counterKey", "counterName", "currency", "description",
         "creditPart", "fxRate", "hold", "id", "inLimit", "localDate", "manual", "needsLabel", "occurredAt", "paymentName", "recipientLabel",
-        "type", "exchange", "want", "wantOverride",
+        "type", "exchange", "exchangeTo", "want", "wantOverride",
       ].sort(),
     );
     expect(x).toMatchObject({ accountKind: "fop", currency: "UAH", counterName: "Ivan P", hold: false, manual: false });

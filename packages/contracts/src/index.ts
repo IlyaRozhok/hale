@@ -816,6 +816,13 @@ export interface TransactionDto {
    */
   exchange?: CashExchangeDto | null;
   /**
+   * Task О1: this outgoing transfer is an exchange — the person got cash or an asset back for it. Where the value
+   * came and how much. The row's `type` is then "own_transfer" and it is outside the limit, so an app that does not
+   * know this field shows a transfer between own accounts. null on every other row. Absent from an older server.
+   * Not `exchange`: that field is the wallet row of USDC exchanged for cash (Б22) and keeps its shape.
+   */
+  exchangeTo?: TransferExchangeDto | null;
+  /**
    * Task В6: the side of this row — false «нужное», true «желаемое» — its own when `wantOverride` is set, else its
    * category's; null for a row on neither side (no purchase, or a category without a side: «Возвраты», «Без
    * категории», …). Absent from an older server.
@@ -823,6 +830,46 @@ export interface TransactionDto {
   want?: boolean | null;
   /** Task В6: the owner's choice for this one row, null when it follows its category. Absent from an older server. */
   wantOverride?: boolean | null;
+}
+
+/** Where an exchanged transfer's value came (task О1): the cash wallet, or a balance kept by hand (`GET /plan/manual-balances`). */
+export const exchangeTarget = z.enum(["cash", "manual"]);
+export type ExchangeTarget = z.infer<typeof exchangeTarget>;
+
+/**
+ * `PUT /transactions/:id/exchange` (task О1): this one outgoing transfer was an exchange. `received` is what came, in
+ * whole minor units of the target's own currency: kopecks for cash, the balance's currency for a balance kept by hand
+ * (`balanceId`, required for "manual" and refused for "cash"). Sent again with the same body it changes nothing; with
+ * another target or amount it moves what the exchange added. An older server answers 404.
+ */
+export const exchangeInput = z
+  .object({
+    target: exchangeTarget,
+    balanceId: z.number().int().positive().max(2_147_483_647).optional(),
+    received: z.number().int().positive().max(100_000_000_00),
+  })
+  .strict()
+  .refine((v) => (v.target === "manual") === (v.balanceId !== undefined), {
+    message: "a balance kept by hand, and only it, needs balanceId",
+    path: ["balanceId"],
+  });
+export type ExchangeInput = z.infer<typeof exchangeInput>;
+
+/** An exchanged transfer's other side (task О1), for a row like «Обмен · Solana  4 000 ₴ → 100 $». */
+export interface TransferExchangeDto {
+  target: ExchangeTarget;
+  /** The balance kept by hand it went to; null for cash, and when that balance was deleted since. */
+  balanceId: number | null;
+  /** The target's name: «Наличные», or the balance's name now (its name at the exchange when it was deleted since). */
+  name: string;
+  /** What came, in minor units of `currency`. */
+  received: number;
+  currency: string;
+  /**
+   * Whether the target holds what came. False for cash received for a transfer from before the cash wallet started
+   * (its opening balance already holds that cash, so the wallet did not grow), and for a balance deleted since.
+   */
+  counted: boolean;
 }
 
 export interface CashExchangeDto {

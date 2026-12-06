@@ -23,6 +23,7 @@ import { GoalPlace1797033600000 } from "../src/db/migrations/0041-goal-place";
 import { LimitParts1797120000000 } from "../src/db/migrations/0042-limit-parts";
 import { CapitalSnapshots1797206400000 } from "../src/db/migrations/0043-capital-snapshots";
 import { CapitalRestored1797292800000 } from "../src/db/migrations/0044-capital-restored";
+import { TransferExchanges1797379200000 } from "../src/db/migrations/0045-transfer-exchanges";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -41,7 +42,7 @@ const TABLES = [
   "daily_snapshots", "fx_rates",
       "goals", "jobs", "devices", "notifications_log", "loan_repayments", "payment_links", "cash_cards", "payment_dismissals", "cash_answers",
   "ledger_checks", "cash_exchanges", "recurring_skips", "categories", "observations_shown", "observation_dismissals",
-  "not_subscriptions", "capital_snapshots",
+  "not_subscriptions", "capital_snapshots", "transfer_exchanges",
 ];
 
 async function listTables(url: string): Promise<string[]> {
@@ -53,6 +54,13 @@ async function listTables(url: string): Promise<string[]> {
   await c.end();
   return rows.map((r) => r.table_name as string).sort();
 }
+
+/**
+ * Tables of migrations later than the one a test is about: it runs them all, and they are not its subject.
+ * Every new table has to be added here too (with TABLES above), or the tests of 0043 and 0044 fail on it.
+ */
+const LATER_TABLES = ["transfer_exchanges"];
+const withoutLater = (tables: string[]): string[] => tables.filter((t) => !LATER_TABLES.includes(t));
 
 describe("migrations", () => {
   it("runs up on a clean database and reverts down to empty", async () => {
@@ -832,7 +840,7 @@ describe("migrations", () => {
     await ds.initialize();
     await ds.runMigrations();
     expect(await ds.query(days)).toEqual(was);
-    expect(await listTables(url)).toEqual([...tables, "capital_snapshots"].sort());
+    expect(withoutLater(await listTables(url))).toEqual([...tables, "capital_snapshots"].sort());
     expect(await ds.query(`SELECT * FROM capital_snapshots`)).toEqual([]);
 
     // One row a Kyiv day, in whole kopecks; own money may be below zero, so no figure is bounded.
@@ -885,7 +893,7 @@ describe("migrations", () => {
     const now: { r: string }[] = await ds.query(rows);
     expect(now.map((x) => JSON.parse(x.r))).toEqual(was.map((x) => ({ ...JSON.parse(x.r), restored: false, carried: [] })));
     expect(await ds.query(limits)).toEqual(wasLimits);
-    expect(await listTables(url)).toEqual(tables);
+    expect(withoutLater(await listTables(url))).toEqual(tables);
 
     // A row written the way the server writes its own day stays real without naming the new columns.
     await ds.query(
@@ -910,6 +918,91 @@ describe("migrations", () => {
     expect(await ds.query(rows)).toEqual(was);
     expect(await ds.query(limits)).toEqual(wasLimits);
     expect(await listTables(url)).toEqual(tables);
+    await ds.destroy();
+  });
+
+  it("0045 adds an empty table for exchanges and changes no existing row (О1)", async () => {
+    const url = await createTestDatabase();
+    const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(TransferExchanges1797379200000)) });
+    await before.initialize();
+    await before.runMigrations();
+    await fillOwnerAccounts((sql, args) => before.query(sql, args));
+    // Transfers the owner answered «Это мой счёт» about before the action existed stay exactly what they are.
+    const card = (await before.query(`SELECT id FROM accounts WHERE external_id='black'`))[0].id as number;
+    await before.query(
+      `INSERT INTO transactions (external_id, account_id, occurred_at, local_date, description, amount, amount_uah, type, category, type_source, owner_rule_id, raw)
+       VALUES ('p2p', $1, '2026-11-09T10:00:00Z', '2026-11-09', '545708****4563', -400000, -400000, 'own_transfer', 'own', 'owner', -1, '{}')`,
+      [card],
+    );
+    const tables = await listTables(url);
+    const dump = async (q: DataSource): Promise<Record<string, string[]>> => {
+      const out: Record<string, string[]> = {};
+      for (const t of tables) out[t] = ((await q.query(`SELECT row_to_json(x)::text AS r FROM ${t} x ORDER BY 1`)) as { r: string }[]).map((x) => x.r);
+      return out;
+    };
+    const was = await dump(before);
+    await before.destroy();
+
+    const ds = createDataSource(url);
+    await ds.initialize();
+    await ds.runMigrations();
+    expect(await listTables(url)).toEqual([...tables, "transfer_exchanges"].sort());
+    expect(await ds.query(`SELECT * FROM transfer_exchanges`)).toEqual([]);
+    expect(await dump(ds)).toEqual(was);
+
+    const tx = (await ds.query(`SELECT id FROM transactions WHERE external_id='p2p'`))[0].id as number;
+    const sol = (await ds.query(`SELECT id FROM manual_balances WHERE name='SOL'`))[0].id as number;
+    const insert = (target: string, balance: number | null, received: number, currency: string) =>
+      ds.query(
+        `INSERT INTO transfer_exchanges (transaction_id, target_kind, manual_balance_id, target_name, received, currency, type_before, needs_label_before, created_at)
+         VALUES ($1,$2,$3,'x',$4,$5,'own_transfer',false,'2026-12-06T10:00:00Z')`,
+        [tx, target, balance, received, currency],
+      );
+    // Only cash or a balance kept by hand; only a positive amount; cash is hryvnias with no balance.
+    await expect(insert("jar", null, 1, "UAH")).rejects.toThrow();
+    await expect(insert("manual", sol, 0, "USD")).rejects.toThrow();
+    await expect(insert("cash", sol, 1, "UAH")).rejects.toThrow();
+    await expect(insert("cash", null, 1, "USD")).rejects.toThrow();
+    await insert("manual", sol, 10000, "USD");
+    // One exchange per transfer.
+    await expect(insert("cash", null, 1, "UAH")).rejects.toThrow();
+    // A deleted balance leaves the exchange, without a balance; a deleted transfer takes its exchange with it.
+    await ds.query(`DELETE FROM manual_balances WHERE id=$1`, [sol]);
+    expect(await ds.query(`SELECT manual_balance_id, received::int AS received FROM transfer_exchanges`)).toEqual([{ manual_balance_id: null, received: 10000 }]);
+    await ds.query(`DELETE FROM transactions WHERE id=$1`, [tx]);
+    expect(await ds.query(`SELECT * FROM transfer_exchanges`)).toEqual([]);
+    await ds.query(`INSERT INTO manual_balances (id, name, amount, currency, counts_as_own) VALUES ($1, 'SOL', 100500, 'USD', false)`, [sol]);
+    await ds.query(
+      `INSERT INTO transactions (id, external_id, account_id, occurred_at, local_date, description, amount, amount_uah, type, category, type_source, owner_rule_id, raw)
+       VALUES ($2, 'p2p', $1, '2026-11-09T10:00:00Z', '2026-11-09', '545708****4563', -400000, -400000, 'own_transfer', 'own', 'owner', -1, '{}')`,
+      [card, tx],
+    );
+    await insert("manual", sol, 10000, "USD");
+    // The invariant is the database's: an exchanged transfer keeps the type that is no spending, and its owner's mark.
+    await expect(ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [tx])).rejects.toThrow(/is an exchange/);
+    await expect(ds.query(`UPDATE transactions SET type_source=NULL WHERE id=$1`, [tx])).rejects.toThrow(/is an exchange/);
+    await ds.query(`UPDATE transactions SET category='own' WHERE id=$1`, [tx]);
+    // A row that is not such a transfer cannot be given an exchange; every other row is typed as freely as before.
+    const spend = (await ds.query(`SELECT id FROM transactions WHERE type='spend' ORDER BY id LIMIT 1`))[0].id as number;
+    await expect(
+      ds.query(
+        `INSERT INTO transfer_exchanges (transaction_id, target_kind, target_name, received, currency, needs_label_before, created_at)
+         VALUES ($1,'cash','x',1,'UAH',false,'2026-12-06T10:00:00Z')`,
+        [spend],
+      ),
+    ).rejects.toThrow(/only a transfer between own accounts/);
+    await ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [spend]);
+    await ds.query(`UPDATE transactions SET type='spend' WHERE id=$1`, [spend]);
+
+    // Down: the table goes with its rows, its triggers and their functions; every other table stays as it was.
+    for (let i = migrations.indexOf(TransferExchanges1797379200000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await ds.query(`SELECT proname FROM pg_proc WHERE proname LIKE 'exchanged_transfer%' OR proname LIKE 'exchange_needs%'`)).toEqual([]);
+    expect(await ds.query(`SELECT tgname FROM pg_trigger WHERE tgname LIKE 'exchange%'`)).toEqual([]);
+    await ds.query(`UPDATE transactions SET type='person_transfer' WHERE id=$1`, [tx]);
+    await ds.query(`UPDATE transactions SET type='own_transfer' WHERE id=$1`, [tx]);
+    expect(await ds.query(`SELECT to_regclass('transfer_exchanges') AS t`)).toEqual([{ t: null }]);
+    expect(await listTables(url)).toEqual(tables);
+    expect(await dump(ds)).toEqual(was);
     await ds.destroy();
   });
 });
