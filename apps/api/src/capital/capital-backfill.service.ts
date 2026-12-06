@@ -5,7 +5,9 @@ import { DataSource, type EntityManager } from "typeorm";
 import "../plan/plan.service";
 import { walletChangesSql } from "../cash/wallet";
 import { type CapitalParts, capitalTotal } from "../domain/capital";
-import { type CarriedPart, type DayRate, type HistoryAccount, type HistoryLoan, type HistoryMove, backfillDays, restoreCapital } from "../domain/capital-history";
+import {
+  type CarriedPart, type DayRate, type ExchangedOff, type HistoryAccount, type HistoryExchange, type HistoryLoan, type HistoryMove, backfillDays, restoreCapital,
+} from "../domain/capital-history";
 import { countsAsOwnSql } from "../domain/ledger";
 import { type Minor, kyivDate } from "../domain/money";
 import { Clock, kyivDaySql } from "../time/clock";
@@ -23,6 +25,8 @@ export interface BackfillDay {
   parts: CapitalParts;
   total: Minor;
   carried: CarriedPart[];
+  /** What the exchanges made after the day took off its balances kept by hand (К2а); already inside `parts`. */
+  exchanged: ExchangedOff;
   /** The day already had a row (a real one, or one restored by an earlier run): it is left exactly as it is. */
   kept: boolean;
 }
@@ -49,7 +53,8 @@ export interface BackfillReport {
  * an earlier run restored — is never changed, so a second run adds nothing. A past anchor row holds the figures of its
  * last write that day: an operation of that day that came later (after the last 15-minute tick before midnight, or
  * while the server was down) is taken off the row though it is not in it, and shifts every restored day by its
- * amount. The money itself is not computed here:
+ * amount. The balances kept by hand are carried back as the anchor has them, less what the exchanges on record (О1)
+ * brought into them after the day (К2а). The money itself is not computed here:
  * the reading is this class's, the figures are domain/capital-history.ts.
  */
 @Injectable()
@@ -104,7 +109,24 @@ export class CapitalBackfillService {
         `SELECT amount::float8 AS amount, repaid_amount::float8 AS "repaidAmount", received_on::text AS "receivedOn",
                 repaid_at AS "repaidAt", repaid_date_unknown AS "repaidDateUnknown" FROM loans ORDER BY id`,
       );
-      const restored = restoreCapital({ anchor, days, accounts, moves, cashByDay, rates, loans });
+      // Every exchange into a balance kept by hand that stands now (one undone has no row), with the balance as it is
+      // now. One into the cash wallet is not read: it is among the wallet's changes above.
+      const exchanges: HistoryExchange[] = (
+        (await m.query(
+          `SELECT t.local_date::text AS date, (${kyivDaySql("ex.created_at")})::text AS "recordedOn", ex.received::float8 AS received,
+                  ex.currency, b.currency AS "balanceCurrency", b.counts_as_own AS "balanceOwn"
+             FROM transfer_exchanges ex JOIN transactions t ON t.id = ex.transaction_id
+             LEFT JOIN manual_balances b ON b.id = ex.manual_balance_id
+            WHERE ex.target_kind = 'manual' ORDER BY ex.transaction_id`,
+        )) as { date: string; recordedOn: string; received: number; currency: string; balanceCurrency: string | null; balanceOwn: boolean | null }[]
+      ).map((e) => ({
+        date: e.date,
+        recordedOn: e.recordedOn,
+        received: e.received,
+        currency: e.currency,
+        balance: e.balanceCurrency === null ? null : { currency: e.balanceCurrency, own: e.balanceOwn === true },
+      }));
+      const restored = restoreCapital({ anchor, days, accounts, moves, cashByDay, rates, loans, exchanges });
 
       const have = new Set(
         ((await m.query(`SELECT local_date::text AS date FROM capital_snapshots WHERE local_date = ANY($1::date[])`, [days])) as { date: string }[]).map(
@@ -114,7 +136,7 @@ export class CapitalBackfillService {
       const now = this.clock.now();
       for (const d of restored) {
         const kept = have.has(d.date);
-        report.days.push({ date: d.date, parts: d.parts, total: capitalTotal(d.parts), carried: d.carried, kept });
+        report.days.push({ date: d.date, parts: d.parts, total: capitalTotal(d.parts), carried: d.carried, exchanged: d.exchanged, kept });
         if (kept || o.dryRun) continue;
         const p = d.parts;
         // DO NOTHING: a row that appeared meanwhile stays as it is, whoever wrote it.

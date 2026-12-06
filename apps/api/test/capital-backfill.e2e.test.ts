@@ -34,6 +34,8 @@ const http = () => app.getHttpServer();
 const api = {
   get: (p: string) => request(http()).get(p).set("Authorization", auth),
   post: (p: string, b: object = {}) => request(http()).post(p).set("Authorization", auth).send(b),
+  put: (p: string, b: object) => request(http()).put(p).set("Authorization", auth).send(b),
+  del: (p: string) => request(http()).delete(p).set("Authorization", auth),
 };
 /** The server and the command are two module trees with a clock each: both are moved. */
 const at = (iso: string) => {
@@ -394,6 +396,180 @@ describe("how far back", () => {
     expect(report).toMatchObject({ anchor: { date: D4, real: false }, days: [], written: 0 });
     expect(lines).toHaveLength(2);
     expect(await rows()).toEqual([]);
+  });
+});
+
+/**
+ * Task К2а (invented figures). A card with 9 000 ₴ after a purchase on 30 October; on 1 November 4 000 ₴ leave it to a
+ * person who sells crypto; «Solana» is kept by hand out of own money and held 6 000 ₴ before. All the money was
+ * 15 000 ₴ before the transfer and is 15 000 ₴ after the exchange is recorded.
+ */
+describe("exchanges into balances kept by hand", () => {
+  async function bought(): Promise<{ card: number; solana: number; transfer: number }> {
+    const card = await account("black", 950_000);
+    const solana = (await ds.query(`INSERT INTO manual_balances (name, amount, currency, counts_as_own) VALUES ('Solana', 600000, 'UAH', false) RETURNING id`))[0]
+      .id as number;
+    await op(card, -50_000, "spend", D0);
+    const transfer = await op(card, -400_000, "person_transfer", D2);
+    return { card, solana, transfer };
+  }
+  const exchange = (id: number, body: object) => api.put(`/transactions/${id}/exchange`, body).expect(200);
+  const PLAIN = ["binance", "setAsideManual"];
+  const MARKED = ["binance", "setAsideManual", "exchangeNotApplied"];
+  const NONE = { binance: 0, setAside: 0 };
+  const TAKEN = "по записям об обменах вычтено";
+
+  it("the days before the transfer do not hold what the exchange brought: no fall on the day of the transfer, and the dry run says what was taken off", async () => {
+    const { solana, transfer } = await bought();
+    // Without the record the days before the transfer hold its money twice: on the card and inside the balance of now.
+    await ds.query(`UPDATE manual_balances SET amount = 1000000 WHERE id = $1`, [solana]);
+    expect((await command("--dry-run")).report.days.map((d) => d.total)).toEqual([1_900_000, 1_900_000, 1_500_000, 1_500_000]);
+    await ds.query(`UPDATE manual_balances SET amount = 600000 WHERE id = $1`, [solana]);
+
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    const { report, lines } = await command("--dry-run");
+    expect(report.anchor).toEqual({ date: D4, real: false });
+    expect(report.days.map((d) => [d.date, d.parts.cards, d.parts.setAside, d.total])).toEqual([
+      [D0, 900_000, 600_000, 1_500_000],
+      [D1, 900_000, 600_000, 1_500_000],
+      [D2, 500_000, 1_000_000, 1_500_000],
+      [D3, 500_000, 1_000_000, 1_500_000],
+    ]);
+    expect(report.days.map((d) => d.exchanged)).toEqual([{ binance: 0, setAside: 400_000 }, { binance: 0, setAside: 400_000 }, NONE, NONE]);
+    expect(report.days.map((d) => d.carried)).toEqual([PLAIN, PLAIN, PLAIN, PLAIN]);
+    expect(lines[1]).toBe(
+      `${D0}  всего 15\u00A0000\u00A0₴  карты 9\u00A0000\u00A0₴  ФОП 0\u00A0₴  наличные 0\u00A0₴  Binance 0\u00A0₴  отложено 6\u00A0000\u00A0₴  займы 0\u00A0₴  ` +
+        `из них долг по кредитке 0\u00A0₴  перенесено без восстановления: Binance и свои ручные счета, отложенное на ручных счетах  ` +
+        `${TAKEN}: из Binance и своих ручных счетов 0\u00A0₴, из отложенного 4\u00A0000\u00A0₴  [будет записан]`,
+    );
+    // The day of the transfer and the days after it read as they did before К2а.
+    expect(lines[3]).not.toContain(TAKEN);
+    expect(await rows().then((r) => r.map((x) => x.date))).toEqual([D4]);
+
+    // Written, the graph's days are level through the exchange, today's real row included.
+    await command();
+    const all = await days(D0, D4);
+    expect(all.map((d) => [d.setAside, d.total])).toEqual([
+      [600_000, 1_500_000], [600_000, 1_500_000], [1_000_000, 1_500_000], [1_000_000, 1_500_000], [1_000_000, 1_500_000],
+    ]);
+    expect(all.slice(0, 4).map((d) => d.carried)).toEqual([PLAIN, PLAIN, PLAIN, PLAIN]);
+  });
+
+  it("a balance that counts as own money gives it up from the Binance part; an amount in dollars leaves at the anchor's rate", async () => {
+    const { transfer } = await bought();
+    await usd(`${D0}T08:00:00Z`, 40);
+    await usd(`${D4}T08:00:00Z`, 42);
+    const own = (await ds.query(`INSERT INTO manual_balances (name, amount, currency, counts_as_own) VALUES ('Кошелёк USDT', 5000, 'USD', true) RETURNING id`))[0]
+      .id as number;
+    await exchange(transfer, { target: "manual", balanceId: own, received: 10_000 });
+
+    const { report } = await command("--dry-run");
+    // $150 at 42 now; $50 at the same 42 before the transfer, though the rate of those days was 40.
+    expect(report.days.map((d) => [d.parts.binance, d.parts.setAside])).toEqual([[210_000, 600_000], [210_000, 600_000], [630_000, 600_000], [630_000, 600_000]]);
+    expect(report.days.map((d) => d.exchanged)).toEqual([{ binance: 420_000, setAside: 0 }, { binance: 420_000, setAside: 0 }, NONE, NONE]);
+  });
+
+  it("an exchange that was undone leaves no record and changes nothing", async () => {
+    const { solana, transfer } = await bought();
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    await api.del(`/transactions/${transfer}/exchange`).expect(200);
+
+    const { report, lines } = await command("--dry-run");
+    expect(report.days.map((d) => [d.parts.setAside, d.exchanged, d.carried])).toEqual([0, 1, 2, 3].map(() => [600_000, NONE, PLAIN]));
+    expect(lines.join("\n")).not.toContain(TAKEN);
+  });
+
+  it("an exchange into the cash wallet is not taken off anything: the wallet's own history already has it", async () => {
+    const { transfer } = await bought();
+    at(`${D1}T10:00:00Z`);
+    await api.post("/cash/start", { amount: 100_000 }).expect(201);
+    // Starting the wallet fixed that day; without its row the anchor is today's figures, as in the other checks.
+    await forget(D1);
+    at(`${D4}T10:00:00Z`);
+    await exchange(transfer, { target: "cash", received: 400_000 });
+
+    const { report } = await command("--dry-run");
+    expect(report.days.map((d) => [d.parts.cards, d.parts.cash, d.parts.setAside, d.exchanged])).toEqual([
+      [900_000, 0, 600_000, NONE],
+      [900_000, 100_000, 600_000, NONE],
+      [500_000, 500_000, 600_000, NONE],
+      [500_000, 500_000, 600_000, NONE],
+    ]);
+    expect(report.days.map((d) => d.carried)).toEqual([PLAIN, PLAIN, PLAIN, PLAIN]);
+  });
+
+  it("the balance was deleted since: nothing is taken off, and the days before the transfer say so", async () => {
+    const { solana, transfer } = await bought();
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    await ds.query(`DELETE FROM manual_balances WHERE id = $1`, [solana]);
+
+    const { report, lines } = await command("--dry-run");
+    expect(report.days.map((d) => [d.parts.setAside, d.exchanged])).toEqual([0, 1, 2, 3].map(() => [0, NONE]));
+    expect(report.days.map((d) => d.carried)).toEqual([MARKED, MARKED, PLAIN, PLAIN]);
+    expect(lines[1]).toContain("отложенное на ручных счетах, сумма более позднего обмена — не вычтена  [будет записан]");
+    expect(lines[3]).not.toContain("не вычтена");
+  });
+
+  it("the balance was re-entered in another currency since: no rate is guessed, nothing is taken off, and the days say so", async () => {
+    const { solana, transfer } = await bought();
+    await usd(`${D4}T08:00:00Z`, 40);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    await ds.query(`UPDATE manual_balances SET currency = 'USD', amount = 25000 WHERE id = $1`, [solana]);
+
+    const { report } = await command("--dry-run");
+    expect(report.days.map((d) => [d.parts.setAside, d.exchanged])).toEqual([0, 1, 2, 3].map(() => [1_000_000, NONE]));
+    expect(report.days.map((d) => d.carried)).toEqual([MARKED, MARKED, PLAIN, PLAIN]);
+  });
+
+  it("a real row as the anchor: an exchange recorded by its day is in the row and is taken off the days before the transfer", async () => {
+    const { solana, transfer } = await bought();
+    at(`${D3}T10:00:00Z`);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    at(`${D4}T10:00:00Z`);
+    await ensure();
+    expect((await rows()).map((r) => [r.date, r.set_aside])).toEqual([[D3, 1_000_000], [D4, 1_000_000]]);
+
+    const { report } = await command();
+    expect(report).toMatchObject({ anchor: { date: D3, real: true }, written: 3 });
+    expect((await rows()).map((r) => [r.date, r.cards, r.set_aside, r.carried])).toEqual([
+      [D0, 900_000, 600_000, PLAIN],
+      [D1, 900_000, 600_000, PLAIN],
+      [D2, 500_000, 1_000_000, PLAIN],
+      [D3, 500_000, 1_000_000, []],
+      [D4, 500_000, 1_000_000, []],
+    ]);
+  });
+
+  it("a real row as the anchor, the exchange recorded after its day: the row was written before the balance was raised, so nothing is taken off and the days say so", async () => {
+    const { solana, transfer } = await bought();
+    at(`${D3}T10:00:00Z`);
+    await ensure();
+    at(`${D4}T10:00:00Z`);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+    expect((await rows()).map((r) => [r.date, r.set_aside])).toEqual([[D3, 600_000], [D4, 1_000_000]]);
+
+    const { report } = await command("--dry-run");
+    expect(report.anchor).toEqual({ date: D3, real: true });
+    // The days join the anchor's row as it is: all the money before the transfer is what it was.
+    expect(report.days.map((d) => [d.date, d.parts.cards, d.parts.setAside, d.total, d.exchanged])).toEqual([
+      [D0, 900_000, 600_000, 1_500_000, NONE],
+      [D1, 900_000, 600_000, 1_500_000, NONE],
+      [D2, 500_000, 600_000, 1_100_000, NONE],
+    ]);
+    expect(report.days.map((d) => d.carried)).toEqual([MARKED, MARKED, PLAIN]);
+  });
+
+  it("rows restored before the exchange was recorded are not rewritten: a second run leaves them and only reports what it would give", async () => {
+    const { solana, transfer } = await bought();
+    await command();
+    const was = await raw();
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+
+    const { report, lines } = await command();
+    expect(report.written).toBe(0);
+    expect(report.days.map((d) => [d.kept, d.exchanged.setAside])).toEqual([[true, 400_000], [true, 400_000], [true, 0], [true, 0]]);
+    expect(lines[1]).toContain(`${TAKEN}: из Binance и своих ручных счетов 0\u00A0₴, из отложенного 4\u00A0000\u00A0₴  [строка уже есть, не тронута]`);
+    expect((await raw()).slice(0, 4)).toEqual(was);
   });
 });
 

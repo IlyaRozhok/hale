@@ -32,6 +32,7 @@ const CARRIED: Record<CarriedPart, string> = {
   binance: "Binance и свои ручные счета",
   setAsideManual: "отложенное на ручных счетах",
   fxRate: "курс валюты",
+  exchangeNotApplied: "сумма более позднего обмена — не вычтена",
 };
 
 /** What the command prints: the anchor, a line a day, and how many rows were added. */
@@ -45,10 +46,15 @@ export function backfillLines(r: BackfillReport): string[] {
   for (const d of r.days) {
     const p = d.parts;
     const state = d.kept ? "строка уже есть, не тронута" : r.dryRun ? "будет записан" : "записан";
+    // К2а: said only on the days an exchange made later changed, so the other days read as they did.
+    const exchanged =
+      d.exchanged.binance !== 0 || d.exchanged.setAside !== 0
+        ? `по записям об обменах вычтено: из Binance и своих ручных счетов ${uah(d.exchanged.binance)}, из отложенного ${uah(d.exchanged.setAside)}  `
+        : "";
     lines.push(
       `${d.date}  всего ${uah(d.total)}  карты ${uah(p.cards)}  ФОП ${uah(p.fop)}  наличные ${uah(p.cash)}  Binance ${uah(p.binance)}  ` +
         `отложено ${uah(p.setAside)}  займы ${uah(p.loans)}  из них долг по кредитке ${uah(p.creditUsed)}  ` +
-        `перенесено без восстановления: ${d.carried.map((c) => CARRIED[c]).join(", ")}  [${state}]`,
+        `перенесено без восстановления: ${d.carried.map((c) => CARRIED[c]).join(", ")}  ${exchanged}[${state}]`,
     );
   }
   const kept = r.days.filter((d) => d.kept).length;
