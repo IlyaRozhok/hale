@@ -57,6 +57,8 @@ describe("formatMoney (Ф1: the number, a space between thousands, the sign afte
   it("puts a real minus before the number and never writes a minus at zero", () => {
     expect(formatMoney(-141_000)).toBe("−1\u00A0410\u00A0₴");
     expect(formatMoney(-20)).toBe("0\u00A0₴");
+    // A negative at exactly half a hryvnia rounds by magnitude, like the phone.
+    expect(formatMoney(-150)).toBe("−2\u00A0₴");
     expect(formatMoney(-141_000).codePointAt(0)).toBe(0x2212);
   });
 
