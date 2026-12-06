@@ -159,6 +159,16 @@ describe("exchangeInput (О1)", () => {
     expect(exchangeInput.parse({ target: "manual", balanceId: 3, received: 10_000 })).toEqual({ target: "manual", balanceId: 3, received: 10_000 });
     expect(exchangeInput.safeParse({ target: "cash", received: 100_000_000_00 }).success).toBe(true);
   });
+  it("«уже учтено» (О1в) is an optional boolean: left out, the request is the one an older app sends", () => {
+    expect(exchangeInput.parse({ target: "manual", balanceId: 3, received: 10_000, alreadyCounted: true })).toEqual({
+      target: "manual", balanceId: 3, received: 10_000, alreadyCounted: true,
+    });
+    expect(exchangeInput.parse({ target: "manual", balanceId: 3, received: 10_000, alreadyCounted: false }).alreadyCounted).toBe(false);
+    expect("alreadyCounted" in exchangeInput.parse({ target: "manual", balanceId: 3, received: 10_000 })).toBe(false);
+    for (const alreadyCounted of ["true", 1, null]) {
+      expect(exchangeInput.safeParse({ target: "manual", balanceId: 3, received: 10_000, alreadyCounted }).success, JSON.stringify(alreadyCounted)).toBe(false);
+    }
+  });
   it("refuses a balance without its id, cash with one, and anything that is not an amount received", () => {
     for (const body of [
       {},

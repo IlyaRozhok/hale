@@ -559,6 +559,91 @@ describe("exchanges into balances kept by hand", () => {
     expect(report.days.map((d) => d.carried)).toEqual([MARKED, MARKED, PLAIN]);
   });
 
+  // Task О1в (the owner's answer of 6 December 2026, «Да, поднял»): the balance was raised by hand for the purchase
+  // before the anchor day, and the transfer is recorded as an exchange «уже учтено» afterwards.
+  it("a real row as the anchor, an exchange «уже учтено» recorded after its day: the row already held the amount, so it is taken off the days before the transfer", async () => {
+    const { solana, transfer } = await bought();
+    await ds.query(`UPDATE manual_balances SET amount = 1000000 WHERE id = $1`, [solana]);
+    at(`${D3}T10:00:00Z`);
+    await ensure();
+    at(`${D4}T10:00:00Z`);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000, alreadyCounted: true });
+    // The record raised nothing: both rows hold the balance as the hand left it.
+    expect((await rows()).map((r) => [r.date, r.set_aside])).toEqual([[D3, 1_000_000], [D4, 1_000_000]]);
+
+    const { report, lines } = await command("--dry-run");
+    expect(report.anchor).toEqual({ date: D3, real: true });
+    expect(report.days.map((d) => [d.date, d.parts.cards, d.parts.setAside, d.total, d.exchanged])).toEqual([
+      [D0, 900_000, 600_000, 1_500_000, { binance: 0, setAside: 400_000 }],
+      [D1, 900_000, 600_000, 1_500_000, { binance: 0, setAside: 400_000 }],
+      [D2, 500_000, 1_000_000, 1_500_000, NONE],
+    ]);
+    expect(report.days.map((d) => d.carried)).toEqual([PLAIN, PLAIN, PLAIN]);
+    expect(lines[1]).toContain(`${TAKEN}: из Binance и своих ручных счетов 0\u00A0₴, из отложенного 4\u00A0000\u00A0₴  [будет записан]`);
+    expect(lines[3]).not.toContain(TAKEN);
+
+    // Written, the graph is level through the purchase, the real rows included.
+    await command();
+    expect((await days(D0, D4)).map((d) => d.total)).toEqual([1_500_000, 1_500_000, 1_500_000, 1_500_000, 1_500_000]);
+  });
+
+  it("an exchange «уже учтено» for a transfer after the anchor day: nothing is taken off and nothing is marked", async () => {
+    const { card, solana } = await bought();
+    at(`${D3}T10:00:00Z`);
+    await ensure();
+    at(`${D4}T10:00:00Z`);
+    const late = await op(card, -100_000, "person_transfer", D4);
+    await exchange(late, { target: "manual", balanceId: solana, received: 100_000, alreadyCounted: true });
+
+    const { report, lines } = await command("--dry-run");
+    expect(report.anchor).toEqual({ date: D3, real: true });
+    expect(report.days.map((d) => [d.parts.setAside, d.exchanged, d.carried])).toEqual([0, 1, 2].map(() => [600_000, NONE, PLAIN]));
+    expect(lines.join("\n")).not.toContain(TAKEN);
+  });
+
+  // The day an exchange was recorded is the Kyiv day of `created_at`, as the anchor's day is a Kyiv day. In November
+  // Kyiv is two hours ahead of UTC: 21:30Z is 23:30 of the same Kyiv day, 22:30Z is 00:30 of the next one.
+  describe("the day an exchange was recorded is the Kyiv day", () => {
+    it("recorded at 23:30 Kyiv on the anchor day (21:30Z): it is in the anchor's row and is taken off", async () => {
+      const { solana, transfer } = await bought();
+      at(`${D3}T21:30:00Z`);
+      await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+      at(`${D4}T10:00:00Z`);
+      await ensure();
+      expect((await rows()).map((r) => [r.date, r.set_aside])).toEqual([[D3, 1_000_000], [D4, 1_000_000]]);
+
+      const { report } = await command("--dry-run");
+      expect(report.anchor).toEqual({ date: D3, real: true });
+      expect(report.days.map((d) => [d.date, d.parts.setAside, d.total, d.exchanged.setAside])).toEqual([
+        [D0, 600_000, 1_500_000, 400_000],
+        [D1, 600_000, 1_500_000, 400_000],
+        [D2, 1_000_000, 1_500_000, 0],
+      ]);
+      expect(report.days.map((d) => d.carried)).toEqual([PLAIN, PLAIN, PLAIN]);
+    });
+
+    it("recorded at 00:30 Kyiv the day after the anchor day (22:30Z, still the anchor's date in UTC): after the anchor, so nothing is taken off and the days say so", async () => {
+      const { solana, transfer } = await bought();
+      at(`${D3}T10:00:00Z`);
+      await ensure();
+      at(`${D3}T22:30:00Z`);
+      await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 });
+      expect(await ds.query(`SELECT (created_at AT TIME ZONE 'UTC')::date::text AS utc FROM transfer_exchanges`)).toEqual([{ utc: D3 }]);
+      at(`${D4}T10:00:00Z`);
+      await ensure();
+      expect((await rows()).map((r) => [r.date, r.set_aside])).toEqual([[D3, 600_000], [D4, 1_000_000]]);
+
+      const { report } = await command("--dry-run");
+      expect(report.anchor).toEqual({ date: D3, real: true });
+      expect(report.days.map((d) => [d.date, d.parts.setAside, d.total, d.exchanged.setAside])).toEqual([
+        [D0, 600_000, 1_500_000, 0],
+        [D1, 600_000, 1_500_000, 0],
+        [D2, 600_000, 1_100_000, 0],
+      ]);
+      expect(report.days.map((d) => d.carried)).toEqual([MARKED, MARKED, PLAIN]);
+    });
+  });
+
   it("rows restored before the exchange was recorded are not rewritten: a second run leaves them and only reports what it would give", async () => {
     const { solana, transfer } = await bought();
     await command();

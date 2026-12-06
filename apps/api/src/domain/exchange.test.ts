@@ -3,7 +3,9 @@ import {
   EXCHANGE_STORED_TYPE,
   type ExchangeRow,
   exchangeRefusal,
+  type ExchangeFacts,
   exchangeAdds,
+  exchangeMove,
   exchangeTakeBack,
   exchangeWalletCash,
   raisedBalance,
@@ -136,11 +138,11 @@ describe("a balance kept by hand: grows by what came, in its own currency", () =
 });
 
 describe("the same request twice", () => {
-  const kept = { target: "manual" as const, balanceId: 3, received: 10_000, currency: "USD" };
+  const kept = { target: "manual" as const, balanceId: 3, received: 10_000, currency: "USD", alreadyCounted: false };
 
   it("is the same exchange: nothing is added again", () => {
-    expect(sameExchange(kept, { target: "manual", balanceId: 3, received: 10_000, currency: "USD" })).toBe(true);
-    expect(sameExchange({ target: "cash", balanceId: null, received: 150_000, currency: "UAH" }, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(true);
+    expect(sameExchange(kept, { target: "manual", balanceId: 3, received: 10_000, currency: "USD", alreadyCounted: false })).toBe(true);
+    expect(sameExchange({ target: "cash", balanceId: null, received: 150_000, currency: "UAH", alreadyCounted: false }, { target: "cash", balanceId: null, received: 150_000, currency: "UAH", alreadyCounted: false })).toBe(true);
   });
 
   it("is the same exchange after the balance was re-entered in another currency: the exchange keeps the currency it was made in", () => {
@@ -150,25 +152,31 @@ describe("the same request twice", () => {
   it("another amount, target or balance is a change", () => {
     expect(sameExchange(kept, { ...kept, received: 9_000 })).toBe(false);
     expect(sameExchange(kept, { ...kept, balanceId: 4 })).toBe(false);
-    expect(sameExchange(kept, { target: "cash", balanceId: null, received: 10_000, currency: "UAH" })).toBe(false);
+    expect(sameExchange(kept, { target: "cash", balanceId: null, received: 10_000, currency: "UAH", alreadyCounted: false })).toBe(false);
     // The balance it went to was deleted since: asking for it again is a new exchange.
     expect(sameExchange({ ...kept, balanceId: null }, kept)).toBe(false);
+  });
+
+  it("«уже учтено» said or taken back is a change, though the target and the amount are the same", () => {
+    expect(sameExchange(kept, { ...kept, alreadyCounted: true })).toBe(false);
+    expect(sameExchange({ ...kept, alreadyCounted: true }, kept)).toBe(false);
+    expect(sameExchange({ ...kept, alreadyCounted: true }, { ...kept, alreadyCounted: true })).toBe(true);
   });
 });
 
 describe("what an exchange adds to its balance: the amount, once", () => {
-  const kept = { target: "manual" as const, balanceId: 3, received: 10_000, currency: "USD" };
+  const kept = { target: "manual" as const, balanceId: 3, received: 10_000, currency: "USD", alreadyCounted: false };
 
   it("a new exchange adds what came; cash adds nothing to any balance", () => {
     expect(exchangeAdds(null, kept)).toBe(10_000);
-    expect(exchangeAdds(null, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(0);
-    expect(exchangeAdds(kept, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(0);
+    expect(exchangeAdds(null, { target: "cash", balanceId: null, received: 150_000, currency: "UAH", alreadyCounted: false })).toBe(0);
+    expect(exchangeAdds(kept, { target: "cash", balanceId: null, received: 150_000, currency: "UAH", alreadyCounted: false })).toBe(0);
   });
 
   it("another amount or another balance adds the new amount (the earlier one was taken back)", () => {
     expect(exchangeAdds(kept, { ...kept, received: 9_000 })).toBe(9_000);
     expect(exchangeAdds(kept, { ...kept, balanceId: 4, currency: "UAH", received: 400_000 })).toBe(400_000);
-    expect(exchangeAdds({ target: "cash", balanceId: null, received: 150_000, currency: "UAH" }, kept)).toBe(10_000);
+    expect(exchangeAdds({ target: "cash", balanceId: null, received: 150_000, currency: "UAH", alreadyCounted: false }, kept)).toBe(10_000);
     // The balance it went to was deleted since: the one asked for now is another balance.
     expect(exchangeAdds({ ...kept, balanceId: null }, kept)).toBe(10_000);
   });
@@ -177,8 +185,68 @@ describe("what an exchange adds to its balance: the amount, once", () => {
     // $100 went into the balance; it was then re-entered as 24,000 hryvnias. The earlier $100 cannot be taken back
     // from hryvnias (exchangeTakeBack), so a new amount added on top would count the one transfer twice.
     expect(exchangeTakeBack({ amount: 2_400_000, currency: "UAH" }, kept)).toEqual({ next: 2_400_000, taken: 0 });
-    expect(exchangeAdds(kept, { ...kept, received: 400_000, currency: "UAH" })).toBe(0);
-    expect(exchangeAdds(kept, { ...kept, received: 10_000, currency: "UAH" })).toBe(0);
+    expect(exchangeAdds(kept, { ...kept, received: 400_000, currency: "UAH", alreadyCounted: false })).toBe(0);
+    expect(exchangeAdds(kept, { ...kept, received: 10_000, currency: "UAH", alreadyCounted: false })).toBe(0);
+  });
+});
+
+// Task О1в. One transfer is counted once: `back` is what is asked back from the balance the kept exchange went to,
+// `adds` what the balance asked for now gets. Invented figures: $100 into balance 3, $90 or 4 000 ₴ after a change.
+describe("«уже учтено»: every way an exchange is made, changed and ended", () => {
+  const A: ExchangeFacts = { target: "manual", balanceId: 3, received: 10_000, currency: "USD", alreadyCounted: false };
+  const Aflag: ExchangeFacts = { ...A, alreadyCounted: true };
+  const B: ExchangeFacts = { target: "manual", balanceId: 4, received: 400_000, currency: "UAH", alreadyCounted: false };
+  const Bflag: ExchangeFacts = { ...B, alreadyCounted: true };
+  const CASH: ExchangeFacts = { target: "cash", balanceId: null, received: 400_000, currency: "UAH", alreadyCounted: false };
+  const less = (e: ExchangeFacts): ExchangeFacts => ({ ...e, received: 9_000 });
+
+  const cases: [string, ExchangeFacts | null, ExchangeFacts | null, { back: number; adds: number }][] = [
+    ["new, counted by the exchange", null, A, { back: 0, adds: 10_000 }],
+    ["new, «уже учтено»: the balance is not raised", null, Aflag, { back: 0, adds: 0 }],
+    ["new, cash: no balance is raised (the wallet is the sum of its changes)", null, CASH, { back: 0, adds: 0 }],
+    ["another amount, both counted", A, less(A), { back: 10_000, adds: 9_000 }],
+    ["false → true, the same amount: the earlier addition is taken back", A, Aflag, { back: 10_000, adds: 0 }],
+    ["false → true with another amount", A, less(Aflag), { back: 10_000, adds: 0 }],
+    ["true → false, the same amount: added now", Aflag, A, { back: 0, adds: 10_000 }],
+    ["true → false with another amount", Aflag, less(A), { back: 0, adds: 9_000 }],
+    ["another amount, both «уже учтено»: nothing moves", Aflag, less(Aflag), { back: 0, adds: 0 }],
+    ["another balance, both counted", A, B, { back: 10_000, adds: 400_000 }],
+    ["another balance, the new one «уже учтено»", A, Bflag, { back: 10_000, adds: 0 }],
+    ["another balance, from one «уже учтено»: nothing to take back", Aflag, B, { back: 0, adds: 400_000 }],
+    ["another balance, both «уже учтено»", Aflag, Bflag, { back: 0, adds: 0 }],
+    ["to cash from a counted balance", A, CASH, { back: 10_000, adds: 0 }],
+    ["to cash from one «уже учтено»", Aflag, CASH, { back: 0, adds: 0 }],
+    ["from cash to a balance, counted", CASH, A, { back: 0, adds: 10_000 }],
+    ["from cash to a balance, «уже учтено»", CASH, Aflag, { back: 0, adds: 0 }],
+    ["undo, or a type given by hand: a counted one gives its amount back", A, null, { back: 10_000, adds: 0 }],
+    ["undo, or a type given by hand: one «уже учтено» takes nothing off", Aflag, null, { back: 0, adds: 0 }],
+    ["undo of a cash exchange", CASH, null, { back: 0, adds: 0 }],
+    // The same balance re-entered in another currency since (the rule of exchangeAdds): the hand's figure holds the transfer.
+    ["re-entered in another currency, counted → counted: nothing is added", A, { ...A, currency: "UAH", received: 400_000 }, { back: 10_000, adds: 0 }],
+    ["re-entered in another currency, counted → «уже учтено»", A, { ...Aflag, currency: "UAH", received: 400_000 }, { back: 10_000, adds: 0 }],
+    // The kept one added nothing, so the rule above has nothing to protect: the owner now says it is NOT counted yet.
+    ["re-entered in another currency, «уже учтено» → counted: added", Aflag, { ...A, currency: "UAH", received: 400_000 }, { back: 0, adds: 400_000 }],
+  ];
+  it.each(cases)("%s", (_name, kept, asked, move) => {
+    expect(exchangeMove(kept, asked)).toEqual(move);
+  });
+
+  it("a chain of changes leaves on each balance exactly what the exchange that stands added, and nothing once it is undone", () => {
+    // The balances as the service moves them: `back` leaves the kept one's balance, `adds` comes to the asked one's.
+    const chain = [A, Aflag, less(A), B, Bflag, CASH, Aflag, A, less(Aflag), B, null];
+    const held: Record<number, number> = { 3: 50_000, 4: 1_000_000 };
+    let kept: ExchangeFacts | null = null;
+    for (const asked of chain) {
+      const move = exchangeMove(kept, asked);
+      if (kept !== null && kept.balanceId !== null) {
+        held[kept.balanceId] = exchangeTakeBack({ amount: held[kept.balanceId]!, currency: kept.currency }, { received: move.back, currency: kept.currency }).next!;
+      }
+      if (asked !== null && asked.balanceId !== null) held[asked.balanceId] = raisedBalance(held[asked.balanceId]!, move.adds);
+      kept = asked;
+      const want: Record<number, number> = { 3: 50_000, 4: 1_000_000 };
+      if (kept !== null && kept.balanceId !== null && !kept.alreadyCounted) want[kept.balanceId] = want[kept.balanceId]! + kept.received;
+      expect(held, JSON.stringify(asked)).toEqual(want);
+    }
   });
 });
 

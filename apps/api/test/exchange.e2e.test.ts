@@ -304,7 +304,7 @@ describe("change", () => {
     expect(await balances()).toEqual({ Solana: 60_000, Депозит: 1_000_000 });
 
     const moved = await exchange(transfer, { target: "manual", balanceId: deposit, received: 400_000 }).expect(200);
-    expect(moved.body.exchangeTo).toEqual({ target: "manual", balanceId: deposit, name: "Депозит", received: 400_000, currency: "UAH", counted: true });
+    expect(moved.body.exchangeTo).toEqual({ target: "manual", balanceId: deposit, name: "Депозит", received: 400_000, currency: "UAH", counted: true, alreadyCounted: false });
     expect(await balances()).toEqual({ Solana: 50_000, Депозит: 1_400_000 });
 
     await exchange(transfer, { target: "cash", received: 400_000 }).expect(200);
@@ -671,7 +671,7 @@ describe("the invariant: an exchanged transfer is never spending", () => {
 
     await intact(transfer);
     expect(await balances()).toEqual({ Solana: 60_000 });
-    expect((await row(transfer)).exchangeTo).toEqual({ target: "manual", balanceId: solana, name: "Solana", received: 10_000, currency: "USD", counted: true });
+    expect((await row(transfer)).exchangeTo).toEqual({ target: "manual", balanceId: solana, name: "Solana", received: 10_000, currency: "USD", counted: true, alreadyCounted: false });
     expect(await day()).toMatchObject({ setAside: 2_400_000, total: 500_000 });
     // An exchange says nothing about the counterparty: no rule is made from the type it is stored with.
     expect(made).toEqual([]);
@@ -690,7 +690,7 @@ describe("the invariant: an exchanged transfer is never spending", () => {
 
     await intact(transfer);
     expect(await wallet()).toBe(200_000);
-    expect((await row(transfer)).exchangeTo).toEqual({ target: "cash", balanceId: null, name: "Наличные", received: 150_000, currency: "UAH", counted: true });
+    expect((await row(transfer)).exchangeTo).toEqual({ target: "cash", balanceId: null, name: "Наличные", received: 150_000, currency: "UAH", counted: true, alreadyCounted: false });
     expect(await day()).toMatchObject({ cards: 850_000, cash: 200_000, total: 1_050_000 });
   });
 
@@ -1043,6 +1043,242 @@ describe("the invariant: an exchanged transfer is never spending", () => {
     it("a category given with «применить ко всем похожим» while that category is deleted", async () => {
       await categoryDeletedDuringEdit(true, ROUNDS);
     });
+  });
+});
+
+/**
+ * Task О1в (the owner's answer of 6 December 2026, «Да, поднял»): the balance was raised by hand for the purchase
+ * before the transfer was marked. `alreadyCounted` records the exchange without raising the balance again; ending or
+ * changing such an exchange takes nothing off it. One transfer is counted once, whichever way the record is changed.
+ */
+describe("«уже учтено»: an exchange recorded without raising the balance", () => {
+  /** The owner's day, the transfer made, and Solana already raised by hand by the $100 it brought. */
+  async function raisedByHand(): Promise<{ card: number; solana: number; transfer: number }> {
+    const { card, solana } = await ownersDay();
+    await ensure();
+    const transfer = await p2p(card);
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 60_000 }).expect(200);
+    await refix();
+    return { card, solana, transfer };
+  }
+  const flagged = (solana: number, received = 10_000) => ({ target: "manual", balanceId: solana, received, alreadyCounted: true });
+  const plain = (solana: number, received = 10_000) => ({ target: "manual", balanceId: solana, received });
+  const kept = () => ds.query(`SELECT target_kind AS target, manual_balance_id AS balance, received::int AS received, already_counted AS flag FROM transfer_exchanges`);
+
+  it("the transfer stops being spending, the balance stays as the hand left it, and all the money of the day does not move", async () => {
+    const { solana, transfer } = await raisedByHand();
+    expect(await spentToday()).toBe(400_000);
+    const before = await day();
+    expect(before).toMatchObject({ cards: -1_400_000, setAside: 2_400_000, loans: 500_000, total: 500_000 });
+
+    const r = await exchange(transfer, flagged(solana)).expect(200);
+    expect(r.body).toMatchObject({ id: transfer, type: "own_transfer", category: "own", needsLabel: false, inLimit: false });
+    expect(r.body.exchangeTo).toEqual({ target: "manual", balanceId: solana, name: "Solana", received: 10_000, currency: "USD", counted: true, alreadyCounted: true });
+    expect(await balances()).toEqual({ Solana: 60_000 });
+    expect(await kept()).toEqual([{ target: "manual", balance: solana, received: 10_000, flag: true }]);
+    // Nothing of all the money moved: the balance held the $100 before the record was made.
+    expect(await day()).toEqual(before);
+    expect(await capitalRows()).toHaveLength(1);
+    expect(await spentToday()).toBe(0);
+
+    // The limit's row of the day is the one the earlier way gives: «Между своими» by hand over the same balances.
+    const exchanged = await limitRows();
+    await undo(transfer).expect(200);
+    await api.patch(`/transactions/${transfer}`, { type: "own_transfer" }).expect(200);
+    await refix();
+    expect(await limitRows()).toEqual(exchanged);
+  });
+
+  it("the owner's case — the transfer already typed «Между своими» and the balance raised by hand: the record changes no figure at all", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await api.patch(`/transactions/${transfer}`, { type: "own_transfer" }).expect(200);
+    await refix();
+    const was = { limit: await limitRows(), capital: await capitalRows(), balances: await balances(), spent: await spentToday() };
+    expect(was.spent).toBe(0);
+
+    await exchange(transfer, flagged(solana)).expect(200);
+    expect({ limit: await limitRows(), capital: await capitalRows(), balances: await balances(), spent: await spentToday() }).toEqual(was);
+    expect(await row(transfer)).toMatchObject({ type: "own_transfer", inLimit: false, exchangeTo: { name: "Solana", received: 10_000, alreadyCounted: true } });
+  });
+
+  it("without the flag the same request raises the balance a second time: that is what the flag is for", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await exchange(transfer, plain(solana)).expect(200);
+    expect(await balances()).toEqual({ Solana: 70_000 });
+  });
+
+  it("an undo takes nothing off the balance and puts everything else back, byte for byte", async () => {
+    const { solana, transfer } = await raisedByHand();
+    const was = await everything();
+    await exchange(transfer, flagged(solana)).expect(200);
+    await undo(transfer).expect(200);
+    expect(await everything()).toEqual(was);
+    expect(await balances()).toEqual({ Solana: 60_000 });
+  });
+
+  it("an undo leaves a balance lowered by hand since exactly as it is", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await exchange(transfer, flagged(solana)).expect(200);
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 4_000 }).expect(200);
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual({ Solana: 4_000 });
+  });
+
+  it("a type given by hand ends it and takes nothing off the balance", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await exchange(transfer, flagged(solana)).expect(200);
+    const r = await api.patch(`/transactions/${transfer}`, { type: "person_transfer" }).expect(200);
+    expect(r.body.transaction).toMatchObject({ type: "person_transfer", exchangeTo: null, inLimit: true });
+    expect(await balances()).toEqual({ Solana: 60_000 });
+    expect(await kept()).toEqual([]);
+    expect(await spentToday()).toBe(400_000);
+  });
+
+  it("the same request twice changes nothing, in turn and at the same moment; no flag and `false` are one request", async () => {
+    const { solana, transfer } = await raisedByHand();
+    const first = await exchange(transfer, flagged(solana)).expect(200);
+    const once = await everything();
+    expect((await exchange(transfer, flagged(solana)).expect(200)).body).toEqual(first.body);
+    expect(await everything()).toEqual(once);
+
+    await undo(transfer).expect(200);
+    const all = await Promise.all([exchange(transfer, flagged(solana)), exchange(transfer, flagged(solana)), exchange(transfer, flagged(solana))]);
+    expect(all.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(await balances()).toEqual({ Solana: 60_000 });
+    expect(await kept()).toHaveLength(1);
+
+    await undo(transfer).expect(200);
+    const unflagged = await exchange(transfer, plain(solana)).expect(200);
+    expect(unflagged.body.exchangeTo).toMatchObject({ alreadyCounted: false });
+    const raised = await everything();
+    expect((await exchange(transfer, { ...plain(solana), alreadyCounted: false }).expect(200)).body).toEqual(unflagged.body);
+    expect(await everything()).toEqual(raised);
+    expect(await balances()).toEqual({ Solana: 70_000 });
+  });
+
+  it("every change keeps one transfer counted once: the flag, the amount and the target, in each direction", async () => {
+    const { solana, transfer } = await raisedByHand();
+    const deposit = await balance("Депозит", 1_000_000, "UAH");
+    await startWallet(50_000);
+    const was = { Solana: 60_000, Депозит: 1_000_000 };
+    const step = async (body: object, balancesNow: Record<string, number>, walletNow: number, exchangeTo: object) => {
+      const r = await exchange(transfer, body).expect(200);
+      expect(r.body.exchangeTo, JSON.stringify(body)).toMatchObject(exchangeTo);
+      expect(await balances(), JSON.stringify(body)).toEqual(balancesNow);
+      expect(await wallet(), JSON.stringify(body)).toBe(walletNow);
+      expect(await spentToday(), JSON.stringify(body)).toBe(0);
+      expect(await kept()).toHaveLength(1);
+    };
+    // new, «уже учтено»
+    await step(flagged(solana), was, 50_000, { alreadyCounted: true, received: 10_000 });
+    // true → false: the amount is added now
+    await step(plain(solana), { ...was, Solana: 70_000 }, 50_000, { alreadyCounted: false });
+    // false → true: the earlier addition is taken back
+    await step(flagged(solana), was, 50_000, { alreadyCounted: true });
+    // another amount, both «уже учтено»: only the record changes
+    await step(flagged(solana, 9_000), was, 50_000, { alreadyCounted: true, received: 9_000 });
+    // true → false with another amount
+    await step(plain(solana, 8_000), { ...was, Solana: 68_000 }, 50_000, { alreadyCounted: false, received: 8_000 });
+    // false → true with another amount
+    await step(flagged(solana, 9_000), was, 50_000, { alreadyCounted: true, received: 9_000 });
+    // another balance from one «уже учтено»: nothing leaves the first, the second gets its amount
+    await step({ target: "manual", balanceId: deposit, received: 400_000 }, { ...was, Депозит: 1_400_000 }, 50_000, { name: "Депозит", alreadyCounted: false });
+    // another balance, the new one «уже учтено»: the first gives back what it got, the second gets nothing
+    await step(flagged(solana), was, 50_000, { name: "Solana", alreadyCounted: true });
+    // another balance, both «уже учтено»
+    await step({ target: "manual", balanceId: deposit, received: 400_000, alreadyCounted: true }, was, 50_000, { name: "Депозит", alreadyCounted: true });
+    // to cash from one «уже учтено»: the wallet grows, no balance moves
+    await step({ target: "cash", received: 400_000 }, was, 450_000, { target: "cash", alreadyCounted: false });
+    // from cash to a balance «уже учтено»: the wallet gives the cash back, the balance gets nothing
+    await step(flagged(solana), was, 50_000, { name: "Solana", alreadyCounted: true });
+    // counted → cash → counted, as before this task
+    await step(plain(solana), { ...was, Solana: 70_000 }, 50_000, { alreadyCounted: false });
+    await step({ target: "cash", received: 400_000 }, was, 450_000, { target: "cash" });
+    await step(flagged(solana), was, 50_000, { alreadyCounted: true });
+
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual(was);
+    expect(await wallet()).toBe(50_000);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("recorded «уже учтено», the balance re-entered in another currency, then said not to be counted: the amount is added, and an undo takes off exactly it", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await exchange(transfer, flagged(solana)).expect(200);
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 2_400_000, currency: "UAH" }).expect(200);
+    // The exchange added nothing before, so nothing of this transfer is in the hand's figure by the exchange's doing.
+    const r = await exchange(transfer, plain(solana, 400_000)).expect(200);
+    expect(r.body.exchangeTo).toMatchObject({ received: 400_000, currency: "UAH", alreadyCounted: false });
+    expect(await balances()).toEqual({ Solana: 2_800_000 });
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_400_000 });
+  });
+
+  it("a deleted balance leaves the record; an undo gives the row back", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await exchange(transfer, flagged(solana)).expect(200);
+    await api.del(`/plan/manual-balances/${solana}`).expect(200);
+    expect((await row(transfer)).exchangeTo).toEqual({ target: "manual", balanceId: null, name: "Solana", received: 10_000, currency: "USD", counted: false, alreadyCounted: true });
+    expect((await undo(transfer).expect(200)).body).toMatchObject({ type: "person_transfer", exchangeTo: null });
+  });
+
+  it("cash cannot be «уже учтено»: the wallet is the sum of its changes — refused, and nothing changes", async () => {
+    const { solana, transfer } = await raisedByHand();
+    await startWallet(50_000);
+    await refix();
+    const was = await everything();
+    await exchange(transfer, { target: "cash", received: 400_000, alreadyCounted: true }).expect(422);
+    expect(await everything()).toEqual(was);
+    // Neither over an exchange that stands.
+    await exchange(transfer, flagged(solana)).expect(200);
+    const stands = await everything();
+    await exchange(transfer, { target: "cash", received: 400_000, alreadyCounted: true }).expect(422);
+    expect(await everything()).toEqual(stands);
+    // `false` is the cash exchange there always was.
+    await exchange(transfer, { target: "cash", received: 400_000, alreadyCounted: false }).expect(200);
+    expect(await wallet()).toBe(450_000);
+    // The database refuses it too.
+    await expect(ds.query(`UPDATE transfer_exchanges SET already_counted = true`)).rejects.toThrow();
+  });
+
+  it("the flag is a boolean or absent", async () => {
+    const { solana, transfer } = await raisedByHand();
+    for (const alreadyCounted of ["true", 1, 0, null, "да"]) {
+      expect((await exchange(transfer, { ...plain(solana), alreadyCounted })).status, JSON.stringify(alreadyCounted)).toBe(400);
+    }
+    expect(await kept()).toEqual([]);
+    expect(await balances()).toEqual({ Solana: 60_000 });
+  });
+
+  it("with and without the flag, and an undo, at the same moment: no request fails and the balance holds exactly what the record that stands added", async () => {
+    const { solana, transfer } = await raisedByHand();
+    for (let i = 0; i < 16; i++) {
+      const sent = [exchange(transfer, flagged(solana)), exchange(transfer, plain(solana)), exchange(transfer, plain(solana, 9_000)), undo(transfer)];
+      const done = await Promise.all(i % 2 === 0 ? sent : sent.reverse());
+      expect(done.map((r) => r.status), `round ${i}`).toEqual([200, 200, 200, 200]);
+      const now = (await kept()) as { received: number; flag: boolean }[];
+      expect(now.length, `round ${i}`).toBeLessThanOrEqual(1);
+      const added = now[0] && !now[0].flag ? now[0].received : 0;
+      expect(await balances(), `round ${i}: ${JSON.stringify(now)}`).toEqual({ Solana: 60_000 + added });
+      await undo(transfer).expect(200);
+      expect(await balances(), `round ${i}`).toEqual({ Solana: 60_000 });
+    }
+  });
+
+  it("a balance deleted while a record «уже учтено» is moved into or out of it", async () => {
+    const { solana, transfer } = await raisedByHand();
+    for (let i = 0; i < 16; i++) {
+      const deposit = await balance(`Deposit ${i}`, 0, "UAH");
+      await exchange(transfer, { target: "manual", balanceId: i % 2 === 0 ? deposit : solana, received: 10_000, alreadyCounted: i % 4 < 2 }).expect(200);
+      const [put, del] = await Promise.all([
+        exchange(transfer, { target: "manual", balanceId: i % 2 === 0 ? solana : deposit, received: 10_000 + i, alreadyCounted: i % 4 >= 2 }),
+        api.del(`/plan/manual-balances/${deposit}`),
+      ]);
+      expect([200, 422], `round ${i}: ${JSON.stringify(put.body)}`).toContain(put.status);
+      expect(del.status, `round ${i}: ${JSON.stringify(del.body)}`).toBe(200);
+      await undo(transfer).expect(200);
+      expect(await balances(), `round ${i}`).toEqual({ Solana: 60_000 });
+    }
   });
 });
 
