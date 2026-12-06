@@ -855,7 +855,7 @@ export const exchangeInput = z
   });
 export type ExchangeInput = z.infer<typeof exchangeInput>;
 
-/** An exchanged transfer's other side (task О1), for a row like «Обмен · Solana  ₴4,000 → $100». */
+/** An exchanged transfer's other side (task О1), for a row like «Обмен · Solana  4 000 ₴ → 100 $». */
 export interface TransferExchangeDto {
   target: ExchangeTarget;
   /** The balance kept by hand it went to; null for cash, and when that balance was deleted since. */

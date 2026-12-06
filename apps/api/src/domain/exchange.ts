@@ -102,11 +102,27 @@ export interface ExchangeFacts {
  * The request asks for the exchange already kept: nothing is done, so a repeated request never adds twice. The request
  * names a target and an amount, no currency, so the currency is not compared: an exchange keeps the currency it was
  * made in even after its balance was re-entered in another one, and the same request again still adds nothing.
- * Another amount is then a new exchange into the balance as it is now (exchangeTakeBack leaves the re-entered
- * balance alone, and the new amount is added in its currency of now).
+ * Another amount is then recorded in the balance's currency of now, and adds nothing either (exchangeAdds).
  */
 export function sameExchange(kept: ExchangeFacts, asked: ExchangeFacts): boolean {
   return kept.target === asked.target && kept.balanceId === asked.balanceId && kept.received === asked.received;
+}
+
+/**
+ * What a new or changed exchange adds to the balance kept by hand it names (`kept`: the exchange it replaces, null
+ * for none; what that one added is taken back separately, exchangeTakeBack). Cash adds to no balance: the wallet is
+ * the sum of its changes.
+ *
+ * One exchange adds its amount once. The rare case: the SAME balance was re-entered in another currency since the
+ * kept exchange. The figure entered by hand then already holds what the transfer brought, and the earlier amount
+ * cannot be taken back from it (other units), so adding the new amount would count the one transfer twice. Nothing is
+ * added: the exchange is only recorded anew, in the balance's currency of now, and a later undo takes off exactly
+ * that recorded amount. The difference between the new amount and what the earlier one was worth is not applied.
+ */
+export function exchangeAdds(kept: ExchangeFacts | null, asked: ExchangeFacts): Minor {
+  if (asked.target !== "manual") return 0;
+  const reEntered = kept !== null && kept.target === "manual" && kept.balanceId === asked.balanceId && kept.currency !== asked.currency;
+  return reEntered ? 0 : asked.received;
 }
 
 /**

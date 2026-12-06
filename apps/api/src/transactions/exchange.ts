@@ -7,6 +7,10 @@ import { type ExchangeFacts, type ExchangeTarget, exchangeTakeBack, raisedBalanc
  * row as the exchange found it, so that changing or undoing it takes back what it added and puts the row back.
  * Everything here runs in the caller's transaction, after the caller has locked the transfer's row; the caller fixes
  * the day afresh. The figures are domain/exchange.ts.
+ *
+ * Locks, in one order everywhere: the transfer's row, then the balances kept by hand (by id), then the exchange's
+ * row (lockExchange). Deleting a balance takes the balance and then, through the foreign key, the exchanges that
+ * name it — the same order, so it never waits in a ring with a change of an exchange.
  */
 
 /** The cash wallet's name as a target, as «Сегодня» names it among the places money lies. */
@@ -56,22 +60,33 @@ export const exchangeToColumnSql = (t = "t"): string =>
      FROM transfer_exchanges ex LEFT JOIN manual_balances b ON b.id = ex.manual_balance_id
     WHERE ex.transaction_id = ${t}.id) AS exchange_to`;
 
-/** The transfer's exchange, locked; null when it is none. */
-export async function keptExchange(m: EntityManager, id: number): Promise<KeptExchange | null> {
+async function readExchange(m: EntityManager, id: number, lock: boolean): Promise<KeptExchange | null> {
   const r = (
     await m.query(
       `SELECT target_kind AS target, manual_balance_id AS "balanceId", target_name AS name, received::float8 AS received, currency,
               type_before AS "typeBefore", category_before AS "categoryBefore", type_source_before AS "typeSourceBefore",
               owner_rule_id_before AS "ownerRuleIdBefore", needs_label_before AS "needsLabelBefore", last_rule_id_before AS "lastRuleIdBefore"
-         FROM transfer_exchanges WHERE transaction_id = $1 FOR UPDATE`,
+         FROM transfer_exchanges WHERE transaction_id = $1${lock ? " FOR UPDATE" : ""}`,
       [id],
     )
   )[0] as KeptExchange | undefined;
   return r ?? null;
 }
 
+/**
+ * The transfer's exchange, locked, null when it is none — after the balance it names and the balances in `also`
+ * (the one a change is about to name) are locked, in id order. The caller holds the transfer's row, so nothing but a
+ * deleted balance can change the exchange between the look for its balance and the lock: the exchange is then read
+ * again and names no balance.
+ */
+export async function lockExchange(m: EntityManager, id: number, also: readonly (number | null | undefined)[] = []): Promise<KeptExchange | null> {
+  const seen = await readExchange(m, id, false);
+  await lockBalances(m, [seen?.balanceId, ...also]);
+  return readExchange(m, id, true);
+}
+
 /** Locks the balances an exchange and its replacement touch, in one order, so two changes never wait on each other. */
-export async function lockBalances(m: EntityManager, ids: readonly (number | null | undefined)[]): Promise<void> {
+async function lockBalances(m: EntityManager, ids: readonly (number | null | undefined)[]): Promise<void> {
   const known = [...new Set(ids.filter((x): x is number => typeof x === "number"))];
   if (known.length > 0) await m.query(`SELECT id FROM manual_balances WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [known]);
 }
@@ -130,7 +145,7 @@ export async function isExchanged(m: EntityManager, id: number): Promise<boolean
  * same order everywhere, so the two never wait on each other.
  */
 export async function dropExchange(m: EntityManager, id: number): Promise<boolean> {
-  const kept = await keptExchange(m, id);
+  const kept = await lockExchange(m, id);
   if (!kept) return false;
   await takeBack(m, kept);
   await m.query(`DELETE FROM transfer_exchanges WHERE transaction_id = $1`, [id]);

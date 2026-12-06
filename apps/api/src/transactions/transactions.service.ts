@@ -282,7 +282,9 @@ export class TransactionsService {
    * out of applyToSimilar (scopeWhere). A category alone leaves the exchange as it is, and with applyToSimilar it
    * reaches the counterparty's other rows but stores no rule and marks the exchanged row with none: the type the rule
    * would carry is the one an exchange is stored with, which says nothing about the counterparty.
-   * The edited row is locked first, before anything else is: the order ExchangeService locks in.
+   * Locks: the rows the edit will change are locked first, before anything else is (lockScope) — the edited row
+   * alone, or with applyToSimilar every row of the scope in id order, after the turn among bulk changes is taken
+   * (bulkTurn). ExchangeService locks its one row first too, so neither waits on the other in a ring.
    */
   async edit(id: number, p: TransactionPatch): Promise<TransactionEditDto> {
     const base = (
@@ -302,7 +304,9 @@ export class TransactionsService {
     if (p.applyToSimilar && !ruleType) throw new UnprocessableEntityException("the row has no type to make a rule from");
 
     const changed = await this.ds.transaction(async (m) => {
-      await m.query(`SELECT 1 FROM transactions WHERE id = $1 FOR UPDATE`, [id]);
+      const scope = p.applyToSimilar ? similarScope(id, base, ruleType!) : { id };
+      if (p.applyToSimilar) await bulkTurn(m);
+      const locked = await lockScope(m, scope);
       // Only a live category: an unknown or deleted one is refused (В5).
       if (p.category !== undefined) await requireLiveCategory(m, p.category);
       let ids = [id];
@@ -318,10 +322,11 @@ export class TransactionsService {
             ruleId = await this.saveRule(m, rule.kind, rule.value, ruleType, p.category ?? null, null, base.amount < 0 ? "out" : "in");
           }
         }
-        const scope = p.applyToSimilar ? similarScope(id, base, ruleType!) : { id };
-        const undone = p.type ? await this.undoCashAnswers(m, scope, p.type) : false;
+        // The exchange is ended before a cash answer is undone: undoing an answer gives the row its earlier type, which
+        // the database refuses while the exchange stands (migration 0045).
         const unexchanged = p.type ? await dropExchange(m, id) : false;
-        ids = await this.apply(m, scope, p.type ?? null, p.category ?? null, ruleId);
+        const undone = p.type ? await this.undoCashAnswers(m, scope, p.type) : false;
+        ids = await this.apply(m, scope, locked, p.type ?? null, p.category ?? null, ruleId);
         const freed = p.type ? await this.plan.unsettle(m, ids, p.type) : null;
         if (undone || freed || unexchanged) await this.limit.invalidate(freed ?? (unexchanged ? "exchange" : "cash"), m);
       }
@@ -389,9 +394,12 @@ export class TransactionsService {
    * before. The limit follows by itself, it is computed from types.
    * A transfer that is an exchange (О1) is never given back: it is no spending while its exchange stands, whatever
    * rule its mark names.
+   * It takes the turn among bulk changes first (bulkTurn): an edit with applyToSimilar holds rows and then replaces
+   * this rule, while this holds the rule and then changes rows.
    */
   async deleteRule(id: number): Promise<{ updated: number }> {
     const ids = await this.ds.transaction(async (m) => {
+      await bulkTurn(m);
       const rule = (await m.query(`SELECT ${RULE_COLUMNS} FROM rules WHERE id=$1 FOR UPDATE`, [id]))[0] as StoredRule | undefined;
       if (!rule) throw new NotFoundException("rule not found");
       await m.query(`DELETE FROM rules WHERE id=$1`, [id]);
@@ -404,10 +412,16 @@ export class TransactionsService {
         [rule.type, id],
       );
       const under = rowsUnder(rule, rows).map((r) => r.id);
-      if (under.length > 0) {
-        await m.query(`UPDATE transactions SET type_source = NULL, owner_rule_id = NULL WHERE id = ANY($1::int[])`, [under]);
-      }
-      return under;
+      if (under.length === 0) return under;
+      // Locked first, in id order, so an exchange being made of one of them finishes and is seen by the next
+      // statement, which leaves that row alone.
+      await m.query(`SELECT id FROM transactions WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [under]);
+      const given = (await m.query(
+        `UPDATE transactions SET type_source = NULL, owner_rule_id = NULL
+          WHERE id = ANY($1::int[]) AND NOT ${exchangedSql("transactions")} RETURNING id`,
+        [under],
+      )) as [{ id: number }[], number];
+      return given[0].map((r) => r.id);
     });
     await this.reclassify.reclassifyIds(ids);
     return { updated: ids.length };
@@ -418,6 +432,7 @@ export class TransactionsService {
    * account number when known, so that transfers with only a bank text follow it too. A later answer
    * replaces an earlier one. A transfer the owner said was an exchange (О1) is not the recipient's to retype: it
    * keeps its exchange whatever the answer becomes.
+   * Locks as an edit with applyToSimilar: the turn among bulk changes, then the recipient's rows in id order.
    */
   async labelRecipient(counterKey: string, label: RecipientLabelName): Promise<RecipientLabelResultDto> {
     const sample = (
@@ -431,12 +446,15 @@ export class TransactionsService {
     const rule = ruleFor(sample);
     const type = LABEL_TYPE[label];
     const changed = await this.ds.transaction(async (m) => {
+      const scope: Scope = { key: counterKey, relabel: true };
+      await bulkTurn(m);
+      const locked = await lockScope(m, scope);
       let ruleId: number | null = null;
       if (rule.kind === "iban" || !isWeakRuleValue(rule.value)) {
         await this.dropNameAnswer(m, sample);
         ruleId = await this.saveRule(m, rule.kind === "merchant" ? "recipient" : rule.kind, rule.value, type, null, label, "out");
       }
-      const ids = await this.apply(m, { key: counterKey, relabel: true }, type, null, ruleId);
+      const ids = await this.apply(m, scope, locked, type, null, ruleId);
       const freed = await this.plan.unsettle(m, ids, type);
       if (freed) await this.limit.invalidate(freed, m);
       return ids;
@@ -482,10 +500,19 @@ export class TransactionsService {
   /**
    * The owner's change to the rows of `scope`. `ruleId`: the rule it is made through, marked on every row so
    * that deleting the rule gives them back; null for a change by hand alone, which deleting no rule undoes (Б36).
+   * `locked`: the rows lockScope gave. Only they are changed, and only those still in the scope now: a row that
+   * became an exchange while this waited for its lock is seen as one here and left alone.
    */
-  private async apply(m: EntityManager, scope: Scope, type: TxType | null, category: string | null, ruleId: number | null): Promise<number[]> {
-    const { where, args: scopeArgs } = scopeWhere(scope, 5);
-    const args: unknown[] = [type, category, type ? typeCategory(type) : null, ruleId, ...scopeArgs];
+  private async apply(
+    m: EntityManager,
+    scope: Scope,
+    locked: readonly number[],
+    type: TxType | null,
+    category: string | null,
+    ruleId: number | null,
+  ): Promise<number[]> {
+    const { where, args: scopeArgs } = scopeWhere(scope, 6);
+    const args: unknown[] = [type, category, type ? typeCategory(type) : null, ruleId, locked, ...scopeArgs];
     const rows: { id: number }[] = await m.query(
       `WITH u AS (UPDATE transactions SET
          category = CASE
@@ -495,7 +522,7 @@ export class TransactionsService {
            ELSE $3 END,
          type = COALESCE($1::text, transactions.type), type_source = 'owner',
          owner_rule_id = CASE WHEN ${exchangedSql("transactions")} THEN NULL ELSE $4::int END, needs_label = false
-       FROM transactions t WHERE transactions.id = t.id AND ${where} RETURNING transactions.id AS id)
+       FROM transactions t WHERE transactions.id = t.id AND t.id = ANY($5::int[]) AND ${where} RETURNING transactions.id AS id)
        SELECT id FROM u`,
       args,
     );
@@ -569,6 +596,28 @@ export class TransactionsService {
 }
 
 type Scope = { id: number } | { key: string; relabel?: boolean; sign?: number; keepId?: number; type?: string };
+
+/**
+ * Changes that reach many rows at once — an edit with applyToSimilar, an answer about a recipient, a deleted rule —
+ * go one at a time, for the length of their transaction. They take rows and rules in different orders (an edit holds
+ * its rows and then replaces the rule; a deleted rule holds the rule and then gives back its rows), so two of them
+ * side by side could each wait for the other. An edit of one row and ExchangeService hold a single row of
+ * transactions and do not take a turn.
+ */
+async function bulkTurn(m: EntityManager): Promise<void> {
+  await m.query(`SELECT pg_advisory_xact_lock(hashtext('transactions_bulk_change'))`);
+}
+
+/**
+ * Locks the rows of `scope` in id order and gives their ids, before anything is changed: whoever else holds one of
+ * them (ExchangeService, an edit of that one row) finishes first, and what it did is seen by every later statement.
+ * The rows are the scope's as this statement saw them; apply changes only those of them still in the scope.
+ */
+async function lockScope(m: EntityManager, scope: Scope): Promise<number[]> {
+  const { where, args } = scopeWhere(scope, 1);
+  const rows: { id: number }[] = await m.query(`SELECT t.id ${FROM} WHERE ${where} ORDER BY t.id FOR UPDATE OF t`, args);
+  return rows.map((r) => r.id);
+}
 
 /** Rows of the same counterparty and direction; their withdrawals only if the new type is a withdrawal. */
 const similarScope = (id: number, base: { amount: number; counter_key: string }, type: string): Scope => ({

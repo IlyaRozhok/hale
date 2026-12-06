@@ -405,20 +405,37 @@ describe("a balance changed by hand after the exchange", () => {
     expect((await row(transfer)).type).toBe("person_transfer");
   });
 
-  it("the same request after the balance was re-entered in another currency adds nothing; another amount is then counted in the balance's currency of now", async () => {
+  it("the same request after the balance was re-entered in another currency adds nothing; another amount is recorded in the balance's currency of now and still adds nothing", async () => {
     const { transfer, solana } = await exchanged();
     await api.patch(`/plan/manual-balances/${solana}`, { amount: 2_400_000, currency: "UAH" }).expect(200);
+    await refix();
     const same = await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
     expect(await balances()).toEqual({ Solana: 2_400_000 });
     // The exchange is still the one made in dollars.
     expect(same.body.exchangeTo).toMatchObject({ received: 10_000, currency: "USD" });
+    const before = await day();
 
-    // A changed amount is a new exchange into the balance as it is now: the old dollars are not taken off hryvnias.
+    // A changed amount: the 24,000 hryvnias entered by hand already hold what this transfer brought, and the old
+    // dollars cannot be taken off hryvnias. The exchange is recorded anew and the balance is not raised a second time.
     const changed = await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 }).expect(200);
-    expect(changed.body.exchangeTo).toMatchObject({ received: 400_000, currency: "UAH" });
-    expect(await balances()).toEqual({ Solana: 2_800_000 });
-    await undo(transfer).expect(200);
+    expect(changed.body.exchangeTo).toMatchObject({ received: 400_000, currency: "UAH", counted: true });
     expect(await balances()).toEqual({ Solana: 2_400_000 });
+    expect(await day()).toEqual(before);
+    // From here it is an exchange in the balance's currency like any other: another amount moves the difference,
+    // and an undo takes off exactly what is recorded.
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 500_000 }).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_500_000 });
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_000_000 });
+  });
+
+  it("re-entered in another currency, a changed amount, then an undo: exactly the recorded amount leaves", async () => {
+    const { transfer, solana } = await exchanged();
+    await api.patch(`/plan/manual-balances/${solana}`, { amount: 2_400_000, currency: "UAH" }).expect(200);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 400_000 }).expect(200);
+    await undo(transfer).expect(200);
+    expect(await balances()).toEqual({ Solana: 2_000_000 });
+    expect((await row(transfer)).exchangeTo).toBeNull();
   });
 
   it("a balance re-entered in another currency is left alone by an undo", async () => {
@@ -561,6 +578,38 @@ describe("«Это мой счёт» and the answer about the recipient", () => 
     await api.patch(`/transactions/${second}`, { category: "cafe" }).expect(200);
     expect(await row(second)).toMatchObject({ type: "own_transfer", exchangeTo: { name: "Solana" } });
     expect(await balances()).toEqual({ Solana: 60_000 });
+  });
+
+  it("a type given by hand to an exchanged transfer that carries a kept «не USDC» answer ends the exchange and the answer, with no error", async () => {
+    const { card, solana } = await ownersDay();
+    const transfer = await p2p(card);
+    // The app asks «Это вывод с Binance?» only about incoming rows; the route itself takes any row.
+    await api.post(`/plan/transactions/${transfer}/not-usdc`).expect(201);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await ensure();
+
+    const edited = await api.patch(`/transactions/${transfer}`, { type: "person_transfer" }).expect(200);
+    expect(edited.body.transaction).toMatchObject({ type: "person_transfer", inLimit: true, exchangeTo: null });
+    expect(await balances()).toEqual({ Solana: 50_000 });
+    expect(await ds.query(`SELECT count(*)::int AS n FROM transfer_exchanges`)).toEqual([{ n: 0 }]);
+    expect(await ds.query(`SELECT count(*)::int AS n FROM cash_answers`)).toEqual([{ n: 0 }]);
+    expect(await spentToday()).toBe(400_000);
+  });
+
+  it("the same answer given while the transfer is an exchange: an undo of the exchange leaves the row a transfer again, and a type by hand ends the exchange", async () => {
+    const { card, solana } = await ownersDay();
+    const transfer = await p2p(card);
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await api.post(`/plan/transactions/${transfer}/not-usdc`).expect(201);
+    expect(await row(transfer)).toMatchObject({ type: "own_transfer", inLimit: false, exchangeTo: { name: "Solana" } });
+    await undo(transfer).expect(200);
+    expect(await row(transfer)).toMatchObject({ type: "person_transfer", exchangeTo: null });
+    expect(await balances()).toEqual({ Solana: 50_000 });
+
+    await exchange(transfer, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+    await api.patch(`/transactions/${transfer}`, { type: "spend" }).expect(200);
+    expect(await row(transfer)).toMatchObject({ type: "spend", inLimit: true, exchangeTo: null });
+    expect(await balances()).toEqual({ Solana: 50_000 });
   });
 
   it("a transfer to «my card at another bank» answered «снял наличными»: the exchange replaces that cash for this one transfer, and an undo gives it back", async () => {
@@ -724,6 +773,121 @@ describe("the invariant: an exchanged transfer is never spending", () => {
       await api.patch(`/transactions/${transfer}`, { type: "person_transfer" }).expect(200);
       expect(await balances()).toEqual({ Solana: 50_000 });
     }
+  });
+
+  /**
+   * Requests that each change many rows of one counterparty, sent at the same moment. No request fails with a
+   * deadlock, and the rows end as one of the two requests alone would leave them.
+   */
+  describe("bulk changes at the same moment", () => {
+    const ROUNDS = 16;
+    const types = async (...ids: number[]) => Promise.all(ids.map(async (id) => (await stored(id)).type));
+    async function twoToOneSeller(): Promise<{ a: number; b: number; solana: number; key: string }> {
+      const { card, solana } = await ownersDay();
+      const a = await p2p(card, { date: YESTERDAY });
+      const b = await p2p(card);
+      return { a, b, solana, key: (await row(b)).counterKey };
+    }
+
+    it("«применить ко всем похожим» from two rows of one counterparty", async () => {
+      const { a, b } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        const [ta, tb] = i % 2 === 0 ? ["spend", "person_transfer"] : ["own_transfer", "spend"];
+        const [pa, pb] = await Promise.all([
+          api.patch(`/transactions/${a}`, { type: ta, applyToSimilar: true }),
+          api.patch(`/transactions/${b}`, { type: tb, applyToSimilar: true }),
+        ]);
+        expect([pa.status, pb.status], `round ${i}: ${JSON.stringify([pa.body, pb.body])}`).toEqual([200, 200]);
+        // Whichever came last gave both rows its type, and its rule is the one that stands.
+        const [typeA, typeB] = await types(a, b);
+        expect(typeA, `round ${i}`).toBe(typeB);
+        expect([ta, tb]).toContain(typeA);
+        const rules = (await ds.query(`SELECT id, type FROM rules`)) as { id: number; type: string }[];
+        expect(rules.map((r) => r.type), `round ${i}`).toEqual([typeA]);
+        for (const id of [a, b]) expect(await stored(id), `round ${i}`).toMatchObject({ type_source: "owner", owner_rule_id: rules[0]!.id });
+      }
+    });
+
+    it("an answer about the recipient and «применить ко всем похожим» from one of the recipient's rows", async () => {
+      const { a, b, key } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        const [label, labelType] = i % 2 === 0 ? ["service", "spend"] : ["one_off", "person_transfer"];
+        const type = i % 2 === 0 ? "person_transfer" : "own_transfer";
+        const [answer, patch] = await Promise.all([
+          api.post("/recipients/label", { counterKey: key, label }),
+          api.patch(`/transactions/${b}`, { type, applyToSimilar: true }),
+        ]);
+        expect([answer.status, patch.status], `round ${i}: ${JSON.stringify([answer.body, patch.body])}`).toEqual([201, 200]);
+        const [typeA, typeB] = await types(a, b);
+        expect(typeA, `round ${i}`).toBe(typeB);
+        expect([labelType, type]).toContain(typeA);
+      }
+    });
+
+    it("a rule deleted and «применить ко всем похожим» replacing that rule", async () => {
+      const { a, b } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        await api.patch(`/transactions/${a}`, { type: "own_transfer", applyToSimilar: true }).expect(200);
+        const rule = (await rulesNow())[0]!.id;
+        const type = i % 2 === 0 ? "spend" : "person_transfer";
+        const [del, patch] = await Promise.all([api.del(`/rules/${rule}`), api.patch(`/transactions/${b}`, { type, applyToSimilar: true })]);
+        // The rule is gone already when the edit replaced it first: that is a plain 404, never a failure.
+        expect([200, 404], `round ${i}: ${JSON.stringify(del.body)}`).toContain(del.status);
+        expect(patch.status, `round ${i}: ${JSON.stringify(patch.body)}`).toBe(200);
+        expect(await types(a, b), `round ${i}`).toEqual([type, type]);
+        expect(await stored(b)).toMatchObject({ type_source: "owner" });
+      }
+    });
+
+    it("an exchange of one row, and «применить ко всем похожим» from another row or an answer about the recipient: the exchange stands and neither request fails", async () => {
+      const { a, b, solana, key } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        const bulk =
+          i % 2 === 0
+            ? api.patch(`/transactions/${a}`, { type: i % 4 === 0 ? "own_transfer" : "person_transfer", applyToSimilar: true })
+            : api.post("/recipients/label", { counterKey: key, label: i % 4 === 1 ? "own_account" : "one_off" });
+        const [put, other] = await Promise.all([exchange(b, { target: "manual", balanceId: solana, received: 10_000 }), bulk]);
+        expect([put.status, other.status], `round ${i}: ${JSON.stringify([put.body, other.body])}`).toEqual([200, i % 2 === 0 ? 200 : 201]);
+        expect(await stored(b)).toMatchObject({ type: "own_transfer", type_source: "owner" });
+        expect(await ds.query(`SELECT count(*)::int AS n FROM transfer_exchanges WHERE transaction_id=$1`, [b])).toEqual([{ n: 1 }]);
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 60_000 });
+        await undo(b).expect(200);
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 50_000 });
+      }
+    });
+
+    it("an exchange of a row, and the rule that row is under deleted: the exchange stands and neither request fails", async () => {
+      const { a, b, solana } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        await api.patch(`/transactions/${a}`, { type: "own_transfer", applyToSimilar: true }).expect(200);
+        const rule = (await rulesNow())[0]!.id;
+        const [put, del] = await Promise.all([exchange(b, { target: "manual", balanceId: solana, received: 10_000 }), api.del(`/rules/${rule}`)]);
+        expect([put.status, del.status], `round ${i}: ${JSON.stringify([put.body, del.body])}`).toEqual([200, 200]);
+        expect(await stored(b)).toMatchObject({ type: "own_transfer", type_source: "owner" });
+        expect(await row(b)).toMatchObject({ inLimit: false, exchangeTo: { name: "Solana" } });
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 60_000 });
+        await undo(b).expect(200);
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 50_000 });
+      }
+    });
+
+    it("a balance deleted while an exchange is moved into or out of it", async () => {
+      const { b, solana } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        const deposit = await balance(`Deposit ${i}`, 0, "UAH");
+        await exchange(b, { target: "manual", balanceId: i % 2 === 0 ? deposit : solana, received: 10_000 }).expect(200);
+        const [put, del] = await Promise.all([
+          exchange(b, { target: "manual", balanceId: i % 2 === 0 ? solana : deposit, received: 10_000 + i }),
+          api.del(`/plan/manual-balances/${deposit}`),
+        ]);
+        // Moved into a balance that was deleted first: refused, as for any balance that does not exist.
+        expect([200, 422], `round ${i}: ${JSON.stringify(put.body)}`).toContain(put.status);
+        expect(del.status, `round ${i}: ${JSON.stringify(del.body)}`).toBe(200);
+        expect(await stored(b)).toMatchObject({ type: "own_transfer", type_source: "owner" });
+        await undo(b).expect(200);
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 50_000 });
+      }
+    });
   });
 });
 

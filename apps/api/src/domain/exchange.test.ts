@@ -3,6 +3,7 @@ import {
   EXCHANGE_STORED_TYPE,
   type ExchangeRow,
   exchangeRefusal,
+  exchangeAdds,
   exchangeTakeBack,
   exchangeWalletCash,
   raisedBalance,
@@ -152,6 +153,32 @@ describe("the same request twice", () => {
     expect(sameExchange(kept, { target: "cash", balanceId: null, received: 10_000, currency: "UAH" })).toBe(false);
     // The balance it went to was deleted since: asking for it again is a new exchange.
     expect(sameExchange({ ...kept, balanceId: null }, kept)).toBe(false);
+  });
+});
+
+describe("what an exchange adds to its balance: the amount, once", () => {
+  const kept = { target: "manual" as const, balanceId: 3, received: 10_000, currency: "USD" };
+
+  it("a new exchange adds what came; cash adds nothing to any balance", () => {
+    expect(exchangeAdds(null, kept)).toBe(10_000);
+    expect(exchangeAdds(null, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(0);
+    expect(exchangeAdds(kept, { target: "cash", balanceId: null, received: 150_000, currency: "UAH" })).toBe(0);
+  });
+
+  it("another amount or another balance adds the new amount (the earlier one was taken back)", () => {
+    expect(exchangeAdds(kept, { ...kept, received: 9_000 })).toBe(9_000);
+    expect(exchangeAdds(kept, { ...kept, balanceId: 4, currency: "UAH", received: 400_000 })).toBe(400_000);
+    expect(exchangeAdds({ target: "cash", balanceId: null, received: 150_000, currency: "UAH" }, kept)).toBe(10_000);
+    // The balance it went to was deleted since: the one asked for now is another balance.
+    expect(exchangeAdds({ ...kept, balanceId: null }, kept)).toBe(10_000);
+  });
+
+  it("the same balance, re-entered in another currency since: nothing is added — the figure entered by hand already holds this exchange", () => {
+    // $100 went into the balance; it was then re-entered as 24,000 hryvnias. The earlier $100 cannot be taken back
+    // from hryvnias (exchangeTakeBack), so a new amount added on top would count the one transfer twice.
+    expect(exchangeTakeBack({ amount: 2_400_000, currency: "UAH" }, kept)).toEqual({ next: 2_400_000, taken: 0 });
+    expect(exchangeAdds(kept, { ...kept, received: 400_000, currency: "UAH" })).toBe(0);
+    expect(exchangeAdds(kept, { ...kept, received: 10_000, currency: "UAH" })).toBe(0);
   });
 });
 

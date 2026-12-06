@@ -8,6 +8,7 @@ import {
   EXCHANGE_STORED_TYPE,
   type ExchangeFacts,
   type ExchangeRefusal,
+  exchangeAdds,
   exchangeRefusal,
   restoresExactly,
   sameExchange,
@@ -15,7 +16,7 @@ import {
 import type { AccountKind } from "../domain/ledger";
 import { Clock } from "../time/clock";
 import { LimitService } from "../today/limit.service";
-import { CASH_TARGET_NAME, type RowBefore, keepExchange, keptExchange, lockBalances, raiseBalance, retargetExchange, takeBack } from "./exchange";
+import { CASH_TARGET_NAME, type RowBefore, keepExchange, lockExchange, raiseBalance, retargetExchange, takeBack } from "./exchange";
 import { ReclassifyService } from "./reclassify.service";
 import { TransactionsService } from "./transactions.service";
 
@@ -52,8 +53,9 @@ interface LockedRow extends RowBefore {
  * own transfer typed by the owner BEFORE its exchange is kept, and its exchange is forgotten BEFORE the row is given
  * back its earlier type — the database refuses the other order (migration 0045).
  *
- * Locks: the transfer's row first, then the balances, then the exchange. TransactionsService.edit takes the
- * transfer's row first too.
+ * Locks: the transfer's row first, then the balances (by id), then the exchange (lockExchange).
+ * TransactionsService.edit takes the transfer's row first too, and ends an exchange in the same order. Deleting a
+ * balance takes the balance and then the exchanges that name it, which is the same order again.
  *
  * Every change here fixes the day afresh in the same transaction (LimitService), whatever the target: a balance set
  * aside does not move the limit, but the day's row of all the money (К1) is written by the same fixing, and the
@@ -72,7 +74,8 @@ export class ExchangeService {
   /**
    * Makes the transfer an exchange, or gives its exchange another target or amount: what the earlier one added is
    * taken back first (takeBack), then the new one is added. The same request again changes nothing, so a repeated
-   * request never adds twice.
+   * request never adds twice. Neither does another amount for a balance that was re-entered in another currency since:
+   * the exchange is recorded anew and the balance is left as the hand entered it (exchangeAdds).
    *
    * Cash: the wallet must be started (409 otherwise — there is nowhere to keep the cash). For a transfer from before
    * the wallet started the exchange is kept and the transfer is no spending, but the wallet does not grow: its
@@ -81,7 +84,7 @@ export class ExchangeService {
   async set(id: number, p: ExchangeInput): Promise<TransactionDto> {
     await this.ds.transaction(async (m) => {
       const row = await this.lock(m, id);
-      const kept = await keptExchange(m, id);
+      const kept = await lockExchange(m, id, [p.balanceId]);
       const refusal = exchangeRefusal({
         amount: row.amount,
         accountKind: row.account_kind,
@@ -93,7 +96,6 @@ export class ExchangeService {
       });
       if (refusal) throw new UnprocessableEntityException(REFUSAL[refusal]);
 
-      await lockBalances(m, [kept?.balanceId, p.balanceId]);
       const asked = await this.target(m, p);
       if (kept && sameExchange(kept, asked)) return;
 
@@ -108,7 +110,8 @@ export class ExchangeService {
         );
         await keepExchange(m, id, asked, row, this.clock.now());
       }
-      if (asked.target === "manual") await raiseBalance(m, asked.balanceId!, asked.received);
+      const adds = exchangeAdds(kept, asked);
+      if (adds !== 0) await raiseBalance(m, asked.balanceId!, adds);
       await this.limit.invalidate("exchange", m);
     });
     return this.tx.one(id);
@@ -125,9 +128,8 @@ export class ExchangeService {
   async undo(id: number): Promise<TransactionDto> {
     const afresh = await this.ds.transaction(async (m) => {
       const row = await this.lock(m, id);
-      const kept = await keptExchange(m, id);
+      const kept = await lockExchange(m, id);
       if (!kept) return false;
-      await lockBalances(m, [kept.balanceId]);
       await takeBack(m, kept);
       const rule =
         kept.ownerRuleIdBefore !== null && kept.ownerRuleIdBefore > 0
