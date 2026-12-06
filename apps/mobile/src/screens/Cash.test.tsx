@@ -69,7 +69,7 @@ describe("adding a cash operation from the menu", () => {
     await press("Кафе и рестораны");
     await press("Сохранить");
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "spend", amount: 30_000, category: "cafe", date: kyivDate() }));
-    // ₴2,500 is what is left after the purchase: the wallet starts at ₴2,800.
+    // 2 500 ₴ is what is left after the purchase: the wallet starts at 2 800 ₴.
     expect(api.startCash).toHaveBeenCalledWith({ amount: 280_000 });
   });
 });
@@ -93,7 +93,7 @@ describe("USDC exchanged for cash (Б22)", () => {
     await fireEvent.changeText(screen.getByLabelText("Отдал USDC, $"), "1400");
     await fireEvent.changeText(screen.getByLabelText("Получил наличными, ₴"), "65430");
     expect(
-      screen.getByText("Курс обмена ₴46.74 за $1. Binance уменьшится на $1,400, наличных станет больше на ₴65,430. Это перевод между своими, не доход."),
+      screen.getByText("Курс обмена 46,74\u00A0₴ за 1\u00A0$. Binance уменьшится на 1\u00A0400\u00A0$, наличных станет больше на 65\u00A0430\u00A0₴. Это перевод между своими, не доход."),
     ).toBeTruthy();
     await press("Сохранить");
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "exchange", usdc: 140_000, amount: 6_543_000, date: kyivDate() }));
@@ -116,8 +116,8 @@ describe("USDC exchanged for cash (Б22)", () => {
   it("shows one row in Activity: the dollars and the rate, the hryvnias, and «свои»", async () => {
     await renderWith(<Activity />, fakeApi(listed()));
     expect(await screen.findByText("Обмен USDC на наличные")).toBeTruthy();
-    expect(screen.getByText("$1,400 · курс ₴46.74")).toBeTruthy();
-    expect(screen.getByText("+₴65,430")).toBeTruthy();
+    expect(screen.getByText("1\u00A0400\u00A0$ · курс 46,74\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("+65\u00A0430\u00A0₴")).toBeTruthy();
     expect(screen.getByText("свои")).toBeTruthy();
     expect(screen.queryByText("Между своими")).toBeNull();
   });
@@ -141,7 +141,7 @@ describe("USDC exchanged for cash (Б22)", () => {
 });
 
 describe("the cash question", () => {
-  const question = (id: string) => todayFixture({ questions: [{ id, kind: "cash_source", text: "Внесено ₴2,000 (10.11). Откуда наличные?" }] });
+  const question = (id: string) => todayFixture({ questions: [{ id, kind: "cash_source", text: "Внесено 2\u00A0000\u00A0₴ (10.11). Откуда наличные?" }] });
 
   it("from the wallet, from Binance, or other", async () => {
     const api = fakeApi({ today: jest.fn(async () => question("cash_source:42:7")) });
@@ -168,9 +168,9 @@ describe("the wallet in Plan", () => {
     const api = fakeApi(started());
     await renderWith(<Plan />, api);
     await press(/^Наличные/);
-    expect(await screen.findByText("По записям ₴2,500, учёт с 1 ноя")).toBeTruthy();
+    expect(await screen.findByText("По записям 2\u00A0500\u00A0₴, учёт с 1 ноя")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Сколько в кармане"), "2000");
-    expect(screen.getByText("₴500 запишется как «Не записано» за сегодня. Лимит дня не изменится.")).toBeTruthy();
+    expect(screen.getByText("500\u00A0₴ запишется как «Не записано» за сегодня. Лимит дня не изменится.")).toBeTruthy();
     expect(screen.queryByText(/запишется тратой/)).toBeNull();
     await press("Пересчитал");
     await waitFor(() => expect(api.countCash).toHaveBeenCalledWith(200_000));
@@ -180,7 +180,7 @@ describe("the wallet in Plan", () => {
     await renderWith(<Plan />, fakeApi(started()));
     await press(/^Наличные/);
     await fireEvent.changeText(await screen.findByLabelText("Сколько в кармане"), "3000");
-    expect(screen.getByText("Остаток станет больше на ₴500, лимит не изменится.")).toBeTruthy();
+    expect(screen.getByText("Остаток станет больше на 500\u00A0₴, лимит не изменится.")).toBeTruthy();
   });
 
   it("starts the wallet from the line when not started", async () => {
@@ -214,7 +214,7 @@ describe("the wallet in Plan", () => {
       await renderWith(<Plan />, api);
       await press(/^Наличные/);
       await tryToStart();
-      expect(await screen.findByText("По записям ₴1,000, учёт с 1 ноя")).toBeTruthy();
+      expect(await screen.findByText("По записям 1\u00A0000\u00A0₴, учёт с 1 ноя")).toBeTruthy();
       expect(screen.queryByText(SAVE_FAILED)).toBeNull();
       expect(screen.queryByLabelText("Наличные сейчас")).toBeNull();
       expect(api.startCash).toHaveBeenCalledTimes(1);
@@ -270,7 +270,7 @@ describe("the wallet in Plan", () => {
   it("shows cash once, as its own row under money, with the wallet's balance", async () => {
     await renderWith(<Plan />, fakeApi({ ...started(), today: jest.fn(async () => todayFixture({ accounts: { own: 1_282_500, credit: 3_000_000, fop: 0, binance: 0, cash: 250_000 } })) }));
     expect(await screen.findByRole("button", { name: "Наличные" })).toBeTruthy();
-    expect(await screen.findByText("₴2,500")).toBeTruthy();
+    expect(await screen.findByText("2\u00A0500\u00A0₴")).toBeTruthy();
     expect(screen.queryByText("в том числе наличные")).toBeNull();
   });
 });
@@ -415,7 +415,7 @@ describe("a payment that is waiting, from the phrase of the day", () => {
     await renderWith(<Today onOpenActivity={noop} />, api);
     await press(/^Квартплата/);
     await fireEvent(await screen.findByLabelText("Из моих наличных"), "valueChange", true);
-    expect(screen.getByText("Наличные уменьшатся на ₴17,000, лимит не изменится.")).toBeTruthy();
+    expect(screen.getByText("Наличные уменьшатся на 17\u00A0000\u00A0₴, лимит не изменится.")).toBeTruthy();
     await press("Оплачено");
     await waitFor(() => expect(api.payFromWallet).toHaveBeenCalledWith(3));
     expect(api.markPaid).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ describe("a payment that is waiting, from the phrase of the day", () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => overdue()), ...wallet(1_000_000) }));
     await press(/^Квартплата/);
     expect((await screen.findByLabelText("Из моих наличных")).props.disabled).toBe(true);
-    expect(screen.getByText("Наличных по записям ₴10,000. Если их было больше — просто отметьте оплату.")).toBeTruthy();
+    expect(screen.getByText("Наличных по записям 10\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату.")).toBeTruthy();
   });
 });
 

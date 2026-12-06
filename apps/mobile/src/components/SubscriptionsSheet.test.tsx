@@ -35,7 +35,7 @@ describe("the subscriptions sheet (В4)", () => {
   it("the total a month and the count of active subscriptions under the title", async () => {
     await renderWith(<SubscriptionsSheet subscriptions={subscriptions} onClose={() => undefined} />, fakeApi());
     expect(await screen.findByText("Подписки")).toBeTruthy();
-    expect(screen.getByText("₴1,886 в месяц · 6 подписок")).toBeTruthy();
+    expect(screen.getByText("1\u00A0886\u00A0₴ в месяц · 6 подписок")).toBeTruthy();
   });
 
   it("the count declines in Russian", () => {
@@ -50,20 +50,20 @@ describe("the subscriptions sheet (В4)", () => {
     await renderWith(<SubscriptionsSheet subscriptions={subscriptions} onClose={() => undefined} />, fakeApi());
     await screen.findByText("ChatGPT");
     expect(rowLabels("subscription-row")).toEqual([
-      "ChatGPT: ₴830",
-      "Netflix: ₴349, подорожала на ₴50 в октябре",
-      "Київстар: ₴250",
-      "Spotify: ₴199",
-      "YouTube Premium: ₴159",
-      "iCloud+: ₴99",
+      "ChatGPT: 830\u00A0₴",
+      "Netflix: 349\u00A0₴, подорожала на 50\u00A0₴ в октябре",
+      "Київстар: 250\u00A0₴",
+      "Spotify: 199\u00A0₴",
+      "YouTube Premium: 159\u00A0₴",
+      "iCloud+: 99\u00A0₴",
     ]);
-    expect(screen.getByText("подорожала на ₴50 в октябре")).toBeTruthy();
+    expect(screen.getByText("подорожала на 50\u00A0₴ в октябре")).toBeTruthy();
   });
 
   it("the ones not charged for a while go apart, with the last date in Russian", async () => {
     await renderWith(<SubscriptionsSheet subscriptions={subscriptions} onClose={() => undefined} />, fakeApi());
     await screen.findByText("Давно не списывались");
-    expect(rowLabels("subscription-missed-row")).toEqual(["Megogo: ₴199, последний раз 4 авг"]);
+    expect(rowLabels("subscription-missed-row")).toEqual(["Megogo: 199\u00A0₴, последний раз 4 авг"]);
     expect(screen.getByText("последний раз 4 авг")).toBeTruthy();
     const texts = screen.getAllByText(/./).map((t) => t.props.children as unknown);
     expect(texts.indexOf("Megogo")).toBeGreaterThan(texts.indexOf("Давно не списывались"));
@@ -74,7 +74,7 @@ describe("the subscriptions sheet (В4)", () => {
     const active = { monthly: 83_000, items: [item("ChatGPT", 83_000)] };
     await renderWith(<SubscriptionsSheet subscriptions={active} onClose={() => undefined} />, fakeApi());
     await screen.findByText("ChatGPT");
-    expect(screen.getByText("₴830 в месяц · 1 подписка")).toBeTruthy();
+    expect(screen.getByText("830\u00A0₴ в месяц · 1 подписка")).toBeTruthy();
     expect(screen.queryByText("Давно не списывались")).toBeNull();
   });
 
@@ -89,9 +89,9 @@ describe("the subscriptions sheet (В4)", () => {
       items: [item("Apple", 20_000, { lastDate: "2026-10-03" }), item("Apple", 20_000, { lastDate: "2026-10-18" })],
     };
     await renderWith(<SubscriptionsSheet subscriptions={twice} onClose={() => undefined} />, fakeApi());
-    await screen.findByText("₴400 в месяц · 2 подписки");
+    await screen.findByText("400\u00A0₴ в месяц · 2 подписки");
     // One name twice: the date of the last charge tells them apart (Я8).
-    expect(rowLabels("subscription-row")).toEqual(["Apple: ₴200, последнее списание 3 окт", "Apple: ₴200, последнее списание 18 окт"]);
+    expect(rowLabels("subscription-row")).toEqual(["Apple: 200\u00A0₴, последнее списание 3 окт", "Apple: 200\u00A0₴, последнее списание 18 окт"]);
   });
 
   it("a name only once has no date under it; a raised one keeps its note under the date", async () => {
@@ -107,11 +107,11 @@ describe("the subscriptions sheet (В4)", () => {
     await renderWith(<SubscriptionsSheet subscriptions={mixed} onClose={() => undefined} />, fakeApi());
     await screen.findByText("Spotify");
     expect(rowLabels("subscription-row")).toEqual([
-      "Apple: ₴200, последнее списание 3 окт, подорожала на ₴10 в октябре",
-      "Apple: ₴200, последнее списание 18 окт",
-      "Spotify: ₴200",
+      "Apple: 200\u00A0₴, последнее списание 3 окт, подорожала на 10\u00A0₴ в октябре",
+      "Apple: 200\u00A0₴, последнее списание 18 окт",
+      "Spotify: 200\u00A0₴",
     ]);
-    expect(rowLabels("subscription-missed-row")).toEqual(["Apple: ₴200, последний раз 4 авг"]);
+    expect(rowLabels("subscription-missed-row")).toEqual(["Apple: 200\u00A0₴, последний раз 4 авг"]);
   });
 
   it("rows lead nowhere without a way to the operations", async () => {
@@ -126,7 +126,7 @@ describe("the subscriptions sheet (В4)", () => {
     const onOpenPlace = jest.fn();
     await renderWith(<SubscriptionsSheet subscriptions={subscriptions} onClose={onClose} onOpenPlace={onOpenPlace} />, fakeApi());
     expect(await screen.findAllByTestId("row-chevron")).toHaveLength(7);
-    await fireEvent.press(screen.getByRole("button", { name: "Spotify: ₴199" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Spotify: 199\u00A0₴" }));
     expect(onClose).toHaveBeenCalled();
     expect(onOpenPlace).toHaveBeenCalledWith("00000000000000a1", "Spotify");
   });

@@ -33,18 +33,18 @@ describe("TxEditSheet header: the operation itself", () => {
     // 23:30 and 00:30 in Kyiv: the server files them under 10 and 11 November, whatever the phone's clock says.
     const late = txFixture({ amount: -42000, amountUah: -42000, occurredAt: "2026-11-10T21:30:00Z", localDate: "2026-11-10", accountKind: "black" });
     const first = await renderWith(<TxEditSheet tx={late} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("−₴420 · 10 ноя, 23:30 · Чёрная карта")).toBeTruthy();
+    expect(await screen.findByText("−420\u00A0₴ · 10 ноя, 23:30 · Чёрная карта")).toBeTruthy();
     await first.unmount();
     const early = txFixture({ amount: -42000, amountUah: -42000, occurredAt: "2026-11-10T22:30:00Z", localDate: "2026-11-11", accountKind: "black" });
     await renderWith(<TxEditSheet tx={early} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("−₴420 · 11 ноя, 00:30 · Чёрная карта")).toBeTruthy();
+    expect(await screen.findByText("−420\u00A0₴ · 11 ноя, 00:30 · Чёрная карта")).toBeTruthy();
   });
 
   it("says the amount, the date with the time and the account under the name", async () => {
     const tx = txFixture({ description: "SILPO KYIV UA", counterName: "Сільпо", amount: -42000, amountUah: -42000, occurredAt: at, accountKind: "black" });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
     expect(await screen.findByText("Сільпо")).toBeTruthy();
-    expect(screen.getByText("−₴420 · 10 ноя, 14:32 · Чёрная карта")).toBeTruthy();
+    expect(screen.getByText("−420\u00A0₴ · 10 ноя, 14:32 · Чёрная карта")).toBeTruthy();
     expect(screen.queryByText("Изменить тип или категорию")).toBeNull();
   });
 
@@ -90,19 +90,19 @@ describe("TxEditSheet header: the operation itself", () => {
   it("an account it has no name for leaves no loose separator", async () => {
     const tx = txFixture({ amount: -42000, amountUah: -42000, occurredAt: at, accountKind: "something_new" });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("−₴420 · 10 ноя, 14:32")).toBeTruthy();
+    expect(await screen.findByText("−420\u00A0₴ · 10 ноя, 14:32")).toBeTruthy();
   });
 
   it("money coming in carries a plus, as in the list", async () => {
     const tx = txFixture({ type: "income", category: "income", amount: 5_000_000, amountUah: 5_000_000, occurredAt: at, accountKind: "fop" });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("+₴50,000 · 10 ноя, 14:32 · Счёт ФОП")).toBeTruthy();
+    expect(await screen.findByText("+50\u00A0000\u00A0₴ · 10 ноя, 14:32 · Счёт ФОП")).toBeTruthy();
   });
 
   it("a foreign amount with no rate is shown in its own currency, as in the list", async () => {
     const tx = txFixture({ amount: -1000, amountUah: null, currency: "USD", occurredAt: at, accountKind: "white" });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("−$10 · 10 ноя, 14:32 · Белая карта")).toBeTruthy();
+    expect(await screen.findByText("−10\u00A0$ · 10 ноя, 14:32 · Белая карта")).toBeTruthy();
   });
 });
 
@@ -246,11 +246,11 @@ describe("TxEditSheet: a spend from the credit limit (A16)", () => {
   it("paid partly from the limit: the line names that part", async () => {
     const tx = txFixture({ amount: -180_000, amountUah: -180_000, creditPart: 110_000 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("₴1,100 — из кредитного лимита")).toBeTruthy();
+    expect(await screen.findByText("1\u00A0100\u00A0₴ — из кредитного лимита")).toBeTruthy();
     expect(screen.queryByText("Оплачено из кредитного лимита")).toBeNull();
   });
 
-  it("a credit part that rounds to ₴0 draws no line", async () => {
+  it("a credit part that rounds to 0 ₴ draws no line", async () => {
     const tx = txFixture({ amount: -10_030, amountUah: -10_030, creditPart: 30 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
     await screen.findByText(TYPE_ROW);
@@ -261,7 +261,7 @@ describe("TxEditSheet: a spend from the credit limit (A16)", () => {
     const tx = txFixture({ amount: -16_100, amountUah: -16_100, creditPart: 16_050 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
     expect(await screen.findByText("Оплачено из кредитного лимита")).toBeTruthy();
-    expect(screen.queryByText("₴161 — из кредитного лимита")).toBeNull();
+    expect(screen.queryByText("161\u00A0₴ — из кредитного лимита")).toBeNull();
   });
 
   it("own money or an old row: no line", async () => {
@@ -647,7 +647,7 @@ describe("TxEditSheet: «Эта покупка» — нужное или жел�
 describe("TxEditSheet: the answer to «Откуда наличные?» can be changed (Б21)", () => {
   const deposit = (cashAnswer: TransactionDto["cashAnswer"]) =>
     txFixture({ id: 12, type: "own_transfer", category: "own", amount: 2_950_000, amountUah: 2_950_000, description: "Термінал City24", cashAnswer });
-  const UNTOUCHED = "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его в «Плане».";
+  const UNTOUCHED = "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его во «Впереди».";
   const RETURNS = "Сумма, которую списал этот ответ, вернётся на Binance — если вы уже поправляли баланс руками, проверьте его после смены ответа.";
 
   it("shows the same three choices as the question, the current one selected", async () => {
@@ -758,7 +758,7 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
   });
 
   it("a new category alone keeps both blocks", async () => {
-    for (const [tx, text] of [[deposit, "Откуда наличные"], [transfer, "Снял наличными: ₴15,600"]] as const) {
+    for (const [tx, text] of [[deposit, "Откуда наличные"], [transfer, "Снял наличными: 15\u00A0600\u00A0₴"]] as const) {
       const editTransaction = server(tx, () => ({}));
       const { unmount } = await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi({ editTransaction }));
       expect(await screen.findByText(text)).toBeTruthy();
@@ -773,18 +773,18 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
   it("«Снял наличными» goes with the type, and comes back with the amount saved in the card, not the one it was opened with", async () => {
     const api = fakeApi({ editTransaction: server(transfer, cashAs(1_000_000)) });
     await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, api);
-    expect(await screen.findByText("Снял наличными: ₴15,600")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Изменить сумму" }));
     await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "10000");
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Снял наличными: ₴10,000")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
     expect(api.setCardCash).toHaveBeenCalledWith(42, 1_000_000);
     await openTypes();
     await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
     await waitFor(() => expect(screen.queryByText(TAKEN)).toBeNull());
     expect(chip("Изменить сумму")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
-    expect(await screen.findByText("Снял наличными: ₴10,000")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("a transfer that becomes an own one gets the block, not answered yet", async () => {

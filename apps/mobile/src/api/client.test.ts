@@ -45,7 +45,7 @@ describe("api client", () => {
     await api.deleteManualBalance(8);
     const calls = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(([url, init]) => [init.method, url.replace("https://api.example.test", ""), init.body]);
     expect(calls).toEqual([
-      ["POST", "/plan/incomes/12/confirm", undefined], // «Да, $2,700»: no body, as an older app sends it
+      ["POST", "/plan/incomes/12/confirm", undefined], // «Да, 2 700 $»: no body, as an older app sends it
       ["POST", "/plan/incomes/12/confirm", JSON.stringify({ amount: 260_000 })],
       ["POST", "/plan/incomes/12/match-transaction", JSON.stringify({ transactionId: 34 })],
       ["POST", "/plan/transactions/34/not-usdc", undefined],
@@ -102,6 +102,24 @@ describe("api client", () => {
     await expect(api.insights()).rejects.toBeInstanceOf(ApiError);
     const urls = (fetchImpl.mock.calls as unknown as [string][]).map(([url]) => url.replace("https://api.example.test", ""));
     expect(urls.slice(0, 2)).toEqual(["/insights/month", "/insights/month?month=2026-10"]);
+  });
+
+  it("reads the capital by day for a span (К3); an older server has none", async () => {
+    const days = { days: [{ date: "2026-12-05", cards: 1, fop: 0, binance: 0, cash: 0, setAside: 0, creditUsed: 0, loans: 0, total: 1, items: [], writtenAt: "2026-12-05T10:00:00.000Z" }] };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(json(days))
+      .mockResolvedValueOnce(json({ message: "Cannot GET /capital" }, 404))
+      .mockResolvedValueOnce(json({ message: "boom" }, 500))
+      // Something else answers at that address: not the capital.
+      .mockResolvedValueOnce(json({ ok: true }));
+    const { api } = setup(fetchImpl as unknown as typeof fetch);
+    await expect(api.capital("2026-11-05", "2026-12-05")).resolves.toEqual(days);
+    await expect(api.capital("2026-11-05", "2026-12-05")).resolves.toBeNull();
+    await expect(api.capital("2026-11-05", "2026-12-05")).rejects.toBeInstanceOf(ApiError);
+    await expect(api.capital("2026-11-05", "2026-12-05")).resolves.toBeNull();
+    const urls = (fetchImpl.mock.calls as unknown as [string][]).map(([url]) => url.replace("https://api.example.test", ""));
+    expect(urls[0]).toBe("/capital?from=2026-11-05&to=2026-12-05");
   });
 
   it("marks a place «Не подписка» and takes the mark back (ЯМ6)", async () => {

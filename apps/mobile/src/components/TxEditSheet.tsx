@@ -35,7 +35,7 @@ function facts(tx: TransactionDto): string {
 /** How much of a spend came from the credit limit: a reference line, not a warning. Null when none. */
 function creditText(tx: TransactionDto): string | null {
   if (tx.creditPart == null) return null;
-  // Compared in whole hryvnias, as formatMoney shows them: never "₴0 — …", never "₴161 — …" under −₴161.
+  // Compared in whole hryvnias, as formatMoney shows them: never "0 ₴ — …", never "161 ₴ — …" under −161 ₴.
   const part = Math.round(tx.creditPart / 100);
   if (part <= 0) return null;
   return part >= Math.round(Math.abs(tx.amount) / 100) ? "Оплачено из кредитного лимита" : `${formatMoney(tx.creditPart)} — из кредитного лимита`;
@@ -302,7 +302,7 @@ function CardCash({
 /** What changing a «Вывод с Binance» answer does to the Binance balance, in one calm sentence. */
 const BINANCE_NOTE: Record<"returns" | "untouched", string> = {
   returns: "Сумма, которую списал этот ответ, вернётся на Binance — если вы уже поправляли баланс руками, проверьте его после смены ответа.",
-  untouched: "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его в «Плане».",
+  untouched: "Баланс Binance при смене этого ответа не изменится — если нужно, поправьте его во «Впереди».",
 };
 
 /** A cash deposit: the same choice as «Откуда наличные?», already answered and changeable (task Б21). */

@@ -3,13 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Animated } from "react-native";
-import type { CalendarDto, GoalDto, InsightsMonthDto, LoanHistoryDto, LoanRowDto, ManualBalanceDto, OwnMoneyItemDto, ScheduledPaymentDto, SettingsDto, TodayDto, TransactionDto } from "@hale/contracts";
+import type { CalendarDto, CapitalDayDto, GoalDto, InsightsMonthDto, LoanHistoryDto, LoanRowDto, ManualBalanceDto, OwnMoneyItemDto, ScheduledPaymentDto, SettingsDto, TodayDto, TransactionDto } from "@hale/contracts";
 import { ApiProvider } from "./api/context";
 import type { Api } from "./api/client";
 import { dateLabel, kyivDate } from "./format";
 import { useReduceMotion } from "./metal/useMetalActive";
 
-/** Anonymised normal-mode response: ₴10,325 own money, a ₴30,000 credit limit, rent in four days. */
+/** Anonymised normal-mode response: 10 325 ₴ own money, a 30 000 ₴ credit limit, rent in four days. */
 export function todayFixture(over: Partial<TodayDto> = {}): TodayDto {
   return {
     date: "2026-11-02",
@@ -94,7 +94,7 @@ export function taxFixture(over: Partial<ScheduledPaymentDto> = {}): ScheduledPa
 
 /**
  * Own money place by place, as a newer server sends it (task Б25): the white card, the wallet, Binance
- * and the black card with its whole credit limit spent. They add up to ₴20,362.
+ * and the black card with its whole credit limit spent. They add up to 20 362 ₴.
  */
 export function ownItemsFixture(): OwnMoneyItemDto[] {
   return [
@@ -121,7 +121,7 @@ export function calendarFixture(over: Partial<CalendarDto> = {}): CalendarDto {
 
 /**
  * «Итоги» for 1–16 November against 1–16 October, sorted as the server sorts them: ten categories,
- * one of them spent on only in October and one a refund below zero. They add up to ₴18,220 against ₴18,040.
+ * one of them spent on only in October and one a refund below zero. They add up to 18 220 ₴ against 18 040 ₴.
  */
 export function insightsFixture(over: Partial<InsightsMonthDto> = {}): InsightsMonthDto {
   return {
@@ -146,6 +146,11 @@ export function insightsFixture(over: Partial<InsightsMonthDto> = {}): InsightsM
   };
 }
 
+/** One day of the capital (task К1): all of it on the cards unless said otherwise. */
+export function capitalDayFixture(date: string, total: number, over: Partial<CapitalDayDto> = {}): CapitalDayDto {
+  return { date, cards: total, fop: 0, binance: 0, cash: 0, setAside: 0, creditUsed: 0, loans: 0, total, items: [], writtenAt: `${date}T10:00:00.000Z`, ...over };
+}
+
 export function loanFixture(over: Partial<LoanRowDto> = {}): LoanRowDto {
   return { id: 7, amount: 500_000, remaining: 500_000, receivedOn: "2026-11-01", repaidOn: null, repaidDateKnown: true, repaidAmount: 0, serviceCost: 0, title: "Друг", manual: true, ...over };
 }
@@ -154,9 +159,12 @@ export function loanHistoryFixture(over: Partial<LoanHistoryDto> = {}): LoanHist
   return { stats: { borrowed: 0, repaid: 0, serviceCost: 0, stillOpen: 0 }, open: [], old: [], repaid: [], ...over };
 }
 
-/** Opens a date field's calendar and picks the date, walking to its month. */
+/**
+ * Opens a date field's calendar and picks the date, walking to its month. The testing library collapses whitespace in
+ * the names it reads (an amount's no-break space becomes a plain one), so the field's name is matched the same way.
+ */
 export async function pickDate(field: string, iso: string): Promise<void> {
-  await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${field}:`) }));
+  await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${field.replace(/\s+/g, " ")}:`) }));
   const step = iso < kyivDate() ? "Предыдущий месяц" : "Следующий месяц";
   for (let i = 0; i < 48 && !screen.queryByRole("button", { name: dateLabel(iso) }); i++) {
     await fireEvent.press(screen.getByRole("button", { name: step }));
@@ -235,6 +243,8 @@ export function fakeApi(over: Partial<Api> = {}): { [K in keyof Api]: jest.Mock 
     deleteRule: jest.fn(async () => undefined),
     ledgerCheck: jest.fn(async () => null),
     insights: jest.fn(async () => insightsFixture()),
+    // An older server by default: «Сегодня» is the screen it was before the capital (task К3).
+    capital: jest.fn(async () => null),
     markNotSubscription: jest.fn(async () => undefined),
     unmarkNotSubscription: jest.fn(async () => undefined),
     observation: jest.fn(async () => null),

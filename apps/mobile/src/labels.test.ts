@@ -85,13 +85,13 @@ describe("labels", () => {
   });
 
   it("says who the transfers went to and how much, in one line", () => {
-    expect(recipientLine("Олена К.", { count: 3, total: 450_000 })).toBe("Олена К. · 3 перевода, ₴4,500");
-    expect(recipientLine("Иван", { count: 1, total: 50_000 })).toBe("Иван · 1 перевод, ₴500");
-    expect(recipientLine("Иван", { count: 5, total: 100_000 })).toBe("Иван · 5 переводов, ₴1,000");
-    expect(recipientLine("Иван", { count: 11, total: 100_000 })).toBe("Иван · 11 переводов, ₴1,000");
-    expect(recipientLine("Иван", { count: 22, total: 100_000 })).toBe("Иван · 22 перевода, ₴1,000");
+    expect(recipientLine("Олена К.", { count: 3, total: 450_000 })).toBe("Олена К. · 3 перевода, 4\u00A0500\u00A0₴");
+    expect(recipientLine("Иван", { count: 1, total: 50_000 })).toBe("Иван · 1 перевод, 500\u00A0₴");
+    expect(recipientLine("Иван", { count: 5, total: 100_000 })).toBe("Иван · 5 переводов, 1\u00A0000\u00A0₴");
+    expect(recipientLine("Иван", { count: 11, total: 100_000 })).toBe("Иван · 11 переводов, 1\u00A0000\u00A0₴");
+    expect(recipientLine("Иван", { count: 22, total: 100_000 })).toBe("Иван · 22 перевода, 1\u00A0000\u00A0₴");
     expect(recipientLine("Иван", undefined)).toBe("Иван");
-    expect(recipientLine(undefined, { count: 3, total: 450_000 })).toBe("3 перевода, ₴4,500");
+    expect(recipientLine(undefined, { count: 3, total: 450_000 })).toBe("3 перевода, 4\u00A0500\u00A0₴");
     expect(recipientLine(undefined, undefined)).toBeUndefined();
   });
 

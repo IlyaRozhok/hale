@@ -21,14 +21,14 @@ describe("Activity list", () => {
     ];
     await renderWith(<Activity />, fakeApi({ transactions: page(items) }));
     expect(await screen.findByText("Кофейня")).toBeTruthy();
-    expect(screen.getByText("−₴85")).toBeTruthy();
+    expect(screen.getByText("−85\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Кафе и рестораны")).toBeTruthy();
-    expect(screen.getByText("−₴413")).toBeTruthy();
+    expect(screen.getByText("−413\u00A0₴")).toBeTruthy();
     // whole dollars without empty cents (Я3)
-    expect(screen.getByText("−$10")).toBeTruthy();
+    expect(screen.getByText("−10\u00A0$")).toBeTruthy();
     expect(screen.getByText("Подписки")).toBeTruthy();
     // no rate was known: the original amount stands alone, honestly
-    expect(screen.getByText("+€5")).toBeTruthy();
+    expect(screen.getByText("+5\u00A0€")).toBeTruthy();
     expect(screen.getByText("курс неизвестен")).toBeTruthy();
     expect(screen.getByText("Доход")).toBeTruthy();
     expect(screen.getByText("Между своими")).toBeTruthy();
@@ -49,9 +49,9 @@ describe("Activity list", () => {
       txFixture({ id: 3, description: "Перевод", amount: -8700, amountUah: -8700, type: "own_transfer", category: "own" }),
     ];
     await renderWith(<Activity />, fakeApi({ transactions: page(items) }));
-    expect(flat((await screen.findByText("−₴85")).props.style).color).toBe(tokens.color.money.neutral);
-    expect(flat(screen.getByText("+₴86").props.style).color).toBe(tokens.color.accent.signal);
-    expect(flat(screen.getByText("−₴87").props.style).color).toBe(tokens.color.money.neutral);
+    expect(flat((await screen.findByText("−85\u00A0₴")).props.style).color).toBe(tokens.color.money.neutral);
+    expect(flat(screen.getByText("+86\u00A0₴").props.style).color).toBe(tokens.color.accent.signal);
+    expect(flat(screen.getByText("−87\u00A0₴").props.style).color).toBe(tokens.color.money.neutral);
   });
 
   it("groups by day with the server's total, naming today and yesterday", async () => {
@@ -63,11 +63,11 @@ describe("Activity list", () => {
     const dayTotals = { "2026-11-03": -76000, "2026-11-02": -118000, "2026-10-31": 500000 };
     await renderWith(<Activity now={() => new Date("2026-11-03T10:00:00Z")} />, fakeApi({ transactions: page(items, null, dayTotals) }));
     expect(await screen.findByText("Сегодня, 3 ноя")).toBeTruthy();
-    expect(screen.getByText("−₴760")).toBeTruthy();
+    expect(screen.getByText("−760\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Вчера, 2 ноя")).toBeTruthy();
-    expect(screen.getByText("−₴1,180")).toBeTruthy();
+    expect(screen.getByText("−1\u00A0180\u00A0₴")).toBeTruthy();
     expect(screen.getByText("31 окт")).toBeTruthy();
-    expect(screen.getByText("+₴5,000")).toBeTruthy();
+    expect(screen.getByText("+5\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("merges one day across pages under a single header, with the total from the page that knows it", async () => {
@@ -80,7 +80,7 @@ describe("Activity list", () => {
     await fireEvent(screen.getByTestId("activity-list"), "endReached");
     await screen.findByText("Вторая");
     expect(screen.getAllByText("2 ноя")).toHaveLength(1);
-    expect(screen.getByText("−₴30")).toBeTruthy();
+    expect(screen.getByText("−30\u00A0₴")).toBeTruthy();
   });
 
   it("an operation still on hold has no caption, only a quieter amount; VoiceOver still hears it (ЯМ2)", async () => {
@@ -91,8 +91,8 @@ describe("Activity list", () => {
     await renderWith(<Activity />, fakeApi({ transactions: page(items) }));
     expect(await screen.findByText("Сільпо")).toBeTruthy();
     expect(screen.queryByText(/в обработке/)).toBeNull();
-    expect(flat(screen.getByText("−₴486").props.style).color).toBe(tokens.color.fg.muted);
-    expect(flat(screen.getByText("−₴180").props.style).color).toBe(tokens.color.money.neutral);
+    expect(flat(screen.getByText("−486\u00A0₴").props.style).color).toBe(tokens.color.fg.muted);
+    expect(flat(screen.getByText("−180\u00A0₴").props.style).color).toBe(tokens.color.money.neutral);
     expect(screen.getByRole("button", { name: /^Сільпо.*в обработке$/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Uklon.*в обработке/ })).toBeNull();
   });
@@ -101,7 +101,7 @@ describe("Activity list", () => {
     const tx = txFixture({ description: "Старый сервер", amount: -48600, amountUah: -48600 });
     delete (tx as Partial<typeof tx>).hold;
     await renderWith(<Activity />, fakeApi({ transactions: page([tx]) }));
-    expect(flat((await screen.findByText("−₴486")).props.style).color).toBe(tokens.color.money.neutral);
+    expect(flat((await screen.findByText("−486\u00A0₴")).props.style).color).toBe(tokens.color.money.neutral);
     expect(screen.queryByRole("button", { name: /в обработке/ })).toBeNull();
   });
 
@@ -120,9 +120,9 @@ describe("Activity list", () => {
     expect(screen.getByText("Обязательный платёж")).toBeTruthy();
     expect(screen.queryByText(/· не из лимита/)).toBeNull();
     // The day header is the server's figure: nothing is added up or taken out here.
-    expect(screen.getByText("−₴120")).toBeTruthy();
-    expect(screen.queryByText("−₴11,085")).toBeNull();
-    expect(screen.queryByText("−₴8,085")).toBeNull();
+    expect(screen.getByText("−120\u00A0₴")).toBeTruthy();
+    expect(screen.queryByText("−11\u00A0085\u00A0₴")).toBeNull();
+    expect(screen.queryByText("−8\u00A0085\u00A0₴")).toBeNull();
   });
 
   it("under «Все» and «Доходы» nothing is marked, whatever the server says about the limit", async () => {
@@ -269,7 +269,7 @@ describe("Activity filters", () => {
       expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "cafe", from: "2026-11-03", to: "2026-11-09" }),
     );
     expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
-    expect(await screen.findByText("Кафе и рестораны · 3–9 ноя: −₴3,420 · 11 операций")).toBeTruthy();
+    expect(await screen.findByText("Кафе и рестораны · 3–9 ноя: −3\u00A0420\u00A0₴ · 11 операций")).toBeTruthy();
   });
 
   it("the window clears everything at once", async () => {
@@ -278,7 +278,7 @@ describe("Activity filters", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Фильтры" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Сегодня" }));
     await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
-    expect(await screen.findByText("9 ноя: −₴25 · 2 операции")).toBeTruthy();
+    expect(await screen.findByText("9 ноя: −25\u00A0₴ · 2 операции")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Фильтры: 1" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Сбросить" }));
     await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend" }));
@@ -288,7 +288,7 @@ describe("Activity filters", () => {
   it("pressing the summary opens the same filters window (Я3)", async () => {
     const transactions = summaryPage({ total: -2500, count: 2 });
     await renderWith(<Activity now={now} route={{ params: { day: "2026-11-09", at: 1 } }} />, fakeApi({ transactions }));
-    const summary = await screen.findByRole("button", { name: "9 ноя: −₴25 · 2 операции" });
+    const summary = await screen.findByRole("button", { name: "9 ноя: −25\u00A0₴ · 2 операции" });
     expect(summary.props.accessibilityHint).toBe("Открывает фильтры");
     await fireEvent.press(summary);
     expect(await screen.findByRole("button", { name: "С: 9 ноября 2026" })).toBeTruthy();
@@ -323,9 +323,9 @@ describe("Activity filters", () => {
     ];
     const transactions = jest.fn(async () => ({ items, nextCursor: null, dayTotals: { "2026-11-09": -2500 }, summary: { total: -2500, count: 2 } }));
     await renderWith(<Activity now={now} route={{ params: { day: "2026-11-09", at: 1 } }} />, fakeApi({ transactions }));
-    expect(await screen.findByText("9 ноя: −₴25 · 2 операции")).toBeTruthy();
+    expect(await screen.findByText("9 ноя: −25\u00A0₴ · 2 операции")).toBeTruthy();
     expect(screen.getByText("Сегодня, 9 ноя")).toBeTruthy();
-    expect(screen.queryByText("−₴25")).toBeNull();
+    expect(screen.queryByText("−25\u00A0₴")).toBeNull();
   });
 
   it("a day total that differs from the summary stays over its day", async () => {
@@ -333,8 +333,8 @@ describe("Activity filters", () => {
     const items = [txFixture({ id: 1, description: "Первая", localDate: "2026-11-09", amount: -1000, amountUah: -1000 })];
     const transactions = jest.fn(async () => ({ items, nextCursor: null, dayTotals: { "2026-11-09": -4000 }, summary: { total: -1000, count: 1 } }));
     await renderWith(<Activity now={now} route={{ params: { day: "2026-11-09", at: 1 } }} />, fakeApi({ transactions }));
-    expect(await screen.findByText("9 ноя: −₴10 · 1 операция")).toBeTruthy();
-    expect(screen.getByText("−₴40")).toBeTruthy();
+    expect(await screen.findByText("9 ноя: −10\u00A0₴ · 1 операция")).toBeTruthy();
+    expect(screen.getByText("−40\u00A0₴")).toBeTruthy();
   });
 
   it("no categories in the window for income", async () => {
@@ -408,7 +408,7 @@ describe("Activity filters", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
     await windowGone();
     await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-10-04", to: "2026-11-02" }));
-    expect(await screen.findByText("4 окт – 2 ноя: −₴1,306 · 3 операции")).toBeTruthy();
+    expect(await screen.findByText("4 окт – 2 ноя: −1\u00A0306\u00A0₴ · 3 операции")).toBeTruthy();
   });
 
   it("a category chosen for spending stays on under «Все», in sight, until it is taken off in the window", async () => {
@@ -423,7 +423,7 @@ describe("Activity filters", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Все" }));
     await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "all", category: "cafe" }));
     expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
-    expect(await screen.findByText("Кафе и рестораны: −₴3,420 · 11 операций")).toBeTruthy();
+    expect(await screen.findByText("Кафе и рестораны: −3\u00A0420\u00A0₴ · 11 операций")).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Фильтры: 1" }));
     const chosen = await screen.findByRole("button", { name: "Кафе и рестораны" });
@@ -450,7 +450,7 @@ describe("Activity filters", () => {
       await renderWith(<Activity now={now} route={{ params: { day: "2026-11-02", at: 1 } }} />, fakeApi({ transactions }));
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-11-02", to: "2026-11-02" }));
       expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
-      expect(await screen.findByText("2 ноя: −₴3,120 · 4 операции")).toBeTruthy();
+      expect(await screen.findByText("2 ноя: −3\u00A0120\u00A0₴ · 4 операции")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Фильтры: 1" }));
       expect(await screen.findByRole("button", { name: "С: 2 ноября 2026" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "По: 2 ноября 2026" })).toBeTruthy();
@@ -473,7 +473,7 @@ describe("Activity filters", () => {
       expect(screen.getByRole("button", { name: "Траты" }).props.accessibilityState.selected).toBe(true);
       expect(screen.queryByLabelText("Поиск по операциям")).toBeNull();
       expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
-      expect(await screen.findByText("2 ноя: −₴3,120 · 4 операции")).toBeTruthy();
+      expect(await screen.findByText("2 ноя: −3\u00A0120\u00A0₴ · 4 операции")).toBeTruthy();
       // The search that was typed does not come back later.
       await act(async () => new Promise<void>((r) => void setTimeout(r, 400)));
       expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-11-02", to: "2026-11-02" });
@@ -525,7 +525,7 @@ describe("Activity filters", () => {
         expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "groceries", from: "2026-11-01", to: "2026-11-16" }),
       );
       expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
-      expect(await screen.findByText("Продукты · 1–16 ноя: −₴8,800 · 12 операций")).toBeTruthy();
+      expect(await screen.findByText("Продукты · 1–16 ноя: −8\u00A0800\u00A0₴ · 12 операций")).toBeTruthy();
     });
 
     it("«Без категории» is asked for as the filters window asks for it", async () => {
@@ -537,7 +537,7 @@ describe("Activity filters", () => {
       await waitFor(() =>
         expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "uncategorized", from: "2026-10-01", to: "2026-10-31" }),
       );
-      expect(await screen.findByText("Без категории · 1–31 окт: −₴100 · 1 операция")).toBeTruthy();
+      expect(await screen.findByText("Без категории · 1–31 окт: −100\u00A0₴ · 1 операция")).toBeTruthy();
     });
 
     it("puts aside what was chosen before, and a day arriving later takes the category off", async () => {
@@ -629,7 +629,7 @@ describe("Activity filters", () => {
       await renderWith(<Activity now={now} route={{ params: { want: true, from: "2026-11-01", to: "2026-11-16", at: 1 } }} />, fakeApi({ transactions }));
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(wanted));
       expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
-      expect(await screen.findByText("Для себя · 1–16 ноя: −₴3,600 · 9 операций")).toBeTruthy();
+      expect(await screen.findByText("Для себя · 1–16 ноя: −3\u00A0600\u00A0₴ · 9 операций")).toBeTruthy();
     });
 
     it("«Сбросить» takes it off with the rest", async () => {
@@ -670,7 +670,7 @@ describe("Activity filters", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
       await windowGone();
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ ...wanted, from: "2026-11-03", to: "2026-11-09" }));
-      expect(await screen.findByText("Для себя · 3–9 ноя: −₴1,200 · 3 операции")).toBeTruthy();
+      expect(await screen.findByText("Для себя · 3–9 ноя: −1\u00A0200\u00A0₴ · 3 операции")).toBeTruthy();
     });
 
     it("a category or a day arriving later takes it off", async () => {
@@ -723,7 +723,7 @@ describe("Activity filters", () => {
       await arrive({ other: true, from: "2026-11-01", to: "2026-11-16" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(other));
       expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
-      expect(await screen.findByText("Платежи вне лимита · 1–16 ноя: −₴18,705 · 3 операции")).toBeTruthy();
+      expect(await screen.findByText("Платежи вне лимита · 1–16 ноя: −18\u00A0705\u00A0₴ · 3 операции")).toBeTruthy();
     });
 
     it("the summary's «×» and «Сбросить» take it off", async () => {
@@ -756,7 +756,7 @@ describe("Activity filters", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
       await windowGone();
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ ...other, from: "2026-11-03", to: "2026-11-09" }));
-      expect(await screen.findByText("Платежи вне лимита · 3–9 ноя: −₴5,000 · 1 операция")).toBeTruthy();
+      expect(await screen.findByText("Платежи вне лимита · 3–9 ноя: −5\u00A0000\u00A0₴ · 1 операция")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Доходы" }));
       await waitFor(() =>
         expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income", from: "2026-11-03", to: "2026-11-09" }),
@@ -771,7 +771,7 @@ describe("Activity filters", () => {
       await arrive({ place: "00000000000000b2", placeName: "Apple" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(apple));
       expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
-      expect(await screen.findByText("Apple: −₴1,297 · 3 операции")).toBeTruthy();
+      expect(await screen.findByText("Apple: −1\u00A0297\u00A0₴ · 3 операции")).toBeTruthy();
 
       // Under «Все» too: a place narrows every tab.
       await fireEvent.press(screen.getByRole("button", { name: "Все" }));
@@ -799,7 +799,7 @@ describe("Activity filters", () => {
       await screen.findByRole("button", { name: "Фильтры" });
       await arrive({ other: true, from: "2026-11-01", to: "2026-11-16" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-11-01", to: "2026-11-16" }));
-      expect(await screen.findByText("1–16 ноя: −₴25 · 2 операции")).toBeTruthy();
+      expect(await screen.findByText("1–16 ноя: −25\u00A0₴ · 2 операции")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
       await arrive({ place: "00000000000000b2", placeName: "Apple" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend" }));
@@ -813,7 +813,7 @@ describe("Activity filters", () => {
 
   describe("arriving from the phrase of the day's observation (В7)", () => {
     const spike = { kind: "spike" as const, period: "month" as const, category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-11-01", to: "2026-11-09" };
-    const TEXT = "Кафе и рестораны с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.";
+    const TEXT = "Кафе и рестораны с начала ноября 4\u00A0820\u00A0₴. Обычно к этому дню около 3\u00A0100\u00A0₴.";
     const CAPTION = "Обычно — середина трёх прошлых месяцев за те же дни";
     const fromObservation = { params: { category: "cafe", from: "2026-11-01", to: "2026-11-09", at: 1, observation: true } };
 
@@ -832,7 +832,7 @@ describe("Activity filters", () => {
       const observation = jest.fn(async () => spike);
       const { category, from, to, at } = fromObservation.params;
       await renderWith(<Activity now={now} route={{ params: { category, from, to, at } }} />, fakeApi({ transactions: summaryPage({ total: -482000, count: 9 }), observation }));
-      await screen.findByText("Кафе и рестораны · 1–9 ноя: −₴4,820 · 9 операций");
+      await screen.findByText("Кафе и рестораны · 1–9 ноя: −4\u00A0820\u00A0₴ · 9 операций");
       expect(screen.queryByText(TEXT)).toBeNull();
       expect(observation).not.toHaveBeenCalled();
     });
@@ -875,7 +875,7 @@ describe("Activity filters", () => {
         <Activity now={now} route={fromObservation} />,
         fakeApi({ transactions: summaryPage({ total: -482000, count: 9 }), observation: jest.fn(async () => ({ ...spike, category: "groceries" })) }),
       );
-      await screen.findByText("Кафе и рестораны · 1–9 ноя: −₴4,820 · 9 операций");
+      await screen.findByText("Кафе и рестораны · 1–9 ноя: −4\u00A0820\u00A0₴ · 9 операций");
       expect(screen.queryByText(CAPTION)).toBeNull();
     });
   });
@@ -976,7 +976,7 @@ describe("Activity: filter by account (Д1)", () => {
       expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", account: "white", category: "cafe", from: "2026-11-03", to: "2026-11-09" }),
     );
     expect(await screen.findByRole("button", { name: "Фильтры: 3" })).toBeTruthy();
-    expect(await screen.findByText("Белая карта · Кафе и рестораны · 3–9 ноя: −₴3,420 · 11 операций")).toBeTruthy();
+    expect(await screen.findByText("Белая карта · Кафе и рестораны · 3–9 ноя: −3\u00A0420\u00A0₴ · 11 операций")).toBeTruthy();
   });
 
   it("an account alone has a summary of its own", async () => {
@@ -988,7 +988,7 @@ describe("Activity: filter by account (Д1)", () => {
     await windowGone();
     await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", account: "black" }));
     expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
-    expect(await screen.findByText("Чёрная карта: −₴25 · 2 операции")).toBeTruthy();
+    expect(await screen.findByText("Чёрная карта: −25\u00A0₴ · 2 операции")).toBeTruthy();
   });
 
   it("without the list from the server there is no «Счёт», and no account is ever asked for", async () => {
@@ -1045,7 +1045,7 @@ describe("Activity: filter by account (Д1)", () => {
         expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", account: "white", want: true, from: "2026-11-01", to: "2026-11-09" }),
       );
       expect(await screen.findByRole("button", { name: "Фильтры: 3" })).toBeTruthy();
-      expect(await screen.findByText("Белая карта · Для себя · 1–9 ноя: −₴3,600 · 9 операций")).toBeTruthy();
+      expect(await screen.findByText("Белая карта · Для себя · 1–9 ноя: −3\u00A0600\u00A0₴ · 9 операций")).toBeTruthy();
 
       await arrive({ day: "2026-11-02" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", from: "2026-11-02", to: "2026-11-02" }));
@@ -1112,7 +1112,7 @@ describe("Activity recipient label", () => {
     await renderWith(<Activity />, api);
     await fireEvent.press(await screen.findByText("Иван"));
     expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
-    expect(await screen.findByText("Иван · 5 переводов, ₴1,000")).toBeTruthy();
+    expect(await screen.findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
     expect(api.recipient).toHaveBeenCalledWith("fedcba9876543210");
     for (const t of ["Близкий человек, регулярно", "Оплата услуги или покупка", "Это мой счёт"]) {
       expect(screen.getByRole("button", { name: t })).toBeTruthy();
@@ -1272,7 +1272,7 @@ describe("Activity: the card after a change shows the saved row (ЯВ3)", () => 
     const own = { ...transfer, type: "own_transfer" as const, category: "own", recipientLabel: "own_account" as const, cashOut: 8500, cashOutAnswered: true };
     await renderWith(<Activity />, fakeApi(opened(own, (p) => ("type" in p && p.type ? { cashOut: null, cashOutAnswered: null } : {}))));
     await fireEvent.press(await screen.findByText("Иван"));
-    expect(await screen.findByText("Снял наличными: ₴85")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 85\u00A0₴")).toBeTruthy();
     await press("Не снимал");
     expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
     await press(LINE);
@@ -1343,7 +1343,7 @@ describe("Activity: own categories (В5)", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Кот" }));
     await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
     await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "c_cat" }));
-    expect(await screen.findByText("Кот: −₴25 · 2 операции")).toBeTruthy();
+    expect(await screen.findByText("Кот: −25\u00A0₴ · 2 операции")).toBeTruthy();
   });
 
   it("a chosen category that has since been deleted drops out of the filters instead of showing its key", async () => {
@@ -1365,7 +1365,7 @@ describe("Activity: own categories (В5)", () => {
       fakeApi({ transactions, categories }),
     );
     await waitFor(() => expect(categories).toHaveBeenCalled());
-    expect(await screen.findByText("Переводы · 1–16 ноя: −₴25 · 2 операции")).toBeTruthy();
+    expect(await screen.findByText("Переводы · 1–16 ноя: −25\u00A0₴ · 2 операции")).toBeTruthy();
     expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "transfer", from: "2026-11-01", to: "2026-11-16" });
     expect(screen.getByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
   });

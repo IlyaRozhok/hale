@@ -37,7 +37,7 @@ describe("Plan, the iOS list (variant А)", () => {
     await renderWith(<Plan />, fakeApi());
     expect(screen.getByText("План")).toBeTruthy();
     expect(await screen.findByText("Свои деньги")).toBeTruthy();
-    expect(screen.getByText("₴10,325")).toBeTruthy();
+    expect(screen.getByText("10\u00A0325\u00A0₴")).toBeTruthy();
     await screen.findByText("Счета");
     expect(inOrder(/^(До дохода|Счета|Разделы)$/)).toEqual(["До дохода", "Счета", "Разделы"]);
     // The old groups and their fold are gone.
@@ -149,10 +149,10 @@ describe("Plan, «До дохода» (variant А)", () => {
 
   it("lists the unpaid payments by date and the income last, with dates as «6 дек»", async () => {
     await renderWith(<Plan />, fakeApi({ ...withIncome(), today: jest.fn(async () => todayFixture({ runway: runway() })) }));
-    expect(await screen.findByText("+$2,700")).toBeTruthy();
+    expect(await screen.findByText("+2\u00A0700\u00A0$")).toBeTruthy();
     expect(inOrder(/^(Квартплата|Рассрочка · техника|Работа)$/)).toEqual(["Квартплата", "Рассрочка · техника", "Работа"]);
-    expect(screen.getByText("−₴8,000")).toBeTruthy();
-    expect(screen.getByText("−₴2,400")).toBeTruthy();
+    expect(screen.getByText("−8\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("−2\u00A0400\u00A0₴")).toBeTruthy();
     // One line each, «6 дек», not the day stacked over its month.
     expect(inOrder(/^\d+ дек$/)).toEqual(["6 дек", "12 дек", "15 дек"]);
     expect(screen.queryAllByText("дек")).toHaveLength(0);
@@ -163,10 +163,10 @@ describe("Plan, «До дохода» (variant А)", () => {
 
   it("reads each row as one whole: the date, what happens and its amount", async () => {
     await renderWith(<Plan />, fakeApi({ ...withIncome(), today: jest.fn(async () => todayFixture({ runway: runway() })) }));
-    await screen.findByText("+$2,700");
-    expect(screen.getByLabelText("6 декабря, Квартплата, −₴8,000")).toBeTruthy();
-    expect(screen.getByLabelText("12 декабря, Рассрочка · техника, −₴2,400")).toBeTruthy();
-    expect(screen.getByLabelText("15 декабря, Работа, +$2,700")).toBeTruthy();
+    await screen.findByText("+2\u00A0700\u00A0$");
+    expect(screen.getByLabelText("6 декабря, Квартплата, −8\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.getByLabelText("12 декабря, Рассрочка · техника, −2\u00A0400\u00A0₴")).toBeTruthy();
+    expect(screen.getByLabelText("15 декабря, Работа, +2\u00A0700\u00A0$")).toBeTruthy();
   });
 
   it("calls the income «Доход» and shows no amount when no expected income falls on that day", async () => {
@@ -202,14 +202,14 @@ describe("Plan, money place by place (task Б25)", () => {
 
   it("shows own money as one figure and, in «Счета», the places that add up to it", async () => {
     await renderWith(<Plan />, fakeApi(withItems()));
-    expect(await screen.findByText("₴20,362")).toBeTruthy();
+    expect(await screen.findByText("20\u00A0362\u00A0₴")).toBeTruthy();
     // Places with money first, the card in credit last.
     expect(inOrder(/^(Белая карта|Наличные|Binance|Чёрная карта)$/)).toEqual(["Белая карта", "Наличные", "Binance", "Чёрная карта"]);
-    expect(screen.getByText("₴14,313")).toBeTruthy();
-    expect(screen.getByText("₴30,250")).toBeTruthy();
-    expect(screen.getByText("₴5,799")).toBeTruthy();
-    expect(screen.getByText("$126")).toBeTruthy();
-    for (const old of ["Свои", "Кредитные", "в том числе ФОП", "₴30,000", "свои деньги — сумма строк ниже"]) expect(screen.queryByText(old)).toBeNull();
+    expect(screen.getByText("14\u00A0313\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("30\u00A0250\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("5\u00A0799\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("126\u00A0$")).toBeTruthy();
+    for (const old of ["Свои", "Кредитные", "в том числе ФОП", "30\u00A0000\u00A0₴", "свои деньги — сумма строк ниже"]) expect(screen.queryByText(old)).toBeNull();
     // Cash and Binance are in the list once, not again as rows of their own.
     expect(screen.getAllByRole("button", { name: "Наличные" })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Binance" })).toHaveLength(1);
@@ -217,7 +217,7 @@ describe("Plan, money place by place (task Б25)", () => {
 
   it("puts a spent credit limit on its card with a real minus sign and says it in words", async () => {
     await renderWith(<Plan />, fakeApi(withItems()));
-    expect(await screen.findByText("−₴30,000")).toBeTruthy();
+    expect(await screen.findByText("−30\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.getByText("кредитный лимит потрачен весь")).toBeTruthy();
   });
 
@@ -227,9 +227,9 @@ describe("Plan, money place by place (task Б25)", () => {
       { kind: "white" as const, name: "Белая карта", own: 2_500_000 },
     ];
     await renderWith(<Plan />, fakeApi(withItems(items)));
-    expect(await screen.findByText("−₴20,000")).toBeTruthy();
-    expect(screen.getByText("потрачено из кредитного лимита ₴30,000")).toBeTruthy();
-    expect(screen.getByText("₴5,000")).toBeTruthy();
+    expect(await screen.findByText("−20\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("потрачено из кредитного лимита 30\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("5\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("rounds the places so they add up to the big figure to the hryvnia", async () => {
@@ -239,11 +239,11 @@ describe("Plan, money place by place (task Б25)", () => {
       { kind: "black" as const, name: "Чёрная карта", own: -3_000_000, creditLimit: 3_000_000 },
     ];
     await renderWith(<Plan />, fakeApi(withItems(items)));
-    expect(await screen.findByText("−₴12,686")).toBeTruthy();
-    // Each rounded alone they would be ₴14,314 + ₴3,001 − ₴30,000 = −₴12,685.
-    expect(screen.getByText("₴14,314")).toBeTruthy();
-    expect(screen.getByText("₴3,000")).toBeTruthy();
-    expect(screen.getByText("−₴30,000")).toBeTruthy();
+    expect(await screen.findByText("−12\u00A0686\u00A0₴")).toBeTruthy();
+    // Each rounded alone they would be 14 314 ₴ + 3 001 ₴ − 30 000 ₴ = −12 685 ₴.
+    expect(screen.getByText("14\u00A0314\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("3\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("−30\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("shows no accounts while «Сегодня» is loading", async () => {
@@ -258,20 +258,20 @@ describe("Plan, money place by place (task Б25)", () => {
   it("shows the FOP account as its own place", async () => {
     await renderWith(<Plan />, fakeApi(withItems([{ kind: "fop", name: "Счёт ФОП", own: 412_500 }])));
     expect(await screen.findByText("Счёт ФОП")).toBeTruthy();
-    expect(screen.getAllByText("₴4,125")).toHaveLength(2);
+    expect(screen.getAllByText("4\u00A0125\u00A0₴")).toHaveLength(2);
   });
 
   it("opens the cash window from the cash place", async () => {
     await renderWith(<Plan />, fakeApi(withItems()));
     // Wait for «Сегодня»: the place in the list is the row to press, not one that goes away on load.
-    await screen.findByText("₴20,362");
+    await screen.findByText("20\u00A0362\u00A0₴");
     await fireEvent.press(screen.getByRole("button", { name: "Наличные" }));
     expect(await screen.findByText("Пересчитайте наличные и введите, сколько на самом деле.")).toBeTruthy();
   });
 
   it("opens the Binance window from the Binance place", async () => {
     await renderWith(<Plan />, fakeApi(withItems()));
-    await screen.findByText("₴20,362");
+    await screen.findByText("20\u00A0362\u00A0₴");
     await fireEvent.press(screen.getByRole("button", { name: "Binance" }));
     expect(await screen.findByText("Баланс Binance")).toBeTruthy();
   });
@@ -280,7 +280,7 @@ describe("Plan, money place by place (task Б25)", () => {
     await renderWith(<Plan />, fakeApi({ today: jest.fn(async () => todayWithItems([{ kind: "white", name: "Белая карта", own: 500_000 }])) }));
     expect((await screen.findByRole("button", { name: "Binance" })).props.accessibilityHint).toBe("не задан");
     expect((await screen.findByRole("button", { name: "Наличные" })).props.accessibilityHint).toBe("не начат");
-    expect(screen.getAllByText("₴5,000")).toHaveLength(2);
+    expect(screen.getAllByText("5\u00A0000\u00A0₴")).toHaveLength(2);
   });
 
   it("on a server without «Отложено» keeps a started wallet and Binance at zero as rows of «Счета» that open their windows", async () => {
@@ -290,8 +290,8 @@ describe("Plan, money place by place (task Б25)", () => {
       { kind: "binance", name: "Binance", own: 0, currency: "USD", amount: 0 },
     ];
     await renderWith(<Plan />, fakeApi({ ...withItems(items), cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 0 })) }));
-    expect((await screen.findByRole("button", { name: "Наличные" })).props.accessibilityHint).toBe("₴0");
-    expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("₴0, $0");
+    expect((await screen.findByRole("button", { name: "Наличные" })).props.accessibilityHint).toBe("0\u00A0₴");
+    expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("0\u00A0₴, 0\u00A0$");
     await fireEvent.press(screen.getByRole("button", { name: "Наличные" }));
     expect(await screen.findByText("Пересчитайте наличные и введите, сколько на самом деле.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
@@ -330,9 +330,9 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
   it("shows «Отложено» as one row of «Счета», with its total, and no set-aside places or «Добавить счёт» on the screen", async () => {
     await renderWith(<Plan />, fakeApi(newer()));
     const row = await screen.findByRole("button", { name: "Отложено" });
-    expect(row.props.accessibilityHint).toBe("₴91,456, не входит в свои деньги");
+    expect(row.props.accessibilityHint).toBe("91\u00A0456\u00A0₴, не входит в свои деньги");
     expect(screen.getByText("не входит в свои деньги")).toBeTruthy();
-    expect(screen.getByText("₴91,456")).toBeTruthy();
+    expect(screen.getByText("91\u00A0456\u00A0₴")).toBeTruthy();
     // The last row of «Счета».
     expect(inOrder(/^(Белая карта|Чёрная карта|Отложено|Разделы)$/)).toEqual(["Белая карта", "Чёрная карта", "Отложено", "Разделы"]);
     expect(screen.queryByText("SOL")).toBeNull();
@@ -344,8 +344,8 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
   it("opens the set-aside places from «Отложено», with «Добавить счёт» inside", async () => {
     await renderWith(<Plan />, fakeApi(newer()));
     await openAside();
-    expect(screen.getByRole("button", { name: "SOL" }).props.accessibilityHint).toBe("$1,005");
-    expect(screen.getByRole("button", { name: "Депозит Приват" }).props.accessibilityHint).toBe("₴50,000");
+    expect(screen.getByRole("button", { name: "SOL" }).props.accessibilityHint).toBe("1\u00A0005\u00A0$");
+    expect(screen.getByRole("button", { name: "Депозит Приват" }).props.accessibilityHint).toBe("50\u00A0000\u00A0₴");
     expect(screen.getByRole("button", { name: "Добавить счёт" })).toBeTruthy();
   });
 
@@ -355,12 +355,12 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
     await screen.findByText("Белая карта");
     expect(screen.queryByText("Конверт")).toBeNull();
     await openAside();
-    expect(screen.getByRole("button", { name: "Конверт" }).props.accessibilityHint).toBe("₴0");
+    expect(screen.getByRole("button", { name: "Конверт" }).props.accessibilityHint).toBe("0\u00A0₴");
     await fireEvent.press(screen.getByRole("button", { name: "Конверт" }));
     expect((await screen.findByLabelText("Остаток, ₴")).props.value).toBe("0");
   });
 
-  it("puts the places at ₴0 under «Сейчас пусто» below the set-aside ones, with one quiet line at the end (ЯМ5)", async () => {
+  it("puts the places at 0 ₴ under «Сейчас пусто» below the set-aside ones, with one quiet line at the end (ЯМ5)", async () => {
     const empty: OwnMoneyItemDto = { kind: "manual", name: "Конверт", own: 0, currency: "UAH", amount: 0, id: 11, source: "manual", countsAsOwn: true };
     await renderWith(<Plan />, fakeApi(newer(setAside(), [...items(), empty])));
     await openAside();
@@ -372,7 +372,7 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
     expect(inOrder(/^(Добавить счёт|Пустые счета вернутся.*)$/)).toEqual(["Добавить счёт", "Пустые счета вернутся в «Счета», когда на них появятся деньги."]);
   });
 
-  it("with no place at ₴0 has neither «Сейчас пусто» nor the line (ЯМ5)", async () => {
+  it("with no place at 0 ₴ has neither «Сейчас пусто» nor the line (ЯМ5)", async () => {
     await renderWith(<Plan />, fakeApi(newer()));
     await openAside();
     expect(screen.queryByText("Сейчас пусто")).toBeNull();
@@ -412,7 +412,7 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
     expect(await screen.findByText("monobank")).toBeTruthy();
     expect(screen.getByLabelText("Название").props.value).toBe("Детская карта");
     // The row under the window and the window itself show the same amount.
-    expect(screen.getAllByText("₴2,100")).toHaveLength(2);
+    expect(screen.getAllByText("2\u00A0100\u00A0₴")).toHaveLength(2);
     await fireEvent(screen.getByLabelText("Входит в свои деньги"), "valueChange", false);
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.patchAccount).toHaveBeenCalledWith(5, { countsAsOwn: false }));
@@ -461,13 +461,13 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
     await screen.findByText("Белая карта");
     expect(screen.queryByRole("button", { name: "Binance" })).toBeNull();
     await openAside();
-    expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("$126");
+    expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("126\u00A0$");
     expect(screen.getAllByRole("button", { name: "Binance" })).toHaveLength(1);
     await fireEvent.press(screen.getByRole("button", { name: "Binance" }));
     expect(await screen.findByText("Баланс Binance")).toBeTruthy();
   });
 
-  it("«Карта monobank» at ₴0 in «Отложено» has a chevron and opens its window (Я6)", async () => {
+  it("«Карта monobank» at 0 ₴ in «Отложено» has a chevron and opens its window (Я6)", async () => {
     const card: OwnMoneyItemDto = { kind: "other", name: "Карта monobank", own: 0, id: 12, source: "account", countsAsOwn: false };
     await renderWith(<Plan />, fakeApi(newer([card])));
     await openAside();
@@ -512,10 +512,10 @@ describe("Plan, money", () => {
   it("shows own money in the figure and the credit money as a row, when an older server sends no places", async () => {
     await renderWith(<Plan />, fakeApi());
     expect(screen.getByText("План")).toBeTruthy();
-    expect(await screen.findByText("₴10,325")).toBeTruthy();
+    expect(await screen.findByText("10\u00A0325\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Кредитные")).toBeTruthy();
-    expect(screen.getByText("₴30,000")).toBeTruthy();
-    expect(screen.queryByText("₴40,325")).toBeNull();
+    expect(screen.getByText("30\u00A0000\u00A0₴")).toBeTruthy();
+    expect(screen.queryByText("40\u00A0325\u00A0₴")).toBeNull();
   });
 
   it("puts no dollars next to hryvnia totals; dollars stay where the money is in dollars", async () => {
@@ -525,12 +525,12 @@ describe("Plan, money", () => {
     });
     await renderWith(<Plan />, api);
     expect(await screen.findByText("в том числе ФОП")).toBeTruthy();
-    expect(screen.getByText("₴10,325")).toBeTruthy();
-    expect(screen.getByText("₴4,125")).toBeTruthy();
-    expect(screen.getByText("₴30,000")).toBeTruthy();
-    expect(await screen.findByText("$2,700")).toBeTruthy();
-    // At the fixture's rate of 41.25 the totals used to carry $250, $100 and $727 under them.
-    expect(screen.queryAllByText(/\$/).map((t) => t.props.children)).toEqual(["$2,700"]);
+    expect(screen.getByText("10\u00A0325\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("4\u00A0125\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("30\u00A0000\u00A0₴")).toBeTruthy();
+    expect(await screen.findByText("2\u00A0700\u00A0$")).toBeTruthy();
+    // At the fixture's rate of 41.25 the totals used to carry 250 $, 100 $ and 727 $ under them.
+    expect(screen.queryAllByText(/\$/).map((t) => t.props.children)).toEqual(["2\u00A0700\u00A0$"]);
   });
 });
 
@@ -550,8 +550,8 @@ describe("Plan, loans", () => {
   it("shows what is open now, the open and repaid loans, and servicing only at the end of the history (ЯМ4)", async () => {
     await open(fakeApi({ loanHistory: jest.fn(async () => history()) }));
     expect(await screen.findByText("Открыто сейчас")).toBeTruthy();
-    expect(screen.getByText("₴5,000")).toBeTruthy();
-    for (const t of ["Взято", "Возвращено", "На обслуживание", "₴20,000", "₴15,000"]) expect(screen.queryByText(t)).toBeNull();
+    expect(screen.getByText("5\u00A0000\u00A0₴")).toBeTruthy();
+    for (const t of ["Взято", "Возвращено", "На обслуживание", "20\u00A0000\u00A0₴", "15\u00A0000\u00A0₴"]) expect(screen.queryByText(t)).toBeNull();
     expect(screen.queryByText(/На обслуживание ушло/)).toBeNull();
     expect(screen.getByText("Открытые")).toBeTruthy();
     expect(screen.getByText("Друг")).toBeTruthy();
@@ -560,8 +560,8 @@ describe("Plan, loans", () => {
     expect(screen.queryByText("Кредит До завтра")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Погашенные, 1" }));
     expect(screen.getByText("Погашенные")).toBeTruthy();
-    expect(screen.getByText("₴5,000 от 10 окт, погашен 20 окт, ещё ₴200 на обслуживание")).toBeTruthy();
-    expect(screen.getByText("На обслуживание ушло ₴1,200 за всё время.")).toBeTruthy();
+    expect(screen.getByText("5\u00A0000\u00A0₴ от 10 окт, погашен 20 окт, ещё 200\u00A0₴ на обслуживание")).toBeTruthy();
+    expect(screen.getByText("На обслуживание ушло 1\u00A0200\u00A0₴ за всё время.")).toBeTruthy();
   });
 
   it("counts the open loans, the old ones included, on the right of «Займы»", async () => {
@@ -597,7 +597,7 @@ describe("Plan, loans", () => {
     await act(async () => buttons.find((b) => b.text === "Да, погашены")!.onPress!());
     await waitFor(() => expect(api.repayOldLoans).toHaveBeenCalledTimes(1));
     await fireEvent.press(await screen.findByRole("button", { name: "Погашенные, 1" }));
-    expect(await screen.findByText("₴5,000 от 1 ноя, погашен, дата неизвестна")).toBeTruthy();
+    expect(await screen.findByText("5\u00A0000\u00A0₴ от 1 ноя, погашен, дата неизвестна")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Все уже погашены" })).toBeNull();
     alert.mockRestore();
   });
@@ -685,7 +685,7 @@ describe("Plan, incomes", () => {
     const api = fakeApi(withIncome());
     await renderWith(<Plan />, api);
     await press("Доходы");
-    expect(await screen.findByText("$800 · 1–5 числа")).toBeTruthy();
+    expect(await screen.findByText("800\u00A0$ · 1–5 числа")).toBeTruthy();
     expect(screen.queryByText(/Следующий —/)).toBeNull();
     await press("USDC");
     expect(screen.getByLabelText("Сумма дохода").props.value).toBe("800");
@@ -733,8 +733,8 @@ describe("Plan, obligatory payments", () => {
   it("lists monthly payments and one-off ones, without the rows a monthly one made", async () => {
     await renderWith(<Plan />, fakeApi(withBoth()));
     await press("Платежи");
-    expect(await screen.findByText("₴17,000, каждый месяц, 26 числа")).toBeTruthy();
-    expect(screen.getByText("₴500, срок 10 дек")).toBeTruthy();
+    expect(await screen.findByText("17\u00A0000\u00A0₴, каждый месяц, 26 числа")).toBeTruthy();
+    expect(screen.getByText("500\u00A0₴, срок 10 дек")).toBeTruthy();
     expect(screen.getAllByText("Квартира")).toHaveLength(1);
     expect(screen.queryByText("Старый")).toBeNull();
   });
@@ -799,7 +799,7 @@ describe("Plan, obligatory payments", () => {
     await renderWith(<Plan />, fakeApi(withBoth()));
     await press("Платежи");
     const row = await screen.findByRole("button", { name: "Изменить: Квартира" });
-    expect(row.props.accessibilityHint).toBe("₴17,000, каждый месяц, 26 числа");
+    expect(row.props.accessibilityHint).toBe("17\u00A0000\u00A0₴, каждый месяц, 26 числа");
     expect(within(row).getByTestId("row-chevron")).toBeTruthy();
     expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
     expect(screen.queryByText("Изменить")).toBeNull();
@@ -869,7 +869,7 @@ describe("Plan, installments", () => {
   it("shows a series as one line", async () => {
     await renderWith(<Plan />, fakeApi(withPhone()));
     await press("Рассрочки");
-    expect(await screen.findByText("₴2,000 в месяц, осталось платежей: 2, следующий 2 ноя")).toBeTruthy();
+    expect(await screen.findByText("2\u00A0000\u00A0₴ в месяц, осталось платежей: 2, следующий 2 ноя")).toBeTruthy();
   });
 
   it("adds a series", async () => {
@@ -951,7 +951,7 @@ describe("Plan, goals", () => {
     await renderWith(<Plan />, fakeApi(withGoal()));
     await press("Цели");
     expect(await screen.findByText("Подушка")).toBeTruthy();
-    expect(screen.getAllByText("$500 из $5,000").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("500\u00A0$ из 5\u00A0000\u00A0$").length).toBeGreaterThan(0);
     const bar = screen.getByLabelText("Прогресс: 10%");
     expect(StyleSheet.flatten((bar.children[0] as unknown as { props: { style: never } }).props.style)).toMatchObject({ width: "10%" });
   });
@@ -1067,14 +1067,14 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
   it("shows a goal's progress in its place's currency, and where it is kept", async () => {
     await renderWith(<Plan />, fakeApi(newer()));
     await press("Цели");
-    expect(await screen.findByText("$1,200 из $5,000 · на Binance")).toBeTruthy();
+    expect(await screen.findByText("1\u00A0200\u00A0$ из 5\u00A0000\u00A0$ · на Binance")).toBeTruthy();
     expect(screen.getByLabelText("Прогресс: 24%")).toBeTruthy();
   });
 
   it("a goal whose place is gone looks like one without a place", async () => {
     await renderWith(<Plan />, fakeApi(newer([goalFixture({ currency: "UAH", place: null, saved_cents: 0, target_cents: 9_000_000 })])));
     await press("Цели");
-    expect(await screen.findByText("₴0 из ₴90,000")).toBeTruthy();
+    expect(await screen.findByText("0\u00A0₴ из 90\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("asks «Где копите?» for a new goal: the places with their balances, not the wallet; the target in the place's currency", async () => {
@@ -1083,9 +1083,9 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
     await press("Цели");
     await press("Новая цель");
     expect(await screen.findByText("Где копите?")).toBeTruthy();
-    expect(within(radio("Binance")).getByText("$1,200")).toBeTruthy();
-    expect(within(radio("Депозит")).getByText("₴60,000")).toBeTruthy();
-    expect(within(radio("Банка на отпуск")).getByText("₴8,400")).toBeTruthy();
+    expect(within(radio("Binance")).getByText("1\u00A0200\u00A0$")).toBeTruthy();
+    expect(within(radio("Депозит")).getByText("60\u00A0000\u00A0₴")).toBeTruthy();
+    expect(within(radio("Банка на отпуск")).getByText("8\u00A0400\u00A0₴")).toBeTruthy();
     expect(screen.queryByRole("radio", { name: "Наличные" })).toBeNull();
     expect(chosen("Без места")).toBe(true);
     expect(screen.queryByText(NOTE)).toBeNull();
@@ -1261,7 +1261,7 @@ describe("Plan, Binance balance", () => {
     client.setQueryData(TODAY_KEY, todayFixture());
     await renderWith(<Plan />, fakeApi(withBalance()), client);
     await press("Binance");
-    expect(await screen.findByText("$2,700, ₴111,375")).toBeTruthy();
+    expect(await screen.findByText("2\u00A0700\u00A0$, 111\u00A0375\u00A0₴")).toBeTruthy();
   });
 
   it("saves a new value, zero included, and refreshes the balance and Today", async () => {
@@ -1270,7 +1270,7 @@ describe("Plan, Binance balance", () => {
     client.setQueryData(TODAY_KEY, todayFixture());
     await renderWith(<Plan />, api, client);
     await press("Binance");
-    await screen.findByText(/\$2,700, ₴/);
+    await screen.findByText(/2 700 \$, [\d ]+ ₴/);
     await type("2 500,50");
     await waitFor(() => expect(api.patchManualBalance).toHaveBeenCalledWith(7, { amount: 250_050 }));
     expect(await screen.findByText("Баланс сохранён.")).toBeTruthy();
@@ -1299,7 +1299,7 @@ describe("Plan, Binance balance", () => {
     });
     await renderWith(<Plan />, api);
     await press("Binance");
-    await screen.findByText(/\$2,700, ₴/);
+    await screen.findByText(/2 700 \$, [\d ]+ ₴/);
     await type("abc");
     expect(await screen.findByText("Проверьте сумму.")).toBeTruthy();
     expect(api.patchManualBalance).not.toHaveBeenCalled();
@@ -1327,17 +1327,17 @@ describe("Plan, set aside (an older server)", () => {
 
   it("lists money set aside inside «Отложено», in dollars, and keeps Binance in «Счета»", async () => {
     await renderWith(<Plan />, fakeApi(withSolana()));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("$2,700"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Binance" }).props.accessibilityHint).toBe("2\u00A0700\u00A0$"));
     expect(screen.queryByText("Solana")).toBeNull();
     await openAside();
-    expect(screen.getByRole("button", { name: "Solana" }).props.accessibilityHint).toBe("$750");
+    expect(screen.getByRole("button", { name: "Solana" }).props.accessibilityHint).toBe("750\u00A0$");
   });
 
   it("an amount in another currency is shown in that currency", async () => {
     const deposit = balanceFixture({ id: 10, name: "Депозит", amount: 50_000, currency: "EUR", counts_as_own: false });
     await renderWith(<Plan />, fakeApi({ manualBalances: jest.fn(async () => [solana(), deposit]) }));
     await openAside();
-    expect((await screen.findByRole("button", { name: "Депозит" })).props.accessibilityHint).toBe("€500");
+    expect((await screen.findByRole("button", { name: "Депозит" })).props.accessibilityHint).toBe("500\u00A0€");
   });
 
   it("with nothing set aside «Отложено» still adds one", async () => {
@@ -1390,10 +1390,10 @@ describe("Plan, tax payments", () => {
     await renderWith(<Plan />, fakeApi({ payments: payments() }));
     await press("Налоги");
     expect(await screen.findByText("Налог за 3 кв.")).toBeTruthy();
-    expect(screen.getByText("₴12,000")).toBeTruthy();
+    expect(screen.getByText("12\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.getByText("срок 20 ноя")).toBeTruthy();
     expect(screen.getByText("Налог за 2 кв.")).toBeTruthy();
-    expect(screen.getByText("₴9,000")).toBeTruthy();
+    expect(screen.getByText("9\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Оплачен")).toBeTruthy();
     expect(screen.queryByText("Интернет")).toBeNull();
     expect(screen.queryByText("Налогов к оплате нет.")).toBeNull();
@@ -1468,7 +1468,7 @@ describe("Plan, tax payments", () => {
 
 describe("Plan, manual loan", () => {
   it("creates a loan and Today is counted again, without a loan row there", async () => {
-    const badCase = { id: "loan:1", text: "Взят займ ₴5,000 (02.11): столько не хватало." };
+    const badCase = { id: "loan:1", text: "Взят займ 5\u00A0000\u00A0₴ (02.11): столько не хватало." };
     let created = false;
     const api = fakeApi({
       ...withOpenLoan(),

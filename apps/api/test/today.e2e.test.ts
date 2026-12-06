@@ -238,7 +238,7 @@ describe("the first day", () => {
   const correct = Math.floor((1_000_000 - 100_000) / 23);
 
   it("before the seed the job freezes a 30-day limit; after seed and restart the same day has the right one", async () => {
-    // The 30-day share (₴333) is below the plan's recommended sum, which would hide it (Б47 (3)): ₴1 here.
+    // The 30-day share (333 ₴) is below the plan's recommended sum, which would hide it (Б47 (3)): 1 ₴ here.
     await ds.query(`UPDATE settings SET food_floor=100`);
     await account("black", 1_000_000);
     const before = await today();
@@ -255,7 +255,7 @@ describe("the first day", () => {
   });
 
   it("a job that freezes the limit between the seed and the generation does not keep it wrong", async () => {
-    // The 30-day share (₴333) is below the plan's recommended sum, which would hide it (Б47 (3)): ₴1 here.
+    // The 30-day share (333 ₴) is below the plan's recommended sum, which would hide it (Б47 (3)): 1 ₴ here.
     await ds.query(`UPDATE settings SET food_floor=100`);
     await account("black", 1_000_000);
     await today();
@@ -339,7 +339,7 @@ describe("borrowed", () => {
     const r = await today();
     expect(r.state.free).toBe(1_000_000 - 100_000);
     expect(r.badCases).toHaveLength(1);
-    expect(r.badCases[0].text).toContain("₴1,000");
+    expect(r.badCases[0].text).toContain("1\u00A0000\u00A0₴");
   });
 
   it("a loan from a person or a short bank loan taken before the last income lowers free until repaid (Б7)", async () => {
@@ -410,9 +410,9 @@ describe("borrowed", () => {
     await ds.query(`INSERT INTO loans (amount, received_on) VALUES (1000, '2026-11-01')`);
     await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id) VALUES (500000, '2026-11-02', $1)`, [bank]);
     const r = await today();
-    expect(r.badCases[0]).toMatchObject({ text: "Займ ₴10 от 1 ноя" });
+    expect(r.badCases[0]).toMatchObject({ text: "Займ 10\u00A0₴ от 1 ноя" });
     expect(r.badCases[0].removableLoanId).toEqual(expect.any(Number));
-    expect(r.badCases[1].text).toMatch(/^Займ ₴5,000 от 2 ноя/);
+    expect(r.badCases[1].text).toMatch(/^Займ 5\u00A0000\u00A0₴ от 2 ноя/);
     expect(r.badCases[1].removableLoanId).toBeUndefined();
     for (const b of r.badCases) expect(b.text).not.toMatch(/не хватало/);
   });
@@ -425,7 +425,7 @@ describe("borrowed", () => {
     const id = (await ds.query(`SELECT id FROM loans`))[0].id as number;
     const r = await today();
     expect(r.badCases[0].repayLoan).toEqual({ id, remaining: 300_000, receivedOn: "2026-11-01" });
-    expect(r.badCases[0].text).toMatch(/^Займ ₴5,000 от 1 ноя, осталось ₴3,000/);
+    expect(r.badCases[0].text).toMatch(/^Займ 5\u00A0000\u00A0₴ от 1 ноя, осталось 3\u00A0000\u00A0₴/);
   });
 });
 
@@ -753,7 +753,7 @@ describe("tax reserve and own money", () => {
     });
 
     describe("a tax paid off its figure, the row closed by hand (Б30)", () => {
-      // Q4 accrues on 10,000,000 of income: 6% = 600,000 (₴6,000). The Q3 row is ₴5,000.
+      // Q4 accrues on 10,000,000 of income: 6% = 600,000 (6 000 ₴). The Q3 row is 5 000 ₴.
       const big = async () => {
         await setup();
         await tx(fop, 9_000_000, "income", { date: "2026-10-06" });
@@ -768,11 +768,11 @@ describe("tax reserve and own money", () => {
       const limit = async () => (await row(`SELECT daily_limit::int AS l FROM daily_snapshots WHERE local_date='2026-11-14'`)).l as number;
       const closedByLinks = async (id: number) => (await row(`SELECT closed_by_links FROM scheduled_payments WHERE id=$1`, [id])).closed_by_links;
 
-      it("₴5,500 on an open ₴5,000 row waits; «Оплачено» links it at once and Q4 keeps its whole reserve", async () => {
+      it("5 500 ₴ on an open 5 000 ₴ row waits; «Оплачено» links it at once and Q4 keeps its whole reserve", async () => {
         await big();
         const id = await taxRow(500_000);
         const t = await pay(550_000);
-        // Open rows close only within ₴20: the payment is not the row's yet, and the row stays reserved.
+        // Open rows close only within 20 ₴: the payment is not the row's yet, and the row stays reserved.
         expect(await links(id)).toEqual([]);
         expect(await state(id)).toMatchObject({ paid: false });
         await staleLimit();
@@ -783,7 +783,7 @@ describe("tax reserve and own money", () => {
         expect((await today()).state.free).toBe(q4Whole(550_000));
       });
 
-      it("«Оплачено» first, then ₴5,500: the payment still goes to Q3 and the day is fixed afresh", async () => {
+      it("«Оплачено» first, then 5 500 ₴: the payment still goes to Q3 and the day is fixed afresh", async () => {
         await big();
         const id = await taxRow(500_000);
         await markPaid(id);
@@ -795,7 +795,7 @@ describe("tax reserve and own money", () => {
         expect((await today()).state.free).toBe(q4Whole(550_000));
       });
 
-      it("₴5,600 is more than the row plus 10%: it counts against Q4, as before", async () => {
+      it("5 600 ₴ is more than the row plus 10%: it counts against Q4, as before", async () => {
         await big();
         const id = await taxRow(500_000);
         await markPaid(id);
@@ -805,7 +805,7 @@ describe("tax reserve and own money", () => {
       });
 
       describe("a row paid exactly through its own operation takes a top-up up to 10% (Б43)", () => {
-        it("₴5,000 exactly, then ₴300: the ₴300 goes to Q3, not against Q4, and the day is fixed afresh", async () => {
+        it("5 000 ₴ exactly, then 300 ₴: the 300 ₴ goes to Q3, not against Q4, and the day is fixed afresh", async () => {
           await big();
           const id = await taxRow(500_000);
           const a = await pay(500_000);
@@ -838,7 +838,7 @@ describe("tax reserve and own money", () => {
           expect((await today()).state.free).toBe(q4Whole(530_000));
         });
 
-        it("₴600 on top would pass ₴5,500: it counts against Q4, as before", async () => {
+        it("600 ₴ on top would pass 5 500 ₴: it counts against Q4, as before", async () => {
           await big();
           const id = await taxRow(500_000);
           await pay(500_000);
@@ -858,7 +858,7 @@ describe("tax reserve and own money", () => {
           expect(await state(ep)).toMatchObject({ paid: false });
         });
 
-        it("the exact payment retyped: the row opens again, keeping the ₴300 as its part", async () => {
+        it("the exact payment retyped: the row opens again, keeping the 300 ₴ as its part", async () => {
           await big();
           const id = await taxRow(500_000);
           const a = await pay(500_000);
@@ -866,12 +866,12 @@ describe("tax reserve and own money", () => {
           await api.patch(`/transactions/${a}`, { type: "spend" }).expect(200);
           expect(await state(id)).toMatchObject({ paid: false, transaction_id: null });
           expect(await links(id)).toEqual([b]);
-          // An open row stays reserved whole while partly paid (Б24); the ₴300 is still not taken off Q4.
+          // An open row stays reserved whole while partly paid (Б24); the 300 ₴ is still not taken off Q4.
           expect((await today()).state.free).toBe(q4Whole(530_000) - 500_000);
         });
       });
 
-      it("closed by hand, then ₴3,000 + ₴2,500: both go to Q3, the day is fixed afresh each time, the mark stays", async () => {
+      it("closed by hand, then 3 000 ₴ + 2 500 ₴: both go to Q3, the day is fixed afresh each time, the mark stays", async () => {
         await big();
         const id = await taxRow(500_000);
         await markPaid(id);
@@ -938,7 +938,7 @@ describe("tax reserve and own money", () => {
         expect((await today()).state.free).toBe(2_000_000 - (571_000 + 190_234 + 700_000) - (600_000 - 190_234));
       });
 
-      it("ЄСВ closed by hand and paid ₴5,710 next to an open ЄП of ₴5,500: each row gets its own payment (round 3, N1)", async () => {
+      it("ЄСВ closed by hand and paid 5 710 ₴ next to an open ЄП of 5 500 ₴: each row gets its own payment (round 3, N1)", async () => {
         await big();
         const esv = await taxRow(570_702, { name: "ЄСВ", due: "2026-10-20", paid: "2026-10-20T12:00:00Z" });
         const ep = await taxRow(550_000, { name: "ЄП", due: "2026-11-19" });
@@ -961,12 +961,12 @@ describe("tax reserve and own money", () => {
         const link = (paymentId: number, txId: number) =>
           ds.query(`INSERT INTO payment_links (payment_id, transaction_id) VALUES ($1,$2)`, [paymentId, txId]);
 
-        it("H1: ₴6,000 goes to ЄСВ, then ₴1,000 brings it to ЄП, which closes; the day is fixed afresh, ЄСВ keeps its mark", async () => {
+        it("H1: 6 000 ₴ goes to ЄСВ, then 1 000 ₴ brings it to ЄП, which closes; the day is fixed afresh, ЄСВ keeps its mark", async () => {
           await big();
           const { esv, ep } = await rows();
           const esvMark = await mark(esv);
           const a = await pay(600_000);
-          // ₴6,000 fits ЄСВ's band (up to 10% over), and ЄП alone it does not pay.
+          // 6 000 ₴ fits ЄСВ's band (up to 10% over), and ЄП alone it does not pay.
           expect(await links(esv)).toEqual([a]);
           await staleLimit();
           const b = await pay(100_000);
@@ -983,7 +983,7 @@ describe("tax reserve and own money", () => {
           expect(await ds.query(`SELECT 1 FROM payment_links`)).toHaveLength(2);
         });
 
-        it("H7: ЄСВ holds ₴5,000 + ₴1,000, then ₴1,240 closes ЄП ₴2,240 with the ₴1,000; ЄСВ keeps ₴5,000", async () => {
+        it("H7: ЄСВ holds 5 000 ₴ + 1 000 ₴, then 1 240 ₴ closes ЄП 2 240 ₴ with the 1 000 ₴; ЄСВ keeps 5 000 ₴", async () => {
           await big();
           const esv = await taxRow(570_702, { name: "ЄСВ", due: "2026-10-20", paid: "2026-10-20T12:00:00Z" });
           const ep = await taxRow(224_000, { name: "ЄП", due: "2026-11-19" });
@@ -997,7 +997,7 @@ describe("tax reserve and own money", () => {
           expect(await state(esv)).toMatchObject({ paid: true });
         });
 
-        it("the hourly job repairs H1 linked the old way: ₴6,000 on ЄСВ, ₴1,000 a part of ЄП", async () => {
+        it("the hourly job repairs H1 linked the old way: 6 000 ₴ on ЄСВ, 1 000 ₴ a part of ЄП", async () => {
           await big();
           const { esv, ep } = await rows();
           const esvMark = await mark(esv);
@@ -1006,7 +1006,7 @@ describe("tax reserve and own money", () => {
           await link(esv, a);
           await link(ep, b);
           await setBalance(card, 2_000_000 - 700_000);
-          // ЄП, still open, keeps its whole ₴7,000 reserved on top of what was paid.
+          // ЄП, still open, keeps its whole 7 000 ₴ reserved on top of what was paid.
           expect((await today()).state.free).toBe(q4Whole(700_000) - 700_000);
           await staleLimit();
           await plan().hourlyJob();
@@ -1040,7 +1040,7 @@ describe("tax reserve and own money", () => {
           expect(await links(esv)).toEqual([c]);
         });
 
-        it("a sum more than ₴20 off ЄП moves nothing", async () => {
+        it("a sum more than 20 ₴ off ЄП moves nothing", async () => {
           await big();
           const { esv, ep } = await rows();
           const a = await pay(600_000);
@@ -1291,7 +1291,7 @@ describe("which accounts are own money (Д2а)", () => {
     expect(after.accounts.own).toBe(5_000_000);
     expect(after.accounts.items).toEqual([{ kind: "black", name: "Чёрная карта", own: 5_000_000, ...card(black) }]);
     expect(after.accounts.setAside).toEqual([{ kind: "white", name: "Белая карта", own: 1_000_000, ...card(white, { countsAsOwn: false }) }]);
-    // Own money fell by the card's balance (₴10,000 over 10 days): the day's row is fixed afresh, not tomorrow.
+    // Own money fell by the card's balance (10 000 ₴ over 10 days): the day's row is fixed afresh, not tomorrow.
     expect(after.state.dailyLimit).toBe(before.state.dailyLimit - 100_000);
     expect(after.state.leftToday).toBe(after.state.dailyLimit - 42_000);
 
@@ -1375,7 +1375,7 @@ describe("which accounts are own money (Д2а)", () => {
     expect(r.accounts.setAside).toEqual([]);
   });
 
-  it("a switched-off card with its credit limit untouched and nothing owed is set aside at ₴0, so it can be switched back (Д2в)", async () => {
+  it("a switched-off card with its credit limit untouched and nothing owed is set aside at 0 ₴, so it can be switched back (Д2в)", async () => {
     const black = await account("black", 3_000_000, { creditLimit: 3_000_000 });
     const white = await account("white", 500_000);
     await income("fop", "2026-11-12");
@@ -1391,7 +1391,7 @@ describe("which accounts are own money (Д2а)", () => {
     ]);
   });
 
-  it("a card spent to exactly zero and switched off is set aside at ₴0; an empty jar and an empty own account stay hidden (Д2в)", async () => {
+  it("a card spent to exactly zero and switched off is set aside at 0 ₴; an empty jar and an empty own account stay hidden (Д2в)", async () => {
     const white = await account("white", 0);
     const fop = await account("fop", 500_000);
     await account("jar", 0); // switched off by default, empty: not a place money lies
@@ -1562,7 +1562,7 @@ describe("bridge mode", () => {
     const bad = r.badCases.find((b: { id: string }) => b.id.startsWith("bridge_over_plan:"));
     // the id carries the plan id, so a later plan that goes over alerts again
     expect(bad.id).toBe(`bridge_over_plan:${(await ds.query(`SELECT id FROM bridge_plans`))[0].id}`);
-    expect(bad.text).toContain("Минус вышел за план моста на ₴");
+    expect(bad.text).toMatch(/Минус вышел за план моста на \d[\d\u00A0]*\u00A0₴\./);
     expect(bad.text).toMatch(/(закончатся \d{1,2} [а-я]{3}( \d{4})?|Свободных денег уже нет)\.$/);
   });
 
@@ -1623,7 +1623,7 @@ describe("bridge mode", () => {
     const month = async () => (await calendar()).days;
     const fixed = (date: string, amount: number, mode: string) =>
       ds.query(`INSERT INTO daily_snapshots (local_date, daily_limit, mode) VALUES ($1,$2,$3)`, [date, amount, mode]);
-    /** An ordinary 1 November, then 2 November begins ordinary too: ₴1,000 for the day. */
+    /** An ordinary 1 November, then 2 November begins ordinary too: 1 000 ₴ for the day. */
     async function ordinaryMorning() {
       const card = await account("black", 4_000_000, { creditLimit: 3_000_000 });
       await income("fop", "2026-11-12");
@@ -1655,7 +1655,7 @@ describe("bridge mode", () => {
       const crossed = await today();
       expect(crossed.state).toMatchObject({ dailyLimit: 100_000, shortageStart: { nextLimit: 45_000 } });
       const free = crossed.state.free;
-      // Today is overspent and spends nothing more; each of the nine days to the 12th spends ₴450.
+      // Today is overspent and spends nothing more; each of the nine days to the 12th spends 450 ₴.
       expect(crossed.runway.points.map((p: { balance: number }) => p.balance)).toEqual([
         free,
         free,
@@ -1980,7 +1980,7 @@ describe("questions, upcoming and run-out", () => {
     await tx(card, -5_000, "person_transfer", { counter: "Старий Знайомий", needsLabel: true, date: "2026-10-01" });
     const people = (await today()).questions.filter((q: { kind: string }) => q.kind === "recipient_label");
     expect(people).toHaveLength(1);
-    expect(people[0]).toMatchObject({ subject: "Таечка", text: "Таечка: 2 перевода, ₴2,500, последний 12 ноя" });
+    expect(people[0]).toMatchObject({ subject: "Таечка", text: "Таечка: 2 перевода, 2\u00A0500\u00A0₴, последний 12 ноя" });
   });
 
   it("money lent does not use up the day's limit", async () => {
@@ -1999,7 +1999,7 @@ describe("questions, upcoming and run-out", () => {
     await ds.query(`UPDATE transactions SET counter_iban='UA00PERSON'`);
     const people = (await today()).questions.filter((q: { kind: string }) => q.kind === "recipient_label");
     expect(people).toHaveLength(1);
-    expect(people[0]).toMatchObject({ subject: "Таечка", text: "Таечка: 2 перевода, ₴30, последний 15 ноя" });
+    expect(people[0]).toMatchObject({ subject: "Таечка", text: "Таечка: 2 перевода, 30\u00A0₴, последний 15 ноя" });
   });
 
   it("a generic text does not use up one of the three question slots", async () => {
@@ -2041,7 +2041,7 @@ describe("questions, upcoming and run-out", () => {
       const dollars = await account("black", 50_000, { currency: "USD" });
       at("2026-11-16T10:00:00Z");
       const before = await today();
-      // ₴4,130 left the card; the $100 that arrived is worth ₴4,100 at the day's rate.
+      // 4 130 ₴ left the card; the $100 that arrived is worth 4 100 ₴ at the day's rate.
       const out = await bankRow(card, -413_000, { time: "09:00:00" });
       const inn = await bankRow(dollars, 10_000, { amountUah: 410_000, time: "09:00:40", description: "З гривневого рахунку" });
       await classifyAll();
@@ -2062,7 +2062,7 @@ describe("questions, upcoming and run-out", () => {
       // Until it is answered the transfer counts, as it did.
       expect(asked.state.leftToday).toBe(before.state.dailyLimit - 500_000);
       expect(people(asked)).toEqual([
-        { id: expect.stringMatching(/^recipient_label:[0-9a-f]{16}$/), kind: "recipient_label", subject: "Карта *4563", text: "Перевод ₴5,000 на карту ··4563 (16 ноя)" },
+        { id: expect.stringMatching(/^recipient_label:[0-9a-f]{16}$/), kind: "recipient_label", subject: "Карта *4563", text: "Перевод 5\u00A0000\u00A0₴ на карту ··4563 (16 ноя)" },
       ]);
 
       const key = people(asked)[0]!.id.split(":")[1];
@@ -2079,7 +2079,7 @@ describe("questions, upcoming and run-out", () => {
       await bankRow(card, -50_000, { counterIban: "UA213223130000026007233566001" });
       await classifyAll();
       expect(people(await today())).toEqual([
-        { id: expect.stringMatching(/^recipient_label:/), kind: "recipient_label", subject: "Переказ на картку", text: "Перевод ₴500 (16 ноя): Переказ на картку" },
+        { id: expect.stringMatching(/^recipient_label:/), kind: "recipient_label", subject: "Переказ на картку", text: "Перевод 500\u00A0₴ (16 ноя): Переказ на картку" },
       ]);
     });
 
@@ -2119,12 +2119,12 @@ describe("questions, upcoming and run-out", () => {
     it("after a match free falls by exactly the amount that was counted twice", async () => {
       const card = await account("black", 1_000_000);
       const ev = await received();
-      await setBalance(card, 1_000_000 + 12_000_000); // ₴120,000 lands on the card
+      await setBalance(card, 1_000_000 + 12_000_000); // 120 000 ₴ lands on the card
       const t = await tx(card, 12_000_000, "person_in", { date: "2026-11-16" });
 
       const before = await today();
       expect(matchQs(before)).toEqual([
-        { id: `usdc_match:${ev}:${t}`, kind: "usdc_match", text: "Пришло ₴120,000 (16 ноя). Это вывод с Binance?" },
+        { id: `usdc_match:${ev}:${t}`, kind: "usdc_match", text: "Пришло 120\u00A0000\u00A0₴ (16 ноя). Это вывод с Binance?" },
       ]);
       expect(before.accounts.binance).toBe(500_000 * RATE);
 
@@ -2159,7 +2159,7 @@ describe("questions, upcoming and run-out", () => {
       expect(matchQs(await today()).map((q) => Number(q.id.split(":")[2]))).toEqual(ids.slice(1));
     });
 
-    it("stays silent below ₴1,000, with nothing on Binance, without a received event, or for history", async () => {
+    it("stays silent below 1 000 ₴, with nothing on Binance, without a received event, or for history", async () => {
       const card = await account("black", 1_000_000);
       await tx(card, 500_000, "person_in", { date: "2026-11-16" });
       await ds.query(`INSERT INTO manual_balances (name, amount, currency) VALUES ('Binance', 100, 'USD')`);
@@ -2206,7 +2206,7 @@ describe("questions, upcoming and run-out", () => {
       const rent = await plan("Аренда", 1_700_000, "2026-11-02");
       const t = await tx(card, -1_700_000, "person_transfer", { date: "2026-11-01", description: "Іван П." });
       expect(paidQs(await today())).toEqual([
-        { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» ₴17,000?", detail: "Іван П. · 1 ноя · срок платежа 2 ноя" },
+        { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» 17\u00A0000\u00A0₴?", detail: "Іван П. · 1 ноя · срок платежа 2 ноя" },
       ]);
     });
 
@@ -2217,7 +2217,7 @@ describe("questions, upcoming and run-out", () => {
       await plan("Аренда", 1_000_000, "2026-11-15");
       const t = await tx(card, -1_000_000, "person_transfer", { date: "2026-11-12", description: "Іван П." });
       expect(paidQs(await today())).toEqual([
-        { id: `payment_paid:${october}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» ₴10,000?", detail: "Іван П. · 12 ноя · срок платежа 15 окт" },
+        { id: `payment_paid:${october}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» 10\u00A0000\u00A0₴?", detail: "Іван П. · 12 ноя · срок платежа 15 окт" },
       ]);
     });
 
@@ -2226,7 +2226,7 @@ describe("questions, upcoming and run-out", () => {
       const rent = await plan("Аренда", 1_700_000, "2026-11-02");
       const t = await tx(card, -1_700_000, "person_transfer", { date: "2026-11-01", description: "" });
       expect(paidQs(await today())).toEqual([
-        { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» ₴17,000?", detail: "1 ноя · срок платежа 2 ноя" },
+        { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» 17\u00A0000\u00A0₴?", detail: "1 ноя · срок платежа 2 ноя" },
       ]);
     });
 
@@ -2311,13 +2311,13 @@ describe("questions, upcoming and run-out", () => {
         const t = await tx(card, -1_000_000, "person_transfer", { date: "2026-11-22", description: "Іван П." });
         const r = await today();
         expect(paidQs(r)).toEqual([
-          { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» ₴10,000?", detail: "Іван П. · 22 ноя · срок платежа 23 ноя" },
+          { id: `payment_paid:${rent}:${t}`, kind: "payment_paid", text: "Это оплата «Аренда» 10\u00A0000\u00A0₴?", detail: "Іван П. · 22 ноя · срок платежа 23 ноя" },
         ]);
         // Until the owner answers, the transfer is today's spending.
         expect(spent(r)).toBe(1_000_000);
       });
 
-      it("takes a transfer up to ₴20 short, but not ₴50", async () => {
+      it("takes a transfer up to 20 ₴ short, but not 50 ₴", async () => {
         const card = await account("black", 20_000_000);
         const rent = await plan("Аренда", 1_000_000, "2026-11-23");
         const short = await tx(card, -998_500, "person_transfer", { date: "2026-11-22" });
@@ -2383,19 +2383,19 @@ describe("questions, upcoming and run-out", () => {
       });
 
       // Б44: a transfer a little above the payment, and a payment in dollars, are asked about too.
-      it("takes a transfer up to ₴20 above the payment, but not ₴21", async () => {
+      it("takes a transfer up to 20 ₴ above the payment, but not 21 ₴", async () => {
         const card = await account("black", 20_000_000);
         const rent = await plan("Аренда", 1_000_000, "2026-11-23");
         const over = await tx(card, -1_001_500, "person_transfer", { date: "2026-11-22", description: "Іван П." });
         expect(paidQs(await today())).toEqual([
-          { id: `payment_paid:${rent}:${over}`, kind: "payment_paid", text: "Это оплата «Аренда» ₴10,000?", detail: "Іван П. · 22 ноя · срок платежа 23 ноя" },
+          { id: `payment_paid:${rent}:${over}`, kind: "payment_paid", text: "Это оплата «Аренда» 10\u00A0000\u00A0₴?", detail: "Іван П. · 22 ноя · срок платежа 23 ноя" },
         ]);
         await ds.query(`DELETE FROM transactions`);
         await tx(card, -1_002_100, "person_transfer", { date: "2026-11-22" });
         expect(paidQs(await today())).toEqual([]);
       });
 
-      it("asks about a $20 payment at 41.5 for a ₴850 debit, naming what left the card; not for ₴880", async () => {
+      it("asks about a $20 payment at 41.5 for a 850 ₴ debit, naming what left the card; not for 880 ₴", async () => {
         const card = await account("black", 20_000_000);
         await ds.query(`INSERT INTO fx_rates (currency, fetched_at, rate) VALUES ('USD', '2026-11-21T09:00:00Z', 41.5)`);
         const sub = (
@@ -2403,7 +2403,7 @@ describe("questions, upcoming and run-out", () => {
         )[0].id as number;
         const t = await tx(card, -85_000, "person_transfer", { date: "2026-11-22", description: "Netflix" });
         expect(paidQs(await today())).toEqual([
-          { id: `payment_paid:${sub}:${t}`, kind: "payment_paid", text: "Это оплата «Подписка» ₴850?", detail: "Netflix · 22 ноя · срок платежа 23 ноя" },
+          { id: `payment_paid:${sub}:${t}`, kind: "payment_paid", text: "Это оплата «Подписка» 850\u00A0₴?", detail: "Netflix · 22 ноя · срок платежа 23 ноя" },
         ]);
         await ds.query(`DELETE FROM transactions`);
         await tx(card, -88_000, "person_transfer", { date: "2026-11-22" });
@@ -2442,7 +2442,7 @@ describe("questions, upcoming and run-out", () => {
   });
 
   describe("the pace when the money runs out before the income (А24)", () => {
-    /** ₴53,000 left, income on 25 November (23 days), and ₴4,600 spent each of the last 7 days. */
+    /** 53 000 ₴ left, income on 25 November (23 days), and 4 600 ₴ spent each of the last 7 days. */
     const week = async (card: number, daily: number) => {
       for (let d = 26; d <= 31; d++) await tx(card, -daily, "spend", { date: `2026-10-${d}` });
       await tx(card, -daily, "spend", { date: "2026-11-01" });
@@ -2458,8 +2458,8 @@ describe("questions, upcoming and run-out", () => {
       const r = await today();
       expect(r.state.free).toBe(5_300_000);
       expect(r.state.dailyLimit).toBe(230_434);
-      // 53,000 / 4,600 = 11 whole days; (4,600 + 2,304) / 2 → ₴3,400, 15 whole days;
-      // from tomorrow (53,000 − 2,304.34) / 22 = 2,304.35 → ₴2,300 a day until the income.
+      // 53,000 / 4,600 = 11 whole days; (4,600 + 2,304) / 2 → 3 400 ₴, 15 whole days;
+      // from tomorrow (53,000 − 2,304.34) / 22 = 2,304.35 → 2 300 ₴ a day until the income.
       expect(r.pace).toEqual({
         avgDaily: 460_000,
         runOutOn: "2026-11-13",
@@ -2476,7 +2476,7 @@ describe("questions, upcoming and run-out", () => {
       await tx(card, -15_000, "spend", { date: "2026-11-02" });
       await setBalance(card, 5_285_000);
       const r = await today();
-      // The day's limit stays fixed; (52,850 − 2,154.34 left of today's limit) / 22 = 2,304.35 → ₴2,300.
+      // The day's limit stays fixed; (52,850 − 2,154.34 left of today's limit) / 22 = 2,304.35 → 2 300 ₴.
       expect(r.state.dailyLimit).toBe(230_434);
       expect(r.pace).toEqual({
         avgDaily: 460_000,
@@ -2494,7 +2494,7 @@ describe("questions, upcoming and run-out", () => {
       await setBalance(card, 5_000_000);
       const r = await today();
       expect(r.state.dailyLimit).toBe(230_434);
-      // 50,000 / 4,600 = 10 whole days; at ₴3,400, 14; nothing is left of today's limit: 50,000 / 22 = 2,272.73 → ₴2,200.
+      // 50,000 / 4,600 = 10 whole days; at 3 400 ₴, 14; nothing is left of today's limit: 50,000 / 22 = 2,272.73 → 2 200 ₴.
       expect(r.pace).toEqual({
         avgDaily: 460_000,
         runOutOn: "2026-11-12",
@@ -2626,7 +2626,7 @@ describe("runway to the next income", () => {
     expect(r.runway.points).toHaveLength(31);
     expect(r.runway.reserve).toBeLessThan(0);
     expect(r.runway.zeroOn).not.toBeNull();
-    // ₴1,000 at ₴450 a day: the third day, the 4th, spends the last of it.
+    // 1 000 ₴ at 450 ₴ a day: the third day, the 4th, spends the last of it.
     expect(r.runway.zeroOn).toBe("2026-11-04");
   });
 });
@@ -2638,7 +2638,7 @@ describe("settings preview", () => {
 
   async function seed() {
     await account("black", 30_000_000);
-    await income("fop", "2026-11-12"); // 10 days, ₴5,000 expected
+    await income("fop", "2026-11-12"); // 10 days, 5 000 ₴ expected
     await income("usdc", "2026-11-20"); // $5,000 expected
     await ds.query(`INSERT INTO fx_rates (currency, fetched_at, rate) VALUES ('USD', '2026-11-02T08:00:00Z', 40)`);
     await recurring("obligation", 2_000_000);
@@ -2763,7 +2763,7 @@ describe("an expected income's window dates its events (Б28)", () => {
 
 describe("a fop income smaller than expected still counts as the month's income (Б33)", () => {
   it("the next income date moves to next month's event: the morning limit holds that day, the next days divide by the days to it", async () => {
-    // The 36-day share (₴330) is below the plan's recommended sum, which would hide it (Б47 (3)): ₴1 here.
+    // The 36-day share (330 ₴) is below the plan's recommended sum, which would hide it (Б47 (3)): 1 ₴ here.
     await ds.query(`UPDATE settings SET food_floor=100`);
     await account("black", 1_000_000);
     const fop = await account("fop", 0);
@@ -2772,7 +2772,7 @@ describe("a fop income smaller than expected still counts as the month's income 
     const morning = (await today()).state;
     expect(morning).toMatchObject({ daysLeft: 7, needsIncomeDate: false });
 
-    // ₴2,000 against an expected ₴5,000, as the bank sends it: untyped until classified.
+    // 2 000 ₴ against an expected 5 000 ₴, as the bank sends it: untyped until classified.
     const t = (
       await ds.query(
         `INSERT INTO transactions (external_id, account_id, occurred_at, local_date, description, amount, amount_uah, mcc, raw)
@@ -2803,7 +2803,7 @@ describe("a fop income smaller than expected still counts as the month's income 
   });
 
   describe("a monthly bank loan taken before a small income still counts (Б7 boundary)", () => {
-    /** October's income came on 20 October; ₴50,000 is expected in a 15–25 window; ₴30,000 monthly bank loan on 3 November. */
+    /** October's income came on 20 October; 50 000 ₴ is expected in a 15–25 window; 30 000 ₴ monthly bank loan on 3 November. */
     async function setup(card: number): Promise<number> {
       const fop = await account("fop", 0);
       at("2026-11-02T08:00:00Z");
@@ -2829,13 +2829,13 @@ describe("a fop income smaller than expected still counts as the month's income 
       await app.get(ReclassifyService).reclassifyIds([t]);
     }
 
-    it("₴2,000 of ₴50,000 leaves the loan in free money; once half has come it stops counting, as before", async () => {
+    it("2 000 ₴ of 50 000 ₴ leaves the loan in free money; once half has come it stops counting, as before", async () => {
       const card = await account("black", 4_000_000);
       const fop = await setup(card);
       await fopIncome(fop, 200_000, "2026-11-06", 200_000);
       at("2026-11-07T08:00:00Z");
       const small = (await today()).state;
-      // ₴40,000 + ₴2,000 − the ₴30,000 loan − 6% tax on ₴2,000.
+      // 40 000 ₴ + 2 000 ₴ − the 30 000 ₴ loan − 6% tax on 2 000 ₴.
       expect(small.free).toBe(4_000_000 + 200_000 - 3_000_000 - 12_000);
       expect(small.dailyLimit).toBeLessThanOrEqual(66_000);
 
@@ -2950,19 +2950,19 @@ describe("last month's fop income that arrives early next month closes last mont
 
 // Б47 (3), the owner's option А of 18 November: near zero the ordinary limit is not below the plan's recommended sum.
 describe("near zero free money the limit does not jump (Б47 (3))", () => {
-  it("₴100 free over 10 days gives ₴450, not ₴10; the runway shows the days running into the credit", async () => {
+  it("100 ₴ free over 10 days gives 450 ₴, not 10 ₴; the runway shows the days running into the credit", async () => {
     await account("black", 10_000);
     await income("fop", "2026-11-12");
     const r = await today();
     expect(r.state).toMatchObject({ mode: "normal", daysLeft: 10, free: 10_000, dailyLimit: 45_000, leftToday: 45_000, bridge: null });
     expect(r.state.shortageStart).toBeUndefined();
-    // Every day spends ₴450 from ₴100: the runway goes below zero at once, as it does in the shortage mode.
+    // Every day spends 450 ₴ from 100 ₴: the runway goes below zero at once, as it does in the shortage mode.
     expect(r.runway.reserve).toBe(10_000 - 10 * 45_000);
     expect(r.runway.zeroOn).toBe("2026-11-02");
     expect(r.badCases).toEqual([]);
   });
 
-  it("the next morning at −₴100 is the shortage mode on the same ₴450: an ordinary shortage day, no new limit", async () => {
+  it("the next morning at −100 ₴ is the shortage mode on the same 450 ₴: an ordinary shortage day, no new limit", async () => {
     const card = await account("black", 10_000);
     await income("fop", "2026-11-12");
     expect((await today()).state).toMatchObject({ mode: "normal", dailyLimit: 45_000 });
@@ -2985,7 +2985,7 @@ describe("near zero free money the limit does not jump (Б47 (3))", () => {
   const calendarDay = async (date: string) =>
     ((await api.get("/today/calendar?month=2026-11").expect(200)).body.days as { date: string }[]).find((d) => d.date === date);
 
-  it("an overspend that crosses into shortage on the same ₴450 is not the day the shortage came on: it is judged", async () => {
+  it("an overspend that crosses into shortage on the same 450 ₴ is not the day the shortage came on: it is judged", async () => {
     const card = await account("black", 10_000);
     await income("fop", "2026-11-12");
     at("2026-11-01T10:00:00Z");
@@ -3004,7 +3004,7 @@ describe("near zero free money the limit does not jump (Б47 (3))", () => {
   });
 
   it("choosing a plan with another sum that day makes it the day the shortage came on", async () => {
-    // ₴100 of own money on top of a ₴30,000 credit limit, so a plan can be confirmed.
+    // 100 ₴ of own money on top of a 30 000 ₴ credit limit, so a plan can be confirmed.
     const card = await account("black", 3_010_000, { creditLimit: 3_000_000 });
     await income("fop", "2026-11-12");
     at("2026-11-01T10:00:00Z");
@@ -3018,7 +3018,7 @@ describe("near zero free money the limit does not jump (Б47 (3))", () => {
     expect(chosen.state).toMatchObject({ mode: "bridge", dailyLimit: 30_000, shortageStart: {} });
   });
 
-  it("when the owner's cap holds the ordinary limit below ₴450, crossing into shortage is still the day it came on", async () => {
+  it("when the owner's cap holds the ordinary limit below 450 ₴, crossing into shortage is still the day it came on", async () => {
     await ds.query(`UPDATE settings SET lifestyle_cap=900000`);
     const card = await account("black", 10_000);
     await income("fop", "2026-11-12");

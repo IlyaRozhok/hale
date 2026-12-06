@@ -25,7 +25,7 @@ export function eventIdOf(id: string): number | null {
 type Props = {
   question: Question;
   today: string;
-  /** «Да, $2,700»: the expected amount arrived. */
+  /** «Да, 2 700 $»: the expected amount arrived. */
   onConfirmUsdc: (eventId: number) => void;
   /** «Пришло другое»: ask how much came; `expectedAmount` in cents is what to fill in. */
   onUsdcOther: (eventId: number, expectedAmount: number) => void;

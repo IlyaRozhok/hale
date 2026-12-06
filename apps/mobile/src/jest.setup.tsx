@@ -15,6 +15,19 @@ jest.mock("./components/RunwayLine", () => {
   return { RunwayLine: ({ selected }: { selected: number | null }) => <View testID="runway-line" accessibilityHint={`selected:${selected}`} /> };
 });
 
+// The capital's line is a canvas of Skia too; where it draws is tested in capitalChart.
+jest.mock("./components/today/CapitalLine", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    CapitalLine: ({ chart, selected }: { chart: { xs: number[]; runs: { restored: boolean; points: unknown[] }[] }; selected: number | null }) => (
+      <View
+        testID="capital-line"
+        accessibilityHint={`days:${chart.xs.length} runs:${chart.runs.map((r) => `${r.restored ? "estimate" : "own"}${r.points.length}`).join(",")} selected:${selected}`}
+      />
+    ),
+  };
+});
+
 // The tab bar is UIKit's (react-native-bottom-tabs). In tests it is a row of tabs that reports a press the way the
 // native one does (onIndexChange, also for a tab that prevents selection). As in the library, a scene is mounted
 // on its first visit (or at once when it is not lazy) and stays mounted, hidden from accessibility, while another

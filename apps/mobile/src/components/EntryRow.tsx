@@ -7,7 +7,7 @@ const { color, space, touchMin, type } = tokens;
 
 type Props = {
   title: string;
-  /** The quiet line under the name: its figures, as «₴350, каждый месяц, 6 числа». */
+  /** The quiet line under the name: its figures, as «350 ₴, каждый месяц, 6 числа». */
   detail?: string;
   /** Anything else under the name, such as a goal's progress. */
   children?: ReactNode;

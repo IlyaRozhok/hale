@@ -1,13 +1,13 @@
 import { StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
-import { formatMoney } from "../../format";
+import { AMOUNT_SPACE, moneyParts } from "../../format";
 import { useCountUp } from "../../useEntrance";
 
 const { color, space, type } = tokens;
 
 /**
- * The first line of a tab's panel on «Сегодня» (task Н1б): one figure at the left, with a quiet «₴» as the day's
- * limit has it, and a short caption at the right. The three panels start with the same line, so switching tabs
+ * The first line of a tab's panel on «Сегодня» (task Н1б): one figure at the left, with a quiet «₴» after it as the
+ * day's limit has it (task Ф1), and a short caption at the right. The three panels start with the same line, so switching tabs
  * changes the figure, not the shape.
  *
  * Contract:
@@ -39,18 +39,24 @@ export function PanelFigure({
   countTestID?: string;
 }) {
   const counted = useCountUp(amount, play);
-  const sum = formatMoney(amount);
-  const counting = counted === null ? null : formatMoney(counted);
+  const sum = moneyParts(amount);
+  const counting = counted === null ? null : moneyParts(counted);
   return (
     <View testID="panel-figure" accessible={label !== undefined} accessibilityRole={header ? "header" : undefined} accessibilityLabel={label} style={styles.row}>
       <Text style={[styles.sum, sand && styles.sand, counting !== null && styles.clear]}>
-        <Text style={[styles.sign, sand && styles.sand, counting !== null && styles.clear]}>₴</Text>
-        {sum.slice(1)}
+        {sum.number}
+        <Text style={[styles.sign, sand && styles.sand, counting !== null && styles.clear]}>
+          {AMOUNT_SPACE}
+          {sum.sign}
+        </Text>
       </Text>
       {counting !== null && (
         <Text testID={countTestID} style={[styles.sum, styles.count]} numberOfLines={1}>
-          <Text style={styles.sign}>₴</Text>
-          {counting.slice(1)}
+          {counting.number}
+          <Text style={styles.sign}>
+            {AMOUNT_SPACE}
+            {counting.sign}
+          </Text>
         </Text>
       )}
       <Text style={styles.caption}>{caption}</Text>
@@ -64,8 +70,8 @@ const FIGURE_LINE = 32;
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space.md },
   sum: { fontSize: 26, lineHeight: FIGURE_LINE, fontWeight: "500", letterSpacing: -0.5, color: color.fg.default, fontVariant: ["tabular-nums"], flexShrink: 0 },
-  // Its own spacing is the small gap between the sign and the figure.
-  sign: { fontSize: 14, letterSpacing: 2, color: color.fg.subtle },
+  // After the figure, on its baseline. The space before it is in its own small size: that is the gap.
+  sign: { fontSize: 14, color: color.fg.subtle },
   sand: { color: color.limit.low },
   clear: { color: "transparent" },
   // The figure is the tallest thing in its row and stands at the row's left top: the count is drawn right over it.

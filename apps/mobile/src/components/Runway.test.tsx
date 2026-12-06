@@ -48,7 +48,7 @@ describe("Runway", () => {
   it("names the reserve to the income with one figure and marks only the ends of the axis", async () => {
     await render(<Runway runway={run()} today="2026-11-11" />);
     expect(screen.getByText("Запас к доходу")).toBeTruthy();
-    expect(StyleSheet.flatten(screen.getByText("₴3,100").props.style).color).toBe(tokens.color.fg.default);
+    expect(StyleSheet.flatten(screen.getByText("3\u00A0100\u00A0₴").props.style).color).toBe(tokens.color.fg.default);
     expect(screen.getByText("сегодня")).toBeTruthy();
     expect(screen.getByText("15 ноя · доход")).toBeTruthy();
     // No list of dates under the graph: they come by touch.
@@ -59,7 +59,7 @@ describe("Runway", () => {
   it("leaves its reserve to the screen when asked (ЯМ1): the chart and the axis stay", async () => {
     await render(<Runway runway={run()} today="2026-11-11" showHead={false} />);
     expect(screen.queryByText("Запас к доходу")).toBeNull();
-    expect(screen.queryByText("₴3,100")).toBeNull();
+    expect(screen.queryByText("3\u00A0100\u00A0₴")).toBeNull();
     expect(screen.getByTestId("runway-chart")).toBeTruthy();
     expect(screen.getByText("15 ноя · доход")).toBeTruthy();
   });
@@ -82,7 +82,7 @@ describe("Runway", () => {
       expect(screen.queryByText(/Квартплата/)).toBeNull();
       expect(screen.queryByText(/Интернет/)).toBeNull();
       expect(screen.queryByText(/Телефон/)).toBeNull();
-      expect(screen.queryByText("₴3,000")).toBeNull();
+      expect(screen.queryByText("3\u00A0000\u00A0₴")).toBeNull();
       expect(screen.queryByRole("button")).toBeNull();
     });
 
@@ -97,20 +97,20 @@ describe("Runway", () => {
       await render(<Runway runway={run()} today="2026-11-11" onPay={jest.fn()} />);
       await measure();
       await touch(100);
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
       await touch(100);
       expect(screen.queryByText(/12 ноя/)).toBeNull();
       expect(screen.queryByText("Ближайший платёж")).toBeNull();
       expect(screen.queryByText(/Квартплата/)).toBeNull();
       // The touched day with a payment still offers to mark it paid.
       await touch(190);
-      expect(screen.getByRole("button", { name: "Квартплата, ₴3,000: отметить оплату" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Квартплата, 3\u00A0000\u00A0₴: отметить оплату" })).toBeTruthy();
     });
   });
 
   it("a shortfall is the same figure in sand, with the day the money ends", async () => {
     await render(<Runway runway={shortRun()} today="2026-11-11" />);
-    expect(StyleSheet.flatten(screen.getByText("−₴2,400").props.style).color).toBe(tokens.color.limit.low);
+    expect(StyleSheet.flatten(screen.getByText("−2\u00A0400\u00A0₴").props.style).color).toBe(tokens.color.limit.low);
     await measure();
     expect(screen.getByText("ноль 14 ноя")).toBeTruthy();
   });
@@ -126,17 +126,17 @@ describe("Runway", () => {
     await render(<Runway runway={run()} today="2026-11-11" />);
     await measure();
     await touch(190); // the days stand at 0, 100, 200, 300, 400
-    expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
-    expect(screen.getByText("Квартплата −₴3,000")).toBeTruthy();
+    expect(screen.getByText("13 ноя · 10\u00A0260\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("Квартплата −3\u00A0000\u00A0₴")).toBeTruthy();
     // Nothing to press unless the screen can mark a payment paid.
     expect(screen.queryByRole("button", { name: /Квартплата/ })).toBeNull();
     await touch(310, "responderMove");
-    expect(screen.getByText("14 ноя · ₴5,260")).toBeTruthy();
+    expect(screen.getByText("14 ноя · 5\u00A0260\u00A0₴")).toBeTruthy();
     expect(screen.queryByText(/Квартплата/)).toBeNull();
     await touch(5, "responderMove");
-    expect(screen.getByText("Сегодня · ₴13,500")).toBeTruthy();
+    expect(screen.getByText("Сегодня · 13\u00A0500\u00A0₴")).toBeTruthy();
     await touch(399, "responderMove");
-    expect(screen.getByText("15 ноя · ₴3,100")).toBeTruthy();
+    expect(screen.getByText("15 ноя · 3\u00A0100\u00A0₴")).toBeTruthy();
     expect(screen.getByText("день дохода")).toBeTruthy();
   });
 
@@ -144,7 +144,7 @@ describe("Runway", () => {
     await render(<Runway runway={run()} today="2026-11-11" />);
     await measure();
     await touch(100);
-    expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+    expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
     await touch(100);
     expect(screen.queryByText(/12 ноя/)).toBeNull();
   });
@@ -154,7 +154,7 @@ describe("Runway", () => {
       await render(<Runway runway={run()} today="2026-11-11" />);
       await measure();
       await touch(100);
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
       await touch(104, "responderMove", 40);
       expect(yields()).toBe(true);
       // The touch turned into a scroll: the day it picked on the way down is put back.
@@ -163,21 +163,21 @@ describe("Runway", () => {
       await touch(300, "responderMove", 60);
       expect(screen.queryByText(/14 ноя/)).toBeNull();
       await giveUp();
-      // The day's note is «12 ноя · ₴…»; the axis ends in «15 ноя · доход» (ЧЛ5).
-      expect(screen.queryByText(/ноя · ₴/)).toBeNull();
+      // The day's note is «12 ноя · 1 200 ₴»; the axis ends in «15 ноя · доход» (ЧЛ5).
+      expect(screen.queryByText(/ноя · [−\d]/)).toBeNull();
     });
 
     it("a scroll that starts on the chosen day does not put the day away", async () => {
       await render(<Runway runway={run()} today="2026-11-11" />);
       await measure();
       await touch(100);
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
       // A second touch on the same day would put the note away, but it becomes a pull.
       await touch(100);
       expect(screen.queryByText(/12 ноя/)).toBeNull();
       await touch(100, "responderMove", 50);
       await giveUp();
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
     });
 
     it("the page can take a touch that has not started scrubbing, and gets it whole", async () => {
@@ -195,20 +195,20 @@ describe("Runway", () => {
       await measure();
       await touch(100);
       await touch(300, "responderMove", 20);
-      expect(screen.getByText("14 ноя · ₴5,260")).toBeTruthy();
+      expect(screen.getByText("14 ноя · 5\u00A0260\u00A0₴")).toBeTruthy();
       expect(yields()).toBe(false);
       // Once scrubbing, the finger may wander up and down.
       await touch(200, "responderMove", 80);
-      expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
+      expect(screen.getByText("13 ноя · 10\u00A0260\u00A0₴")).toBeTruthy();
     });
 
     it("a finger's jitter on a tap does not move the day", async () => {
       await render(<Runway runway={run()} today="2026-11-11" />);
       await measure();
       await touch(148);
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
       await touch(153, "responderMove", 3); // 153 is nearer the 13th, but it is only jitter
-      expect(screen.getByText("12 ноя · ₴12,260")).toBeTruthy();
+      expect(screen.getByText("12 ноя · 12\u00A0260\u00A0₴")).toBeTruthy();
     });
   });
 
@@ -217,7 +217,7 @@ describe("Runway", () => {
     await render(<Runway runway={run()} today="2026-11-11" onPay={onPay} />);
     await measure();
     await touch(200);
-    const row = screen.getByRole("button", { name: "Квартплата, ₴3,000: отметить оплату" });
+    const row = screen.getByRole("button", { name: "Квартплата, 3\u00A0000\u00A0₴: отметить оплату" });
     expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
     await fireEvent.press(row);
     expect(onPay).toHaveBeenCalledWith("7");
@@ -225,7 +225,7 @@ describe("Runway", () => {
 
   it("says the whole picture in words for assistive tech", async () => {
     await render(<Runway runway={shortRun()} today="2026-11-11" />);
-    expect(screen.getByLabelText("Запас к доходу −₴2,400. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, ₴3,000.")).toBeTruthy();
+    expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
   });
 
   describe("the labels on the chart (ЧЛ5)", () => {
@@ -245,7 +245,7 @@ describe("Runway", () => {
       await measure();
       const label = screen.getByTestId("runway-label-7", HIDDEN);
       const name = within(label).getByText("Квартплата", HIDDEN);
-      const amount = within(label).getByText("−₴3,000", HIDDEN);
+      const amount = within(label).getByText("−3\u00A0000\u00A0₴", HIDDEN);
       expect(name.props.numberOfLines).toBe(1);
       expect(StyleSheet.flatten(name.props.style).color).toBe(tokens.color.fg.muted);
       expect(StyleSheet.flatten(amount.props.style).color).toBe(tokens.color.fg.muted);
@@ -270,7 +270,7 @@ describe("Runway", () => {
       await render(<Runway runway={run()} today="2026-11-11" showHead={false} />);
       await measure();
       const end = screen.getByTestId("runway-end", HIDDEN);
-      expect(end.props.children).toBe("₴3,100");
+      expect(end.props.children).toBe("3\u00A0100\u00A0₴");
       const style = StyleSheet.flatten(end.props.style);
       expect(style.color).toBe(tokens.color.fg.default);
       expect(style.fontVariant).toEqual(["tabular-nums"]);
@@ -313,7 +313,7 @@ describe("Runway", () => {
       await measure();
       const label = screen.getByTestId("runway-label-7", HIDDEN);
       const name = within(label).getByText("Квартплата", HIDDEN);
-      const amount = within(label).getByText("−₴3,000", HIDDEN);
+      const amount = within(label).getByText("−3\u00A0000\u00A0₴", HIDDEN);
       expect(name.props.allowFontScaling).toBe(false);
       expect(amount.props.allowFontScaling).toBe(false);
       // Only the name gives way in a narrow box.
@@ -339,16 +339,16 @@ describe("Runway", () => {
       expect(labels.props.accessibilityElementsHidden).toBe(true);
       expect(labels.props.importantForAccessibility).toBe("no-hide-descendants");
       expect(screen.queryByText("Квартплата")).toBeNull();
-      expect(screen.queryByText("₴3,100")).toBeNull();
+      expect(screen.queryByText("3\u00A0100\u00A0₴")).toBeNull();
       // A touch on the label's own place still picks the day under it.
       await touch(200);
-      expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
-      expect(screen.getByText("Квартплата −₴3,000")).toBeTruthy();
+      expect(screen.getByText("13 ноя · 10\u00A0260\u00A0₴")).toBeTruthy();
+      expect(screen.getByText("Квартплата −3\u00A0000\u00A0₴")).toBeTruthy();
     });
 
     it("without its head the chart itself says the whole picture in words", async () => {
       await render(<Runway runway={shortRun()} today="2026-11-11" showHead={false} />);
-      expect(screen.getByLabelText("Запас к доходу −₴2,400. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, ₴3,000.")).toBeTruthy();
+      expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
     });
   });
 
@@ -369,7 +369,7 @@ describe("Runway", () => {
       await render(<Runway runway={shortRun()} today="2026-11-11" showHead={false} quiet />);
       await measure();
       expect(StyleSheet.flatten(screen.getByText("ноль 14 ноя").props.style).color).toBe(tokens.color.limit.low);
-      expect(screen.getByLabelText("Запас к доходу −₴2,400. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, ₴3,000.")).toBeTruthy();
+      expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
     });
 
     it("a touched day still tells its note, and its payment still opens how it was paid", async () => {
@@ -377,22 +377,22 @@ describe("Runway", () => {
       await render(<Runway runway={run()} today="2026-11-11" showHead={false} quiet onPay={onPay} />);
       await measure();
       await touch(200);
-      expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Квартплата, ₴3,000: отметить оплату" }));
+      expect(screen.getByText("13 ноя · 10\u00A0260\u00A0₴")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Квартплата, 3\u00A0000\u00A0₴: отметить оплату" }));
       expect(onPay).toHaveBeenCalledWith("7");
     });
 
     it("with no income date it keeps its own head", async () => {
       await render(<Runway runway={run({ incomeOn: null })} today="2026-11-11" quiet />);
       expect(screen.getByText("Запас на 30 дней")).toBeTruthy();
-      expect(screen.getByText("₴3,100")).toBeTruthy();
+      expect(screen.getByText("3\u00A0100\u00A0₴")).toBeTruthy();
       expect(screen.queryByText("15 ноя")).toBeNull();
     });
   });
 
   it("on the income's day there is nothing to draw: only the figure", async () => {
     await render(<Runway runway={run({ points: [{ date: "2026-11-11", balance: 310_000 }], events: [] })} today="2026-11-11" />);
-    expect(screen.getByText("₴3,100")).toBeTruthy();
+    expect(screen.getByText("3\u00A0100\u00A0₴")).toBeTruthy();
     expect(screen.queryByTestId("runway-chart")).toBeNull();
     expect(screen.queryByText("сегодня")).toBeNull();
   });
@@ -437,7 +437,7 @@ describe("Runway, the entrance (ЧЛ8)", () => {
     await render(<Runway runway={run()} today="2026-11-11" entrance={1} />);
     await measure();
     await touch(200);
-    expect(screen.getByText("13 ноя · ₴10,260")).toBeTruthy();
+    expect(screen.getByText("13 ноя · 10\u00A0260\u00A0₴")).toBeTruthy();
     expect(motion.asked()).toHaveLength(1);
   });
 });

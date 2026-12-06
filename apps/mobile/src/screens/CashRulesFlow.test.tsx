@@ -127,7 +127,7 @@ describe("paid with chosen operations", () => {
     expect(api.paymentCandidates).toHaveBeenCalledWith(11);
     await fireEvent.press(screen.getByRole("checkbox", { name: /Видача готівки Сільпо/ }));
     await fireEvent.press(screen.getByRole("checkbox", { name: /545708\*\*\*\*4563/ }));
-    expect(screen.getByText("Выбрано ₴18,705 из ₴17,000")).toBeTruthy();
+    expect(screen.getByText("Выбрано 18\u00A0705\u00A0₴ из 17\u00A0000\u00A0₴")).toBeTruthy();
     await press("Оплачено");
     await waitFor(() => expect(api.payWith).toHaveBeenCalledWith(11, [2, 1]));
     expect(api.markPaid).not.toHaveBeenCalled();
@@ -149,7 +149,7 @@ describe("paid with chosen operations", () => {
     const dollar = { id: "12", name: "Ноутбук", amount: 412_500, dueOn: "2026-11-20", kind: "installment", currency: "USD" };
     const api = fakeApi({ cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 5_000_000 })) });
     await renderWith(<PaymentPaidSheet payment={dollar} today="2026-11-09" onClose={noop} />, api);
-    expect(await screen.findByText("₴4,125 · до 20 ноя")).toBeTruthy();
+    expect(await screen.findByText("4\u00A0125\u00A0₴ · до 20 ноя")).toBeTruthy();
     await waitFor(() => expect(api.cash).toHaveBeenCalled());
     await waitFor(() => expect(api.paymentCandidates).toHaveBeenCalled());
     expect(screen.queryByText(/\$/)).toBeNull();
@@ -169,7 +169,7 @@ describe("paid with chosen operations", () => {
 
 describe("cash taken from the owner's card at another bank", () => {
   const question = todayFixture({
-    questions: [{ id: "cash_card:42", kind: "cash_card", text: "Перевод ₴15,600 на 545708****4563 (09.11). Снял наличными?" }],
+    questions: [{ id: "cash_card:42", kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на 545708****4563 (09.11). Снял наличными?" }],
   });
   const open = async (api: ReturnType<typeof fakeApi>) => {
     await renderWith(<Today onOpenActivity={noop} />, api);
@@ -203,13 +203,13 @@ describe("cash taken from the owner's card at another bank", () => {
     const api = fakeApi();
     const tx = txFixture({ id: 42, description: "545708****4563", type: "own_transfer", amount: -1_560_000, amountUah: -1_560_000, cashOut: 1_560_000 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, api);
-    expect(await screen.findByText("Снял наличными: ₴15,600")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
     await press("Изменить сумму");
     await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "10000");
     await press("Сохранить");
     await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 1_000_000));
     // The open card shows the new amount at once.
-    expect(await screen.findByText("Снял наличными: ₴10,000")).toBeTruthy();
+    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("not taken at all", async () => {
@@ -234,7 +234,7 @@ describe("cash taken from the owner's card at another bank", () => {
       await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "5000");
       await press("Сохранить");
       await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 500_000));
-      expect(await screen.findByText("Снял наличными: ₴5,000")).toBeTruthy();
+      expect(await screen.findByText("Снял наличными: 5\u00A0000\u00A0₴")).toBeTruthy();
     });
 
     it("answered no", async () => {
@@ -244,7 +244,7 @@ describe("cash taken from the owner's card at another bank", () => {
 
     it("answered yes", async () => {
       await renderWith(<TxEditSheet tx={transfer({ cashOut: 1_560_000, cashOutAnswered: true })} onClose={noop} />, fakeApi());
-      expect(await screen.findByText("Снял наличными: ₴15,600")).toBeTruthy();
+      expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
       expect(screen.queryByText("Наличными не снимал")).toBeNull();
     });
 

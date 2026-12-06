@@ -5,7 +5,7 @@ import { monthSection } from "./monthSection";
 type Category = InsightsMonthDto["categories"][number];
 const cat = (category: string, spent: number, previousSpent = spent, count = 1): Category => ({ category, spent, previousSpent, count });
 
-/** 1–16 November against 1–16 October, as `insightsFixture` of the screens' tests: ₴18,220 against ₴18,040. */
+/** 1–16 November against 1–16 October, as `insightsFixture` of the screens' tests: 18 220 ₴ against 18 040 ₴. */
 const month = (over: Partial<InsightsMonthDto> = {}): InsightsMonthDto => ({
   month: "2026-11",
   through: "2026-11-16",
@@ -56,10 +56,10 @@ describe("monthSection (ЧЛ7)", () => {
     });
 
     it("the average is over the days counted so far, the last one included", () => {
-      // ₴18,220 over 16 days.
-      expect(section().average).toBe("в среднем ₴1,139 в день");
-      expect(section({ through: "2026-11-01", spent: 45_000, categories: [cat("cafe", 45_000)] }).average).toBe("в среднем ₴450 в день");
-      expect(section({ through: "2026-11-30" }).average).toBe("в среднем ₴607 в день");
+      // 18 220 ₴ over 16 days.
+      expect(section().average).toBe("в среднем 1\u00A0139\u00A0₴ в день");
+      expect(section({ through: "2026-11-01", spent: 45_000, categories: [cat("cafe", 45_000)] }).average).toBe("в среднем 450\u00A0₴ в день");
+      expect(section({ through: "2026-11-30" }).average).toBe("в среднем 607\u00A0₴ в день");
     });
   });
 
@@ -109,7 +109,7 @@ describe("monthSection (ЧЛ7)", () => {
 
     it("the rule for refunds: a category at or below zero is no share, and the shares are of the sum of the others", () => {
       const s = section();
-      // «Возвраты» (−₴250) and the category spent on only in October are not in the bar, nor inside «Остальное».
+      // «Возвраты» (−250 ₴) and the category spent on only in October are not in the bar, nor inside «Остальное».
       expect(s.shares.some((x) => x.key === "refund" || x.key === "shopping")).toBe(false);
       const shown = s.shares.reduce((sum, x) => sum + x.amount, 0);
       // The shares add up to what was spent before refunds; the total above the bar is after them.
@@ -152,8 +152,8 @@ describe("monthSection (ЧЛ7)", () => {
   describe("the mark «above the month before»", () => {
     const one = (spent: number, previousSpent: number) => share({ spent, categories: [cat("cafe", spent, previousSpent)] }, "cafe").above;
 
-    it("needs more than a quarter above and at least ₴500 above", () => {
-      // ₴3,200 against ₴2,100.
+    it("needs more than a quarter above and at least 500 ₴ above", () => {
+      // 3 200 ₴ against 2 100 ₴.
       expect(share({}, "cafe").above).toBe(true);
       expect(share({}, "groceries").above).toBe(false);
       expect(share({}, "subscriptions").above).toBe(false);
@@ -164,13 +164,13 @@ describe("monthSection (ЧЛ7)", () => {
       expect(one(250_001, 200_000)).toBe(true);
     });
 
-    it("a large share of a small sum is not marked: under ₴500 the difference is noise", () => {
+    it("a large share of a small sum is not marked: under 500 ₴ the difference is noise", () => {
       expect(one(90_000, 45_000)).toBe(false);
       expect(one(89_999, 40_000)).toBe(false);
       expect(one(90_000, 40_000)).toBe(true);
     });
 
-    it("a category new this month is marked from ₴500", () => {
+    it("a category new this month is marked from 500 ₴", () => {
       expect(one(50_000, 0)).toBe(true);
       expect(one(49_999, 0)).toBe(false);
       // Refunds outweighed the purchases the month before: counted as nothing spent.
@@ -184,43 +184,43 @@ describe("monthSection (ЧЛ7)", () => {
 
   describe("the phrase about a share", () => {
     it("says the sum and how it stands against the same days of the month before", () => {
-      expect(share({}, "cafe").phrase).toBe("Кафе и рестораны — ₴3,200, на ₴1,100 больше, чем в октябре за те же дни");
-      expect(share({}, "groceries").phrase).toBe("Продукты — ₴8,800, на ₴200 меньше, чем в октябре за те же дни");
-      expect(share({}, "subscriptions").phrase).toBe("Подписки — ₴1,640, как в октябре за те же дни");
+      expect(share({}, "cafe").phrase).toBe("Кафе и рестораны — 3\u00A0200\u00A0₴, на 1\u00A0100\u00A0₴ больше, чем в октябре за те же дни");
+      expect(share({}, "groceries").phrase).toBe("Продукты — 8\u00A0800\u00A0₴, на 200\u00A0₴ меньше, чем в октябре за те же дни");
+      expect(share({}, "subscriptions").phrase).toBe("Подписки — 1\u00A0640\u00A0₴, как в октябре за те же дни");
     });
 
     it("a difference under a hryvnia is «как в октябре»", () => {
       const s = share({ spent: 100_040, categories: [cat("cafe", 100_040, 100_000)] }, "cafe");
-      expect(s.phrase).toBe("Кафе и рестораны — ₴1,000, как в октябре за те же дни");
+      expect(s.phrase).toBe("Кафе и рестораны — 1\u00A0000\u00A0₴, как в октябре за те же дни");
     });
 
     it("a category new this month says there was no such spending", () => {
       const s = share({ spent: 60_000, categories: [cat("health", 60_000, 0)] }, "health");
-      expect(s.phrase).toBe("Здоровье — ₴600, в октябре за те же дни таких трат не было");
+      expect(s.phrase).toBe("Здоровье — 600\u00A0₴, в октябре за те же дни таких трат не было");
     });
 
     it("leaves «за те же дни» out when the month before is counted whole", () => {
       const whole = { through: "2026-11-30", previous: { from: "2026-10-01", to: "2026-10-31" } };
-      expect(share(whole, "cafe").phrase).toBe("Кафе и рестораны — ₴3,200, на ₴1,100 больше, чем в октябре");
-      expect(share(whole, "groceries").phrase).toBe("Продукты — ₴8,800, на ₴200 меньше, чем в октябре");
-      expect(share(whole, "subscriptions").phrase).toBe("Подписки — ₴1,640, как в октябре");
-      expect(share({ ...whole, spent: 60_000, categories: [cat("health", 60_000, 0)] }, "health").phrase).toBe("Здоровье — ₴600, в октябре таких трат не было");
+      expect(share(whole, "cafe").phrase).toBe("Кафе и рестораны — 3\u00A0200\u00A0₴, на 1\u00A0100\u00A0₴ больше, чем в октябре");
+      expect(share(whole, "groceries").phrase).toBe("Продукты — 8\u00A0800\u00A0₴, на 200\u00A0₴ меньше, чем в октябре");
+      expect(share(whole, "subscriptions").phrase).toBe("Подписки — 1\u00A0640\u00A0₴, как в октябре");
+      expect(share({ ...whole, spent: 60_000, categories: [cat("health", 60_000, 0)] }, "health").phrase).toBe("Здоровье — 600\u00A0₴, в октябре таких трат не было");
     });
 
     it("«Остальное» says how many categories it holds, in the right form of the word", () => {
-      expect(share({}, "rest").phrase).toBe("Остальное — ₴2,680 в 4 категориях");
+      expect(share({}, "rest").phrase).toBe("Остальное — 2\u00A0680\u00A0₴ в 4 категориях");
       const many = (n: number) => Array.from({ length: n }, (_, i) => cat(`c${i}`, 100_000 - i));
-      expect(share({ spent: 600_000, categories: many(6) }, "rest").phrase).toBe("Остальное — ₴2,000 в 2 категориях");
-      expect(share({ spent: 2_500_000, categories: many(25) }, "rest").phrase).toBe("Остальное — ₴20,997 в 21 категории");
-      expect(share({ spent: 1_500_000, categories: many(15) }, "rest").phrase).toBe("Остальное — ₴10,999 в 11 категориях");
+      expect(share({ spent: 600_000, categories: many(6) }, "rest").phrase).toBe("Остальное — 2\u00A0000\u00A0₴ в 2 категориях");
+      expect(share({ spent: 2_500_000, categories: many(25) }, "rest").phrase).toBe("Остальное — 20\u00A0997\u00A0₴ в 21 категории");
+      expect(share({ spent: 1_500_000, categories: many(15) }, "rest").phrase).toBe("Остальное — 10\u00A0999\u00A0₴ в 11 категориях");
     });
   });
 
   describe("what a share is called aloud", () => {
     it("the name, the sum and its percent of the bar; a marked one says so in words, not only by the arrow", () => {
-      expect(share({}, "groceries").label).toBe("Продукты, ₴8,800, 48% трат");
-      expect(share({}, "cafe").label).toBe("Кафе и рестораны, ₴3,200, 17% трат, заметно больше, чем в октябре");
-      expect(share({}, "rest").label).toBe("Остальное, ₴2,680, 15% трат");
+      expect(share({}, "groceries").label).toBe("Продукты, 8\u00A0800\u00A0₴, 48% трат");
+      expect(share({}, "cafe").label).toBe("Кафе и рестораны, 3\u00A0200\u00A0₴, 17% трат, заметно больше, чем в октябре");
+      expect(share({}, "rest").label).toBe("Остальное, 2\u00A0680\u00A0₴, 15% трат");
     });
   });
 });

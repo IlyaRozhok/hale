@@ -82,27 +82,27 @@ describe("Insights", () => {
   it("shows the month's spending against the same days of the month before", async () => {
     const insights = jest.fn(async () => insightsFixture());
     await renderWith(<Insights now={now} />, fakeApi({ insights }));
-    expect(await screen.findByText("₴18,220")).toBeTruthy();
+    expect(await screen.findByText("18\u00A0220\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Итоги")).toBeTruthy();
     expect(screen.getByText("Ноябрь, 1–16")).toBeTruthy();
-    expect(screen.getByText("потрачено · в октябре за те же дни ₴18,040")).toBeTruthy();
+    expect(screen.getByText("потрачено · в октябре за те же дни 18\u00A0040\u00A0₴")).toBeTruthy();
     // The current month is asked for without a month: the server knows the Kyiv day.
     expect(insights).toHaveBeenCalledWith(undefined);
   });
 
   it("the month line sits under the title, with its arrows on either side", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     const t = texts();
     expect(t.indexOf("Ноябрь, 1–16")).toBeGreaterThan(t.indexOf("Итоги"));
     expect(t.indexOf("‹")).toBeLessThan(t.indexOf("Ноябрь, 1–16"));
     expect(t.indexOf("›")).toBeGreaterThan(t.indexOf("Ноябрь, 1–16"));
-    expect(t.indexOf("₴18,220")).toBeGreaterThan(t.indexOf("Ноябрь, 1–16"));
+    expect(t.indexOf("18\u00A0220\u00A0₴")).toBeGreaterThan(t.indexOf("Ноябрь, 1–16"));
   });
 
   it("each month arrow is a full touch target, 44 by 44", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     for (const name of ["Предыдущий месяц", "Следующий месяц"]) {
       const s = StyleSheet.flatten(screen.getByRole("button", { name }).props.style) as { minWidth?: number; minHeight?: number };
       expect(s.minWidth).toBeGreaterThanOrEqual(tokens.touchMin);
@@ -112,37 +112,37 @@ describe("Insights", () => {
 
   it("lists every category in the server's order, with no fold", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     expect(rows()).toEqual([
-      "Продукты: ₴8,800",
-      "Кафе и рестораны: ₴3,200",
-      "Транспорт: ₴2,150",
-      "Подписки: ₴1,640",
-      "Досуг: ₴1,380",
-      "Здоровье: ₴600",
-      "Коммунальные: ₴400",
-      "Связь: ₴300",
-      "Возвраты: −₴250",
+      "Продукты: 8\u00A0800\u00A0₴",
+      "Кафе и рестораны: 3\u00A0200\u00A0₴",
+      "Транспорт: 2\u00A0150\u00A0₴",
+      "Подписки: 1\u00A0640\u00A0₴",
+      "Досуг: 1\u00A0380\u00A0₴",
+      "Здоровье: 600\u00A0₴",
+      "Коммунальные: 400\u00A0₴",
+      "Связь: 300\u00A0₴",
+      "Возвраты: −250\u00A0₴",
     ]);
     expect(screen.queryByText(/^Ещё/)).toBeNull();
   });
 
   it("a category spent on only in the month before has no row", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     expect(screen.queryByText("Покупки")).toBeNull();
   });
 
   it("each category row has an icon and a chevron", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     expect(screen.getByTestId("insights-icon-groceries")).toBeTruthy();
     expect(screen.getAllByTestId("row-chevron")).toHaveLength(9);
   });
 
   it("one sage bar per row, the share of this month's largest category; no bar for the month before", async () => {
     await renderWith(<Insights now={now} />, fakeApi());
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     expect(flat("bar-now-groceries").width).toBe("100%");
     expect(flat("bar-now-cafe").width).toBe(`${(320_000 / 880_000) * 100}%`);
     expect(flat("bar-now-groceries").backgroundColor).toBe(tokens.color.accent.signal);
@@ -163,9 +163,9 @@ describe("Insights", () => {
       }),
     );
     await renderWith(<Insights now={now} />, fakeApi({ insights }));
-    expect(await screen.findByText("−₴150")).toBeTruthy();
-    expect(rows()).toEqual(["Продукты: ₴100", "Кафе и рестораны: ₴0", "Возвраты: −₴250"]);
-    expect(screen.getByText("−₴250")).toBeTruthy();
+    expect(await screen.findByText("−150\u00A0₴")).toBeTruthy();
+    expect(rows()).toEqual(["Продукты: 100\u00A0₴", "Кафе и рестораны: 0\u00A0₴", "Возвраты: −250\u00A0₴"]);
+    expect(screen.getByText("−250\u00A0₴")).toBeTruthy();
     expect(screen.queryByTestId("bar-now-refund")).toBeNull();
     expect(screen.queryByTestId("bar-now-cafe")).toBeNull();
     for (const t of screen.getAllByText(/./)) {
@@ -179,13 +179,13 @@ describe("Insights", () => {
       await renderWith(<Insights now={now} onOpenOther={jest.fn()} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 1_870_500 })) }));
       const row = await screen.findByTestId("other-payments-row");
       expect(screen.getByText("Платежи вне лимита")).toBeTruthy();
-      expect(screen.getByText("₴18,705")).toBeTruthy();
-      expect(row.props.accessibilityLabel).toBe("Платежи вне лимита: ₴18,705");
+      expect(screen.getByText("18\u00A0705\u00A0₴")).toBeTruthy();
+      expect(row.props.accessibilityLabel).toBe("Платежи вне лимита: 18\u00A0705\u00A0₴");
       expect(row.props.accessibilityRole).toBeUndefined();
       expect(row.props.onPress).toBeUndefined();
       expect(screen.queryByRole("button", { name: /Платежи/ })).toBeNull();
       // «Потрачено» stays the limit's.
-      expect(screen.getByText("₴18,220")).toBeTruthy();
+      expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
       expect(texts().indexOf("Платежи вне лимита")).toBeGreaterThan(texts().indexOf("Связь"));
       // Still one chevron per category, none on this row.
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(9);
@@ -199,7 +199,7 @@ describe("Insights", () => {
         fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 1_870_500 })) }),
         knowing(),
       );
-      const row = await screen.findByRole("button", { name: "Платежи вне лимита: ₴18,705" });
+      const row = await screen.findByRole("button", { name: "Платежи вне лимита: 18\u00A0705\u00A0₴" });
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(10);
       await fireEvent.press(row);
       expect(onOpenOther).toHaveBeenCalledWith("2026-11-01", "2026-11-16");
@@ -217,13 +217,13 @@ describe("Insights", () => {
 
     it("no row when there were no such payments", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 0 })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByText("Платежи вне лимита")).toBeNull();
     });
 
     it("no row from an older server's answer without the field", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture()) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByText("Платежи вне лимита")).toBeNull();
     });
 
@@ -233,7 +233,7 @@ describe("Insights", () => {
         fakeApi({ insights: jest.fn(async () => insightsFixture({ spent: 0, previousSpent: 0, categories: [], otherPayments: 795_000 })) }),
       );
       expect(await screen.findByText("Трат пока нет.")).toBeTruthy();
-      expect(screen.getByTestId("other-payments-row").props.accessibilityLabel).toBe("Платежи вне лимита: ₴7,950");
+      expect(screen.getByTestId("other-payments-row").props.accessibilityLabel).toBe("Платежи вне лимита: 7\u00A0950\u00A0₴");
     });
   });
 
@@ -257,7 +257,7 @@ describe("Insights", () => {
     await renderWith(<Insights now={now} />, fakeApi({ insights }));
     expect(await screen.findByText("Не получилось загрузить итоги. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
-    expect(await screen.findByText("₴18,220")).toBeTruthy();
+    expect(await screen.findByText("18\u00A0220\u00A0₴")).toBeTruthy();
   });
 
   it("a category leads to its operations over the month's days", async () => {
@@ -267,9 +267,9 @@ describe("Insights", () => {
       { category: "uncategorized", spent: 10_000, previousSpent: 0, count: 1 },
     ];
     await renderWith(<Insights now={now} onOpenCategory={onOpenCategory} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ categories })) }));
-    await fireEvent.press(await screen.findByRole("button", { name: "Продукты: ₴8,800" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" }));
     expect(onOpenCategory).toHaveBeenLastCalledWith("groceries", "2026-11-01", "2026-11-16");
-    await fireEvent.press(screen.getByRole("button", { name: "Без категории: ₴100" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Без категории: 100\u00A0₴" }));
     expect(onOpenCategory).toHaveBeenLastCalledWith("uncategorized", "2026-11-01", "2026-11-16");
   });
 
@@ -277,22 +277,22 @@ describe("Insights", () => {
     const onOpenCategory = jest.fn();
     const insights = jest.fn(async (month?: string) => (month === "2026-10" ? october() : insightsFixture()));
     await renderWith(<Insights now={now} onOpenCategory={onOpenCategory} />, fakeApi({ insights }));
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     const next = screen.getByRole("button", { name: "Следующий месяц" });
     expect(next.props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(next);
 
     await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
-    expect(await screen.findByText("потрачено · в сентябре ₴29,500")).toBeTruthy();
-    expect(screen.getAllByText("₴31,000")).toHaveLength(2); // the month and its one category
+    expect(await screen.findByText("потрачено · в сентябре 29\u00A0500\u00A0₴")).toBeTruthy();
+    expect(screen.getAllByText("31\u00A0000\u00A0₴")).toHaveLength(2); // the month and its one category
     expect(insights).toHaveBeenLastCalledWith("2026-10");
     expect(screen.getByText("Октябрь")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Продукты: ₴31,000" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Продукты: 31\u00A0000\u00A0₴" }));
     expect(onOpenCategory).toHaveBeenLastCalledWith("groceries", "2026-10-01", "2026-10-31");
 
     expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(false);
     await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
-    expect(await screen.findByText("₴18,220")).toBeTruthy();
+    expect(await screen.findByText("18\u00A0220\u00A0₴")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(true);
     const asked = insights.mock.calls.map(([m]) => m);
     expect(asked.every((m) => m === undefined || m < "2026-11")).toBe(true);
@@ -311,7 +311,7 @@ describe("Insights", () => {
       </>,
       fakeApi({ insights }),
     );
-    await screen.findByText("₴18,220");
+    await screen.findByText("18\u00A0220\u00A0₴");
     expect(insights).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole("button", { name: "Сменить" }));
     await waitFor(() => expect(insights).toHaveBeenCalledTimes(2));
@@ -325,11 +325,11 @@ describe("Insights", () => {
         : insightsFixture({ month: "2027-01", through: "2027-01-05", previous: { from: "2026-12-01", to: "2026-12-05" } }),
     );
     await renderWith(<Insights now={january} />, fakeApi({ insights }));
-    expect(await screen.findByText("потрачено · в декабре за те же дни ₴18,040")).toBeTruthy();
+    expect(await screen.findByText("потрачено · в декабре за те же дни 18\u00A0040\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Январь, 1–5")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
     // December's own data, not the subtitle the loading state shows too.
-    expect(await screen.findByText("потрачено · в ноябре ₴18,040")).toBeTruthy();
+    expect(await screen.findByText("потрачено · в ноябре 18\u00A0040\u00A0₴")).toBeTruthy();
     expect(screen.getByText("Декабрь 2026")).toBeTruthy();
     expect(insights).toHaveBeenLastCalledWith("2026-12");
   });
@@ -339,7 +339,7 @@ describe("Insights", () => {
 
     it("three segments, «Категории» chosen by default", async () => {
       await renderWith(<Insights now={now} />, full());
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(segments()).toEqual(["Категории", "Места", "Подписки"]);
       expect(tab("Категории").props.accessibilityState.selected).toBe(true);
       expect(tab("Места").props.accessibilityState.selected).toBe(false);
@@ -347,13 +347,13 @@ describe("Insights", () => {
       expect(screen.queryByTestId("place-row")).toBeNull();
       expect(screen.queryByText("ChatGPT")).toBeNull();
       // Above the list, under the month's sum.
-      expect(texts().indexOf("Места")).toBeGreaterThan(texts().indexOf("₴18,220"));
+      expect(texts().indexOf("Места")).toBeGreaterThan(texts().indexOf("18\u00A0220\u00A0₴"));
       expect(texts().indexOf("Места")).toBeLessThan(texts().indexOf("Продукты"));
     });
 
     it("switches to the places and the subscriptions, and back; the second list is only under the categories", async () => {
       await renderWith(<Insights now={now} />, full());
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Места"));
       expect(tab("Места").props.accessibilityState.selected).toBe(true);
       expect(screen.queryAllByTestId("insights-row")).toHaveLength(0);
@@ -374,20 +374,20 @@ describe("Insights", () => {
 
     it("the chosen segment stands out without colour: the native control, dark, with no tint (no blue, no red)", async () => {
       await renderWith(<Insights now={now} />, full());
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       // The mock reports the appearance and any tint the screen sets.
       expect(screen.getByTestId("insights-switch").props.accessibilityHint).toBe("dark");
     });
 
     it("a segment with nothing in it is not offered", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(segments()).toEqual(["Категории", "Места"]);
     });
 
     it("an older server with neither places nor subscriptions: no switch, only the categories", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture()) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByTestId("insights-switch")).toBeNull();
       expect(rows()).toHaveLength(9);
     });
@@ -395,10 +395,10 @@ describe("Insights", () => {
     it("a month without the chosen list goes back to the categories", async () => {
       const insights = jest.fn(async (month?: string) => (month === "2026-10" ? october() : insightsFixture({ places })));
       await renderWith(<Insights now={now} />, fakeApi({ insights }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Места"));
       await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
-      expect(await screen.findByRole("button", { name: "Продукты: ₴31,000" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Продукты: 31\u00A0000\u00A0₴" })).toBeTruthy();
       expect(screen.queryByTestId("place-row")).toBeNull();
     });
   });
@@ -406,24 +406,24 @@ describe("Insights", () => {
   describe("places of the month (В3)", () => {
     const open = async (api = fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) })) => {
       await renderWith(<Insights now={now} />, api);
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Места"));
     };
 
     it("rows: name, visits declined in Russian as a second line, sum", async () => {
       await open();
       expect(placeRows()).toEqual([
-        "Сільпо, 1 раз: ₴7,480",
-        "АТБ, 2 раза: ₴4,215",
-        "Aroma Kava, 5 раз: ₴2,240",
-        "Uklon, 11 раз: ₴1,960",
-        "Сушия, новое, 21 раз: ₴1,380",
+        "Сільпо, 1 раз: 7\u00A0480\u00A0₴",
+        "АТБ, 2 раза: 4\u00A0215\u00A0₴",
+        "Aroma Kava, 5 раз: 2\u00A0240\u00A0₴",
+        "Uklon, 11 раз: 1\u00A0960\u00A0₴",
+        "Сушия, новое, 21 раз: 1\u00A0380\u00A0₴",
       ]);
       expect(screen.getByText("Сільпо")).toBeTruthy();
       expect(screen.getByText("1 раз")).toBeTruthy();
       expect(screen.getByText("2 раза")).toBeTruthy();
       expect(screen.getByText("21 раз")).toBeTruthy();
-      expect(screen.getByText("₴7,480")).toBeTruthy();
+      expect(screen.getByText("7\u00A0480\u00A0₴")).toBeTruthy();
       expect(screen.getAllByTestId("place-icon")).toHaveLength(5);
     });
 
@@ -449,7 +449,7 @@ describe("Insights", () => {
       const tags = screen.getAllByText("новое");
       expect(tags).toHaveLength(1);
       expect((StyleSheet.flatten(tags[0]!.props.style) as { color?: string }).color).toBe(tokens.color.fg.muted);
-      expect(placeRows().filter((r) => r.includes("новое"))).toEqual(["Сушия, новое, 21 раз: ₴1,380"]);
+      expect(placeRows().filter((r) => r.includes("новое"))).toEqual(["Сушия, новое, 21 раз: 1\u00A0380\u00A0₴"]);
       for (const t of screen.getAllByText(/./)) {
         const c = ((StyleSheet.flatten(t.props.style) ?? {}) as { color?: string }).color;
         expect([tokens.color.status.danger, tokens.color.money.expense]).not.toContain(c);
@@ -459,7 +459,7 @@ describe("Insights", () => {
     it("rows are not buttons, have no chevron and lead nowhere: «Операции» has no place filter yet", async () => {
       const onOpenCategory = jest.fn();
       await renderWith(<Insights now={now} onOpenCategory={onOpenCategory} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Места"));
       for (const r of screen.getAllByTestId("place-row")) {
         expect(r.props.accessibilityRole).toBeUndefined();
@@ -479,7 +479,7 @@ describe("Insights", () => {
 
     it("no segment from an older server's answer without the field, nor when there were no places", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places: [], subscriptions })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByRole("button", { name: "Места" })).toBeNull();
       expect(screen.queryByTestId("places-card")).toBeNull();
     });
@@ -491,7 +491,7 @@ describe("Insights", () => {
       await open(fakeApi({ insights }));
       await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
       expect(await screen.findByText("Novus")).toBeTruthy();
-      expect(placeRows()).toEqual(["Novus, 22 раза: ₴3,100"]);
+      expect(placeRows()).toEqual(["Novus, 22 раза: 3\u00A0100\u00A0₴"]);
       expect(screen.queryByText("Сільпо")).toBeNull();
     });
   });
@@ -499,27 +499,27 @@ describe("Insights", () => {
   describe("subscriptions of the month (В4), in place of the sheet", () => {
     const open = async (s: Subscriptions) => {
       await renderWith(<Insights now={now} />, withSubs(s));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Подписки"));
     };
 
     it("the total a month first, then the charged ones, then apart the ones not charged for a while", async () => {
       await open(subscriptions);
-      expect(screen.getByText("₴1,886 в месяц · 6 подписок")).toBeTruthy();
+      expect(screen.getByText("1\u00A0886\u00A0₴ в месяц · 6 подписок")).toBeTruthy();
       expect(screen.getAllByTestId("subscription-row").map((r) => r.props.accessibilityLabel as string)).toEqual([
-        "ChatGPT: ₴830",
-        "Netflix: ₴349, подорожала на ₴50 в ноябре",
-        "Київстар: ₴250",
-        "Spotify: ₴199",
-        "YouTube Premium: ₴159",
-        "iCloud+: ₴99",
+        "ChatGPT: 830\u00A0₴",
+        "Netflix: 349\u00A0₴, подорожала на 50\u00A0₴ в ноябре",
+        "Київстар: 250\u00A0₴",
+        "Spotify: 199\u00A0₴",
+        "YouTube Premium: 159\u00A0₴",
+        "iCloud+: 99\u00A0₴",
       ]);
       expect(screen.getByText("Давно не списывались")).toBeTruthy();
       expect(screen.getAllByTestId("subscription-missed-row").map((r) => r.props.accessibilityLabel as string)).toEqual([
-        "Megogo: ₴199, последний раз 4 авг",
+        "Megogo: 199\u00A0₴, последний раз 4 авг",
       ]);
       const t = texts();
-      expect(t.indexOf("₴1,886 в месяц · 6 подписок")).toBeLessThan(t.indexOf("ChatGPT"));
+      expect(t.indexOf("1\u00A0886\u00A0₴ в месяц · 6 подписок")).toBeLessThan(t.indexOf("ChatGPT"));
       expect(t.indexOf("Давно не списывались")).toBeGreaterThan(t.indexOf("iCloud+"));
       // On the screen itself, not in a sheet: no «Закрыть».
       expect(screen.queryByRole("button", { name: "Закрыть" })).toBeNull();
@@ -527,7 +527,7 @@ describe("Insights", () => {
 
     it("rows are not buttons and have no chevron while the server has no place filter", async () => {
       await renderWith(<Insights now={now} onOpenPlace={jest.fn()} />, withSubs(subscriptions));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Подписки"));
       for (const r of [...screen.getAllByTestId("subscription-row"), ...screen.getAllByTestId("subscription-missed-row")]) {
         expect(r.props.accessibilityRole).toBeUndefined();
@@ -539,14 +539,14 @@ describe("Insights", () => {
     it("once the server takes the place filter, a row is a button to that place's operations (Я8)", async () => {
       const onOpenPlace = jest.fn();
       await renderWith(<Insights now={now} onOpenPlace={onOpenPlace} />, withSubs(subscriptions), knowing());
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Подписки"));
       const rows = [...screen.getAllByTestId("subscription-row"), ...screen.getAllByTestId("subscription-missed-row")];
       for (const r of rows) expect(r.props.accessibilityRole).toBe("button");
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(7);
-      await fireEvent.press(screen.getByRole("button", { name: "Netflix: ₴349, подорожала на ₴50 в ноябре" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Netflix: 349\u00A0₴, подорожала на 50\u00A0₴ в ноябре" }));
       expect(onOpenPlace).toHaveBeenCalledWith("00000000000000b2", "Netflix");
-      await fireEvent.press(screen.getByRole("button", { name: "Megogo: ₴199, последний раз 4 авг" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Megogo: 199\u00A0₴, последний раз 4 авг" }));
       expect(onOpenPlace).toHaveBeenLastCalledWith("00000000000000b2", "Megogo");
     });
 
@@ -562,10 +562,10 @@ describe("Insights", () => {
       };
       await open(apple);
       expect(screen.getAllByTestId("subscription-row").map((r) => r.props.accessibilityLabel as string)).toEqual([
-        "Apple: ₴499, последнее списание 12 ноя",
-        "Apple: ₴99, последнее списание 3 ноя",
-        "Apple: ₴39, последнее списание 8 ноя",
-        "Spotify: ₴199",
+        "Apple: 499\u00A0₴, последнее списание 12 ноя",
+        "Apple: 99\u00A0₴, последнее списание 3 ноя",
+        "Apple: 39\u00A0₴, последнее списание 8 ноя",
+        "Spotify: 199\u00A0₴",
       ]);
       expect(screen.getByText("последнее списание 12 ноя")).toBeTruthy();
     });
@@ -589,20 +589,20 @@ describe("Insights", () => {
 
     it("no segment from an older server's answer without the field", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByRole("button", { name: "Подписки" })).toBeNull();
     });
 
     it("no segment when none were found", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places, subscriptions: { monthly: 0, items: [] } })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByRole("button", { name: "Подписки" })).toBeNull();
     });
 
     it("no segment when every one found has stopped being charged", async () => {
       const gone = { monthly: 0, items: [sub("Megogo", 19_900, { missed: 2 })] };
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places, subscriptions: gone })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByRole("button", { name: "Подписки" })).toBeNull();
       expect(screen.queryByText(/Megogo/)).toBeNull();
     });
@@ -632,9 +632,9 @@ describe("Insights", () => {
     };
     const open = async (api: ReturnType<typeof fakeApi>, client = makeClient(), onOpenPlace?: jest.Mock) => {
       await renderWith(<Insights now={now} onOpenPlace={onOpenPlace} />, api, client);
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Подписки"));
-      await screen.findByText("₴2,825 в месяц · 5 подписок");
+      await screen.findByText("2\u00A0825\u00A0₴ в месяц · 5 подписок");
     };
     const names = () => screen.getAllByTestId("subscription-row").map((r) => r.props.accessibilityLabel as string);
     const row = (name: string) => screen.getAllByTestId("subscription-row").find((r) => (r.props.accessibilityLabel as string).startsWith(name))!;
@@ -652,7 +652,7 @@ describe("Insights", () => {
     it("an older server, or one that does not say it remembers: no swipe and no VoiceOver action", async () => {
       for (const canMark of ["absent", false] as const) {
         const { unmount } = await renderWith(<Insights now={now} />, remembering(canMark));
-        await screen.findByText("₴18,220");
+        await screen.findByText("18\u00A0220\u00A0₴");
         await fireEvent.press(tab("Подписки"));
         expect(screen.queryAllByTestId("subscription-swipe")).toHaveLength(0);
         expect(screen.queryAllByText("Не подписка", { includeHiddenElements: true })).toHaveLength(0);
@@ -675,8 +675,8 @@ describe("Insights", () => {
       expect(api.markNotSubscription).not.toHaveBeenCalled();
       await fireEvent.press(button);
       expect(api.markNotSubscription).toHaveBeenCalledWith(ROZETKA);
-      expect(await screen.findByText("₴1,027 в месяц · 3 подписки")).toBeTruthy();
-      expect(names()).toEqual(["Netflix: ₴449", "Spotify: ₴199", "Apple: ₴379"]);
+      expect(await screen.findByText("1\u00A0027\u00A0₴ в месяц · 3 подписки")).toBeTruthy();
+      expect(names()).toEqual(["Netflix: 449\u00A0₴", "Spotify: 199\u00A0₴", "Apple: 379\u00A0₴"]);
       expect(screen.getByText("Убрали из подписок")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Вернуть" })).toBeTruthy();
     });
@@ -687,7 +687,7 @@ describe("Insights", () => {
       await drag(swipe(0), 20);
       await waitFor(() => expect(api.markNotSubscription).toHaveBeenCalledWith("00000000000000a1"));
       expect(await screen.findByText("Убрали из подписок")).toBeTruthy();
-      await waitFor(() => expect(names()).not.toContain("Netflix: ₴449"));
+      await waitFor(() => expect(names()).not.toContain("Netflix: 449\u00A0₴"));
     });
 
     it("a short swipe goes back and marks nothing", async () => {
@@ -712,16 +712,16 @@ describe("Insights", () => {
       const api = remembering();
       await open(api);
       await fireEvent(row("Rozetka"), "accessibilityAction", { nativeEvent: { actionName: "notSubscription" } });
-      await screen.findByText("₴1,027 в месяц · 3 подписки");
+      await screen.findByText("1\u00A0027\u00A0₴ в месяц · 3 подписки");
       await fireEvent.press(screen.getByRole("button", { name: "Вернуть" }));
       expect(api.unmarkNotSubscription).toHaveBeenCalledWith(ROZETKA);
-      expect(await screen.findByText("₴2,825 в месяц · 5 подписок")).toBeTruthy();
+      expect(await screen.findByText("2\u00A0825\u00A0₴ в месяц · 5 подписок")).toBeTruthy();
       expect(names()).toEqual([
-        "Netflix: ₴449",
-        "Spotify: ₴199",
-        "Rozetka: ₴1,299, последнее списание 14 ноя",
-        "Rozetka: ₴499, последнее списание 2 ноя",
-        "Apple: ₴379",
+        "Netflix: 449\u00A0₴",
+        "Spotify: 199\u00A0₴",
+        "Rozetka: 1\u00A0299\u00A0₴, последнее списание 14 ноя",
+        "Rozetka: 499\u00A0₴, последнее списание 2 ноя",
+        "Apple: 379\u00A0₴",
       ]);
       expect(screen.queryByText("Убрали из подписок")).toBeNull();
     });
@@ -764,7 +764,7 @@ describe("Insights", () => {
           .mockResolvedValue(insightsFixture({ subscriptions: { monthly: 0, items: [] }, canMarkNotSubscription: true })),
       });
       await renderWith(<Insights now={now} />, api);
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Подписки"));
       await fireEvent(row("Spotify"), "accessibilityAction", { nativeEvent: { actionName: "notSubscription" } });
       await waitFor(() => expect(screen.queryByRole("button", { name: "Подписки" })).toBeNull());
@@ -788,7 +788,7 @@ describe("Insights", () => {
       await fireEvent(row("Netflix"), "accessibilityAction", { nativeEvent: { actionName: "notSubscription" } });
       expect(await screen.findByText("Не получилось убрать из подписок. Попробуйте ещё раз.")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
-      expect(names()).toContain("Netflix: ₴449");
+      expect(names()).toContain("Netflix: 449\u00A0₴");
     });
   });
 
@@ -801,19 +801,19 @@ describe("Insights", () => {
 
     it("names the categories as the server does", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories: jest.fn(async () => LIST) }));
-      expect(await screen.findByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" })).toBeTruthy();
     });
 
     it("an older server keeps today's names and has no «Править»", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories: jest.fn(async () => null) }));
-      expect(await screen.findByRole("button", { name: "Продукты: ₴8,800" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
       expect(screen.queryByText("Изменить категории")).toBeNull();
     });
 
     it("«Править» in the corner, above the title, opens «Категории»", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories: jest.fn(async () => LIST) }));
-      await screen.findByRole("button", { name: "Еда: ₴8,800" });
+      await screen.findByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" });
       const edit = await screen.findByRole("button", { name: "Править" });
       expect(texts().indexOf("Править")).toBeLessThan(texts().indexOf("Итоги"));
       expect(screen.queryByText("Изменить категории")).toBeNull();
@@ -830,13 +830,13 @@ describe("Insights", () => {
         patchCategory: jest.fn(async () => ((list = [{ ...LIST[0]!, name: "Супермаркет" }, LIST[1]!]), list[0]!)),
       });
       await renderWith(<Insights now={now} />, api);
-      await screen.findByRole("button", { name: "Еда: ₴8,800" });
+      await screen.findByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" });
       await fireEvent.press(await screen.findByRole("button", { name: "Править" }));
       await fireEvent.press(await screen.findByRole("button", { name: "Еда" }));
       await fireEvent.changeText(await screen.findByLabelText("Название"), "Супермаркет");
       await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
       await waitFor(() => expect(api.patchCategory).toHaveBeenCalledWith("groceries", { name: "Супермаркет" }));
-      expect(await screen.findByRole("button", { name: "Супермаркет: ₴8,800" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Супермаркет: 8\u00A0800\u00A0₴" })).toBeTruthy();
       expect(insights.mock.calls.length).toBeGreaterThan(1);
     });
 
@@ -859,7 +859,7 @@ describe("Insights", () => {
         const again = held<CategoryDto[]>();
         const categories = jest.fn().mockRejectedValueOnce(new ApiError(500)).mockReturnValue(again.promise);
         await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories }));
-        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" });
         await waitFor(() => expect(edit()).toBeTruthy());
         expect(categories).toHaveBeenCalledTimes(1);
         await fireEvent.press(edit()!);
@@ -868,7 +868,7 @@ describe("Insights", () => {
         expect(categories).toHaveBeenCalledTimes(2);
         await again.answer(LIST);
         expect(await screen.findByRole("button", { name: "Новая категория" })).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" })).toBeTruthy();
       });
 
       it("a pull loads it again: «Править» does not blink away meanwhile, the spinner waits for both answers", async () => {
@@ -876,7 +876,7 @@ describe("Insights", () => {
         const categories = jest.fn().mockRejectedValueOnce(new ApiError(500)).mockReturnValue(again.promise);
         const insights = jest.fn(async () => month());
         await renderWith(<Insights now={now} />, fakeApi({ insights, categories }));
-        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" });
         await waitFor(() => expect(edit()).toBeTruthy());
         await pull();
         await passTime(1);
@@ -885,7 +885,7 @@ describe("Insights", () => {
         expect(edit()).toBeTruthy();
         expect(control().refreshing).toBe(true);
         await again.answer(LIST);
-        expect(await screen.findByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" })).toBeTruthy();
         await waitFor(() => expect(control().refreshing).toBe(false));
         expect(edit()).toBeTruthy();
       });
@@ -895,14 +895,14 @@ describe("Insights", () => {
         const insights = jest.fn().mockResolvedValueOnce(month()).mockReturnValue(fresh.promise);
         const categories = jest.fn().mockRejectedValue(new ApiError(500));
         await renderWith(<Insights now={now} />, fakeApi({ insights, categories }));
-        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" });
         await waitFor(() => expect(edit()).toBeTruthy());
         await pull();
         await passTime(1);
         expect(categories).toHaveBeenCalledTimes(2);
         expect(control().refreshing).toBe(true);
         await fresh.answer(insightsFixture({ categories: [{ category: "groceries", spent: 900_000, previousSpent: 900_000, count: 13 }] }));
-        expect(await screen.findByRole("button", { name: "Продукты: ₴9,000" })).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "Продукты: 9\u00A0000\u00A0₴" })).toBeTruthy();
         await waitFor(() => expect(control().refreshing).toBe(false));
         expect(edit()).toBeTruthy();
       });
@@ -911,20 +911,20 @@ describe("Insights", () => {
         const again = held<CategoryDto[]>();
         const categories = jest.fn().mockResolvedValueOnce(LIST).mockReturnValue(again.promise);
         await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories }));
-        await screen.findByRole("button", { name: "Еда: ₴8,800" });
+        await screen.findByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" });
         await pull();
         await passTime(1);
         expect(categories).toHaveBeenCalledTimes(2);
         await again.fail();
         await waitFor(() => expect(control().refreshing).toBe(false));
-        expect(screen.getByRole("button", { name: "Еда: ₴8,800" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Еда: 8\u00A0800\u00A0₴" })).toBeTruthy();
         expect(edit()).toBeTruthy();
       });
 
       it("no «Править» before the first answer, so it does not flash on an older server", async () => {
         const first = held<CategoryDto[] | null>();
         await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => month()), categories: jest.fn(() => first.promise) }));
-        await screen.findByRole("button", { name: "Продукты: ₴8,800" });
+        await screen.findByRole("button", { name: "Продукты: 8\u00A0800\u00A0₴" });
         expect(edit()).toBeNull();
         await first.answer(null);
         await passTime(1);
@@ -934,17 +934,17 @@ describe("Insights", () => {
   });
 
   describe("«Желаемое» (В6)", () => {
-    const NAME = "Для себя: ₴3,600";
+    const NAME = "Для себя: 3\u00A0600\u00A0₴";
 
     it("a row in the second list with only the server's «желаемое» and a chevron; no derived «нужное»", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ wanted: 360_000, previousWanted: 300_000, otherPayments: 1_870_500 })) }));
       const row = await screen.findByRole("button", { name: NAME });
       expect(screen.getByText("Для себя")).toBeTruthy();
-      expect(screen.getByText("₴3,600")).toBeTruthy();
+      expect(screen.getByText("3\u00A0600\u00A0₴")).toBeTruthy();
       expect(screen.queryByText(/Нужное/)).toBeNull();
-      expect(screen.queryByText(/₴14,620/)).toBeNull();
+      expect(screen.queryByText(/(?<!\d ?)14 620 ₴/)).toBeNull();
       // «Потрачено» stays as it was, and the old line under it is gone.
-      expect(screen.getByText("₴18,220")).toBeTruthy();
+      expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
       expect(screen.queryByText(/Из них на желаемое/)).toBeNull();
       const t = texts();
       expect(t.indexOf("Для себя")).toBeGreaterThan(t.indexOf("Связь"));
@@ -963,25 +963,25 @@ describe("Insights", () => {
 
     it("no row from an older server's answer without the field", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture()) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByText(/для себя/i)).toBeNull();
     });
 
     it("no row when nothing went on «желаемое»", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ wanted: 0 })) }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       expect(screen.queryByText(/для себя/i)).toBeNull();
     });
 
     it("no row when «желаемое» is more than all that was spent (refunds on «нужное»)", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ spent: 100_000, wanted: 150_000 })) }));
-      await screen.findByText("₴1,000");
+      await screen.findByText("1\u00A0000\u00A0₴");
       expect(screen.queryByText(/для себя/i)).toBeNull();
     });
 
     it("the row shows when «желаемое» is all that was spent", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ spent: 100_000, wanted: 100_000 })) }));
-      expect(await screen.findByRole("button", { name: "Для себя: ₴1,000" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Для себя: 1\u00A0000\u00A0₴" })).toBeTruthy();
     });
   });
 
@@ -989,9 +989,9 @@ describe("Insights", () => {
     const month: ObservationDto = { kind: "spike", period: "month", category: "cafe", spent: 482_000, usual: 310_000, amount: null, from: "2026-11-01", to: "2026-11-16" };
     const week: ObservationDto = { ...month, period: "week", category: "groceries", spent: 214_000, usual: 140_000, from: "2026-11-10" };
     const subs: ObservationDto = { kind: "subscriptions", period: null, category: null, spent: null, usual: null, amount: 51_900, from: "2026-11-16", to: "2026-11-22" };
-    const MONTH_TEXT = "Кафе и рестораны с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.";
-    const WEEK_TEXT = "Продукты за неделю ₴2,140. Обычно около ₴1,400.";
-    const SUBS_TEXT = "На этой неделе спишутся подписки: около ₴519.";
+    const MONTH_TEXT = "Кафе и рестораны с начала ноября 4\u00A0820\u00A0₴. Обычно к этому дню около 3\u00A0100\u00A0₴.";
+    const WEEK_TEXT = "Продукты за неделю 2\u00A0140\u00A0₴. Обычно около 1\u00A0400\u00A0₴.";
+    const SUBS_TEXT = "На этой неделе спишутся подписки: около 519\u00A0₴.";
     /** A server whose observation stays once it is marked shown, as the real one's does. */
     const noticing = (o: ObservationDto, over: Parameters<typeof fakeApi>[0] = {}) =>
       fakeApi({ observation: jest.fn(async () => o), observationShown: jest.fn(async () => o), ...over });
@@ -1006,10 +1006,10 @@ describe("Insights", () => {
         await renderWith(<Insights now={now} />, noticing(o));
         const button = await screen.findByRole("button", { name: text });
         expect(button).toBe(screen.getByTestId("insights-observation"));
-        await screen.findByText("₴18,220");
+        await screen.findByText("18\u00A0220\u00A0₴");
         const t = texts();
         expect(t.indexOf(text)).toBeGreaterThan(t.indexOf("Ноябрь, 1–16"));
-        expect(t.indexOf(text)).toBeLessThan(t.indexOf("₴18,220"));
+        expect(t.indexOf(text)).toBeLessThan(t.indexOf("18\u00A0220\u00A0₴"));
       });
     }
 
@@ -1068,7 +1068,7 @@ describe("Insights", () => {
       await renderWith(<Insights now={now} />, api);
       await screen.findByText(MONTH_TEXT);
       await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
-      await screen.findByText("потрачено · в сентябре ₴29,500");
+      await screen.findByText("потрачено · в сентябре 29\u00A0500\u00A0₴");
       expect(line()).toBeNull();
       expect(screen.queryByText(MONTH_TEXT)).toBeNull();
       await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
@@ -1087,7 +1087,7 @@ describe("Insights", () => {
     it("no observation today: no line and nothing marked", async () => {
       const api = fakeApi();
       await renderWith(<Insights now={now} />, api);
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await waitFor(() => expect(api.observation).toHaveBeenCalled());
       await act(async () => undefined);
       expect(line()).toBeNull();
@@ -1099,7 +1099,7 @@ describe("Insights", () => {
         throw new ApiError(500);
       });
       await renderWith(<Insights now={now} />, fakeApi({ observation }));
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await waitFor(() => expect(observation).toHaveBeenCalled());
       await act(async () => undefined);
       expect(line()).toBeNull();
@@ -1108,7 +1108,7 @@ describe("Insights", () => {
 
     it("while it is still asked for: no line, and the month does not wait for it", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ observation: jest.fn(() => new Promise(() => undefined)) }));
-      expect(await screen.findByText("₴18,220")).toBeTruthy();
+      expect(await screen.findByText("18\u00A0220\u00A0₴")).toBeTruthy();
       expect(line()).toBeNull();
     });
 
@@ -1131,7 +1131,7 @@ describe("Insights", () => {
       const o: ObservationDto = { ...month, from: "2026-12-01", to: "2026-12-03" };
       const api = noticing(o, { insights: jest.fn(async () => insightsFixture({ month: "2026-12", through: "2026-12-03", previous: { from: "2026-11-01", to: "2026-11-03" } })) });
       await renderWith(<Insights now={early} />, api);
-      await screen.findByText("₴18,220");
+      await screen.findByText("18\u00A0220\u00A0₴");
       await waitFor(() => expect(api.observation).toHaveBeenCalled());
       await act(async () => undefined);
       expect(line()).toBeNull();
@@ -1147,7 +1147,7 @@ describe("Insights", () => {
       await waitFor(() => expect(observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
       await waitFor(() => expect(observation).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(line()).toBeNull());
-      expect(screen.getByText("₴18,220")).toBeTruthy();
+      expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
     });
 
     describe("the subscriptions to come", () => {
@@ -1157,11 +1157,11 @@ describe("Insights", () => {
         const onOpenObservation = jest.fn();
         const api = noticing(subs, { insights: jest.fn(async () => insightsFixture({ subscriptions })) });
         await renderWith(<Insights now={now} onOpenObservation={onOpenObservation} />, api);
-        await screen.findByText("₴18,220");
+        await screen.findByText("18\u00A0220\u00A0₴");
         expect(dismiss()).toBeNull();
         await fireEvent.press(await screen.findByText(SUBS_TEXT));
         expect(await screen.findByRole("button", { name: "Не показывать такое" })).toBeTruthy();
-        expect(screen.getByText("₴1,886 в месяц · 6 подписок")).toBeTruthy();
+        expect(screen.getByText("1\u00A0886\u00A0₴ в месяц · 6 подписок")).toBeTruthy();
         expect(screen.getAllByTestId("subscription-row")).toHaveLength(6);
         expect(onOpenObservation).not.toHaveBeenCalled();
         await waitFor(() => expect(api.observationShown).toHaveBeenCalledWith({ kind: "subscriptions", category: null }));
@@ -1182,7 +1182,7 @@ describe("Insights", () => {
         await waitFor(() => expect(line()).toBeNull());
         expect(screen.queryByText(SUBS_TEXT)).toBeNull();
         // The month and its own «Подписки» stay.
-        expect(screen.getByText("₴18,220")).toBeTruthy();
+        expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
         expect(tab("Подписки")).toBeTruthy();
       });
     });

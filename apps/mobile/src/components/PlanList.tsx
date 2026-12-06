@@ -99,7 +99,7 @@ export function ListRow({ icon, label, subtitle, value, quiet, onPress }: RowPro
 export function DateRow({ date, label, value, income }: { date: string; label: string; value?: string; income?: boolean }) {
   const { divided, padRight } = useContext(Place);
   const { day, month } = dayMonth(date);
-  // Read as one whole, with the month in full: «6 декабря, Квартплата, −₴8,000».
+  // Read as one whole, with the month in full: «6 декабря, Квартплата, −8 000 ₴».
   const spoken = [dayMonthLong(date), label, ...(value ? [value] : [])].join(", ");
   return (
     <View testID="date-row" accessible accessibilityLabel={spoken} style={[styles.dateRow, { paddingRight: padRight }, divided && styles.divided]}>

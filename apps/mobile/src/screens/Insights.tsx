@@ -58,7 +58,7 @@ function subtitle(month: string, through: string | null, thisYear: string): stri
   return dayNumber(through) === 1 ? `${titled}, 1` : `${titled}, 1–${dayNumber(through)}`;
 }
 
-/** «потрачено · в октябре за те же дни ₴17,900», or «в сентябре» when the month before is counted whole. */
+/** «потрачено · в октябре за те же дни 17 900 ₴», or «в сентябре» when the month before is counted whole. */
 function comparison(d: InsightsMonthDto): string {
   if (d.previousSpent === 0) return "потрачено";
   const before = d.previous.from.slice(0, 7);

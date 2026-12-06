@@ -57,11 +57,12 @@ function InsightsTab({ navigation }: { navigation: NavigationProp<ParamListBase>
 const Nothing = () => null;
 
 /**
- * The bottom menu is the system one (UITabBarController): on iOS 26 a glass capsule of four tabs, icons only,
- * and «+» beside it as a separate glass circle (the tab of the search role). «+» does not switch tabs:
- * it opens «Добавить» over the current screen (Д5). The screens leave LAYOUT.tabBar under their content for it.
- *
- * The names stay as the tabs' accessibility labels, for VoiceOver.
+ * The bottom menu is the system one (UITabBarController): on iOS 26 a glass capsule of four tabs, each an icon over
+ * its name — «Обзор», «Операции», «Впереди», «Итоги» (the route names are older: `Today`, `Plan`) — and «+» beside it
+ * as a separate glass circle (the tab of the search role). The glass and the mark of the current tab are the
+ * system's; nothing of them is drawn here. «+» does not switch tabs: it opens «Добавить» over the current screen
+ * (Д5), and it stays: a new cash operation and a transfer between own places can be entered nowhere else.
+ * The screens leave LAYOUT.tabBar under their content for the bar.
  *
  * A tab switches at once, with no animation. iOS 26 cross-fades the tabs, slowly, and our screens are transparent
  * over one shared background, so both showed through each other for the whole fade. `disablePageAnimations`
@@ -75,25 +76,24 @@ export function MainTabs() {
     <NavigationContainer theme={theme}>
       <Tabs.Navigator
         tabBarActiveTintColor={color.fg.default}
-        labeled={false}
         disablePageAnimations
         screenOptions={{ sceneStyle: styles.scene, lazy: false }}
       >
-        {/* SF Symbols in outline, filled while their tab is the current one. */}
+        {/* SF Symbols: the outline, and the filled one while its tab is current where the symbol has both. */}
         <Tabs.Screen
           name="Today"
           component={TodayTab}
-          options={{ title: "Сегодня", tabBarIcon: ({ focused }) => ({ sfSymbol: focused ? "house.fill" : "house" }) }}
+          options={{ title: "Обзор", tabBarIcon: ({ focused }) => ({ sfSymbol: focused ? "house.fill" : "house" }) }}
         />
         <Tabs.Screen
           name="Activity"
           component={Activity}
-          options={{ title: "Операции", tabBarIcon: ({ focused }) => ({ sfSymbol: focused ? "list.bullet.rectangle.fill" : "list.bullet.rectangle" }) }}
+          options={{ title: "Операции", tabBarIcon: () => ({ sfSymbol: "list.bullet" }) }}
         />
         <Tabs.Screen
           name="Plan"
           component={Plan}
-          options={{ title: "План", tabBarIcon: ({ focused }) => ({ sfSymbol: focused ? "wallet.bifold.fill" : "wallet.bifold" }) }}
+          options={{ title: "Впереди", tabBarIcon: () => ({ sfSymbol: "calendar" }) }}
         />
         <Tabs.Screen
           name="Insights"

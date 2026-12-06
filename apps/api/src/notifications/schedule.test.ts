@@ -59,16 +59,16 @@ describe("tax reminders", () => {
     const text = `${n!.title} ${n!.body}`;
     expect(n!.kind).toBe("tax");
     expect(text).toContain("Единый налог");
-    expect(text).toContain("₴12 345");
-    expect(n!.body).toBe("Единый налог: ₴12 345 к уплате до 20 ноя, через 7 дней.");
+    expect(text).toContain("12\u00A0345\u00A0₴");
+    expect(n!.body).toBe("Единый налог: 12\u00A0345\u00A0₴ к уплате до 20 ноя, через 7 дней.");
   });
 
   it("write the due date as the app does, with the year when it is the next one", () => {
     const body = (d: string, dueOn: string) => dueNotifications(base({ taxes: [tax({ dueOn })] }), kyiv(d, "10:00"))[0]!.body;
-    expect(body("2026-11-19", "2026-11-20")).toBe("Единый налог: ₴12 345 к уплате до 20 ноя, срок завтра.");
-    expect(body("2026-11-20", "2026-11-20")).toBe("Единый налог: ₴12 345, срок уплаты сегодня, 20 ноя.");
-    expect(body("2026-11-21", "2026-11-20")).toBe("Единый налог: ₴12 345, срок прошёл 20 ноя.");
-    expect(body("2026-12-29", "2027-01-05")).toBe("Единый налог: ₴12 345 к уплате до 5 янв 2027, через 7 дней.");
+    expect(body("2026-11-19", "2026-11-20")).toBe("Единый налог: 12\u00A0345\u00A0₴ к уплате до 20 ноя, срок завтра.");
+    expect(body("2026-11-20", "2026-11-20")).toBe("Единый налог: 12\u00A0345\u00A0₴, срок уплаты сегодня, 20 ноя.");
+    expect(body("2026-11-21", "2026-11-20")).toBe("Единый налог: 12\u00A0345\u00A0₴, срок прошёл 20 ноя.");
+    expect(body("2026-12-29", "2027-01-05")).toBe("Единый налог: 12\u00A0345\u00A0₴ к уплате до 5 янв 2027, через 7 дней.");
   });
 
   it("do not count against the one-ordinary-a-day limit", () => {
@@ -92,7 +92,7 @@ describe("over limit", () => {
 
   it("mentions the amount over", () => {
     const [n] = dueNotifications(over, kyiv("2026-11-05", "21:00"));
-    expect(n!.body).toContain("₴250");
+    expect(n!.body).toContain("250\u00A0₴");
   });
 
   it("stays silent on the day the shortage came on, and comes the next day if that one is over too", () => {
@@ -111,7 +111,7 @@ describe("over limit", () => {
 describe("ordinary limit and priority", () => {
   const all = base({
     leftToday: -1,
-    badCases: [{ id: "loan:3", text: "Взят займ ₴5 000 (03.11): столько не хватало." }],
+    badCases: [{ id: "loan:3", text: "Взят займ 5\u00A0000\u00A0₴ (03.11): столько не хватало." }],
     questions: [
       { id: "usdc_arrived:7", kind: "usdc_arrived", text: "Пришло на Binance?" },
       { id: "income_date:9", kind: "income_date", text: "Когда ожидается следующий доход?" },
@@ -151,7 +151,7 @@ describe("ordinary limit and priority", () => {
 
 describe("bad case", () => {
   it("comes once per key", () => {
-    const s = base({ badCases: [{ id: "bridge_over_plan", text: "Минус вышел за план моста на ₴300." }] });
+    const s = base({ badCases: [{ id: "bridge_over_plan", text: "Минус вышел за план моста на 300\u00A0₴." }] });
     expect(keys(s, "2026-11-05", "11:00")).toEqual(["bad:bridge_over_plan"]);
     expect(keys({ ...s, sentKeys: new Set(["bad:bridge_over_plan"]) }, "2026-11-05", "11:30")).toEqual([]);
   });
@@ -197,7 +197,7 @@ describe("tone", () => {
     const s = base({
       taxes: [tax()],
       leftToday: -500,
-      badCases: [{ id: "loan:1", text: "Взят займ ₴5 000 (03.11): столько не хватало." }],
+      badCases: [{ id: "loan:1", text: "Взят займ 5\u00A0000\u00A0₴ (03.11): столько не хватало." }],
       questions: [
         { id: "usdc_arrived:7", kind: "usdc_arrived", text: "Пришло на Binance?" },
         { id: "income_date:9", kind: "income_date", text: "Когда ожидается следующий доход?" },
