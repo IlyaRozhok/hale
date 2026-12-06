@@ -1107,6 +1107,32 @@ describe("Activity edit sheet", () => {
 describe("Activity recipient label", () => {
   const person = txFixture({ id: 5, description: "Перевод на карту", counterName: "Иван", type: "person_transfer", category: "transfer", needsLabel: true, counterKey: "fedcba9876543210" });
 
+  it("a transfer waiting for an answer can be answered «Обмен», for itself alone; the list then shows the exchange (О1)", async () => {
+    const waiting = { ...person, amount: -400_000, amountUah: -400_000, exchangeTo: null };
+    const to = { target: "cash" as const, balanceId: null, name: "Наличные", received: 400_000, currency: "UAH", counted: true };
+    const exchanged = { ...waiting, type: "own_transfer" as const, category: "own", needsLabel: false, exchangeTo: to };
+    let saved = false;
+    const api = fakeApi({
+      transactions: jest.fn(async () => ({ items: [saved ? exchanged : waiting], nextCursor: null, dayTotals: {} })),
+      cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 0 })),
+      setExchange: jest.fn(async () => {
+        saved = true;
+        return exchanged;
+      }),
+    });
+    await renderWith(<Activity />, api);
+    await fireEvent.press(await screen.findByText("Иван"));
+    await fireEvent.press(await screen.findByRole("button", { name: "Обмен" }));
+    await fireEvent.press(await screen.findByRole("radio", { name: "Наличные" }));
+    await fireEvent.changeText(screen.getByLabelText("Сколько пришло, ₴"), "4000");
+    await fireEvent.press(screen.getByRole("button", { name: "Готово" }));
+    await waitFor(() => expect(api.setExchange).toHaveBeenCalledWith(5, { target: "cash", received: 400_000 }));
+    await waitFor(() => expect(screen.queryByText("Что это за перевод?")).toBeNull());
+    expect(await screen.findByText("Обмен · Наличные")).toBeTruthy();
+    expect(screen.getByText("→ 4 000 ₴ наличными")).toBeTruthy();
+    expect(api.labelRecipient).not.toHaveBeenCalled();
+  });
+
   it("asks what the transfer is, says what each answer does, and takes one tap", async () => {
     const api = fakeApi({ transactions: page([person]) });
     await renderWith(<Activity />, api);

@@ -382,6 +382,8 @@ export function Activity({ now = () => new Date(), route }: Props) {
         <RecipientLabelSheet
           counterKey={open.counterKey}
           name={open.counterName ?? open.description}
+          // The one transfer the question was opened from: «Обмен» answers for it alone (task О1).
+          tx={open}
           onClose={close}
           onEditType={() => setSheet("edit")}
         />

@@ -7,7 +7,9 @@ import { categoryIconOf } from "../categoryIcon";
 import { cardTransferTitle, formatMoney, formatSignedMoney, formatSignedOriginal, kyivDateTime } from "../format";
 import { AmountForm } from "./AmountForm";
 import { accountLabel, alwaysCountText, answerText, categoryChoices, categoryName, limitFact, typeChips, typeLabel, usualWantText } from "../labels";
+import { canExchange, exchangeCardLine } from "../exchange";
 import { CategoryFormSheet, WantSwitch } from "./CategoryFormSheet";
+import { ExchangeSheet } from "./ExchangeSheet";
 import { ErrorText } from "./ErrorText";
 import { ActionRow } from "./ActionRow";
 import { Chip } from "./Chip";
@@ -72,6 +74,7 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   // The whole category list, opened by «Изменить»; a row with no category yet has nothing to fold back to.
   const [choosing, setChoosing] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [exchanging, setExchanging] = useState(false);
   const [failed, setFailed] = useState(false);
   const count = useSimilarCount(tx.id, asked?.type, asked !== null);
   const busy = edit.isPending || always.isPending || side.isPending || cash.isPending || source.isPending;
@@ -143,6 +146,13 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   // The saved row: a new type can move it in or out of the limit, and the server's answer says which.
   const limit = limitFact(row);
   const listed = choosing || row.category === null;
+  // What came for an exchange is held nowhere: the account was deleted since, or the cash came before the wallet started.
+  const uncounted =
+    row.exchangeTo == null || row.exchangeTo.counted
+      ? null
+      : row.exchangeTo.target === "cash"
+        ? "Наличные не выросли: перевод был до начала их учёта."
+        : "Этот счёт удалён: пришедшее нигде не учтено.";
 
   return (
     <Sheet title={title} subtitle={facts(tx)} onClose={onClose}>
@@ -154,6 +164,12 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
       {credit !== null && <Text style={styles.note}>{credit}</Text>}
       {/* Like the chips, it waits for a change being saved: leaving the sheet then would miss the row it makes. */}
       {onAnswer && <ActionRow label={`Что это за перевод: ${answerText(row.recipientLabel)}`} onPress={() => !busy && onAnswer()} />}
+      {/* «Обмен» (task О1): this one transfer was an exchange. The same row says what it is now and leads to changing
+          or undoing it. Not offered by an older server or for a row the server would refuse (canExchange). */}
+      {canExchange(row) && (
+        <ActionRow label={row.exchangeTo ? exchangeCardLine(row.exchangeTo) : "Отметить как обмен"} onPress={() => !busy && setExchanging(true)} />
+      )}
+      {uncounted !== null && <Text style={styles.note}>{uncounted}</Text>}
       {row.cashOut !== null && <CardCash row={row} cashOut={row.cashOut} set={cash} busy={busy} onSaved={saved} />}
       {row.cashAnswer != null && <CashSource id={row.id} answer={row.cashAnswer} change={source} busy={busy} onChanged={onClose} />}
       <View style={styles.header}>
@@ -222,6 +238,18 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
       )}
       {failed && <ErrorText>Не удалось сохранить. Попробуйте ещё раз.</ErrorText>}
       {creating && <CategoryFormSheet onClose={() => setCreating(false)} onCreated={(c) => save({ category: c.key })} />}
+      {exchanging && (
+        <ExchangeSheet
+          tx={row}
+          onClose={() => setExchanging(false)}
+          onSaved={(next) => {
+            // The card stays open on the row as it is now; a question about the similar ones no longer applies to it.
+            setAsked(null);
+            saved(next);
+            setExchanging(false);
+          }}
+        />
+      )}
     </Sheet>
   );
 }

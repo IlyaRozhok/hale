@@ -61,3 +61,53 @@ describe("TxRow, the type under the title (ЯВ4)", () => {
     expect(screen.queryByText("Получил")).toBeNull();
   });
 });
+
+describe("TxRow, an exchanged transfer (О1)", () => {
+  const transfer = txFixture({ counterName: "Олег К.", description: "Перевод на карту", amount: -400_000, amountUah: -400_000, type: "own_transfer", category: "own" });
+  const solana = { target: "manual" as const, balanceId: 9, name: "Solana", received: 10_000, currency: "USD", counted: true };
+  const cash = { target: "cash" as const, balanceId: null, name: "Наличные", received: 150_000, currency: "UAH", counted: true };
+
+  it("reads as an exchange and into what: the amount given without a minus, what came under it in the accent", async () => {
+    await render(<TxRow tx={{ ...transfer, exchangeTo: solana }} onPress={() => {}} first last />);
+    expect(screen.getByText("Обмен · Solana")).toBeTruthy();
+    expect(screen.getByText("Олег К.")).toBeTruthy();
+    expect(screen.getByText("4 000 ₴")).toBeTruthy();
+    expect(screen.queryByText("−4 000 ₴")).toBeNull();
+    expect(flat(screen.getByText("→ 100 $")).color).toBe(color.accent.signal);
+    // Not «Между своими», the type it is stored with.
+    expect(screen.queryByText("Между своими")).toBeNull();
+  });
+
+  it("cash is named as cash", async () => {
+    await render(<TxRow tx={{ ...transfer, counterName: "Аня", exchangeTo: cash }} onPress={() => {}} first last />);
+    expect(screen.getByText("Обмен · Наличные")).toBeTruthy();
+    expect(screen.getByText("→ 1 500 ₴ наличными")).toBeTruthy();
+  });
+
+  it("an account deleted since still names where the money went", async () => {
+    await render(<TxRow tx={{ ...transfer, exchangeTo: { ...solana, balanceId: null, counted: false } }} onPress={() => {}} first last />);
+    expect(screen.getByText("Обмен · Solana")).toBeTruthy();
+    expect(screen.getByText("→ 100 $")).toBeTruthy();
+  });
+
+  it("a transfer that is no exchange, and one from an older server without the field, is the row it was", async () => {
+    const old = { ...transfer };
+    delete (old as Partial<typeof old>).exchangeTo;
+    await render(
+      <>
+        <TxRow tx={{ ...transfer, id: 1, exchangeTo: null }} onPress={() => {}} first last={false} />
+        <TxRow tx={{ ...old, id: 2 }} onPress={() => {}} first={false} last />
+      </>,
+    );
+    expect(screen.getAllByText("Олег К.")).toHaveLength(2);
+    expect(screen.getAllByText("Между своими")).toHaveLength(2);
+    expect(screen.getAllByText("−4 000 ₴")).toHaveLength(2);
+    expect(screen.queryByText(/Обмен/)).toBeNull();
+    expect(screen.queryByText(/→/)).toBeNull();
+  });
+
+  it("still processed by the bank: VoiceOver hears the exchange, the person, both amounts", async () => {
+    await render(<TxRow tx={{ ...transfer, hold: true, exchangeTo: solana }} onPress={() => {}} first last />);
+    expect(screen.getByRole("button").props.accessibilityLabel).toBe("Обмен · Solana, Олег К., 4 000 ₴, → 100 $, в обработке");
+  });
+});

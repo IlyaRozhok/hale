@@ -3,8 +3,8 @@ import { Alert, StyleSheet, TextInput } from "react-native";
 import { tokens } from "@hale/tokens";
 import { TxEditSheet } from "./TxEditSheet";
 import type { CategoryDto, TransactionDto, TransactionPatch } from "@hale/contracts";
-import { fakeApi, holdSheetOpenings, renderWith, txFixture } from "../testing";
-import type { TransactionEdit } from "../api/client";
+import { balanceFixture, fakeApi, holdSheetOpenings, renderWith, txFixture } from "../testing";
+import { ApiError, type TransactionEdit } from "../api/client";
 
 const noop = () => undefined;
 /** 10 November, 14:32 in Kyiv (UTC+2): an exact moment, the same whatever zone the tests run in. */
@@ -966,5 +966,114 @@ describe("TxEditSheet: a new type on a row with an answer to «Откуда на
       await unmount();
     }
     expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe("TxEditSheet: «Обмен» in a transfer's card (О1)", () => {
+  const MARK = "Отметить как обмен";
+  const transfer = txFixture({
+    id: 5, description: "Перевод на карту", counterName: "Олег К.", amount: -400_000, amountUah: -400_000,
+    type: "person_transfer", category: "transfer", exchangeTo: null,
+  });
+  const SOLANA = balanceFixture({ id: 9, name: "Solana", amount: 50_000, currency: "USD", counts_as_own: false });
+  const toSolana = { target: "manual" as const, balanceId: 9, name: "Solana", received: 10_000, currency: "USD", counted: true, alreadyCounted: false };
+  const exchanged = { ...transfer, type: "own_transfer" as const, category: "own", inLimit: false, exchangeTo: toSolana };
+
+  it("an outgoing transfer can be marked as an exchange: the row leads to «Что получили взамен?»", async () => {
+    await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, fakeApi());
+    await fireEvent.press(await screen.findByRole("button", { name: MARK }));
+    expect(await screen.findByText("Что получили взамен?")).toBeTruthy();
+    expect(screen.getByText("Отдали 4 000 ₴ · Олег К.")).toBeTruthy();
+  });
+
+  it("saved, the card says it is an exchange and into what, and whoever opened it gets the row", async () => {
+    const api = fakeApi({ manualBalances: jest.fn(async () => [SOLANA]), setExchange: jest.fn(async () => exchanged) });
+    const onSaved = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(<TxEditSheet tx={transfer} onClose={onClose} onSaved={onSaved} />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: MARK }));
+    await fireEvent.press(await screen.findByRole("radio", { name: "Solana" }));
+    await fireEvent.changeText(screen.getByLabelText("Сколько пришло, $"), "100");
+    await fireEvent.press(screen.getByRole("button", { name: "Готово" }));
+    await waitFor(() => expect(api.setExchange).toHaveBeenCalledWith(5, { target: "manual", balanceId: 9, received: 10_000 }));
+    expect(await screen.findByRole("button", { name: "Обмен: Solana, 100 $" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Что получили взамен?")).toBeNull());
+    expect(chip(MARK)).toBeNull();
+    expect(onSaved).toHaveBeenCalledWith(exchanged);
+    // The card stays: the person sees what the transfer is now.
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("an exchange is changed from the same row, and undone there: the card is the transfer it was", async () => {
+    const api = fakeApi({ manualBalances: jest.fn(async () => [SOLANA]), undoExchange: jest.fn(async () => transfer) });
+    const onSaved = jest.fn();
+    await renderWith(<TxEditSheet tx={exchanged} onClose={noop} onSaved={onSaved} />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: "Обмен: Solana, 100 $" }));
+    expect((await screen.findByLabelText("Сколько пришло, $")).props.value).toBe("100");
+    await fireEvent.press(screen.getByRole("button", { name: "Отменить обмен" }));
+    await waitFor(() => expect(api.undoExchange).toHaveBeenCalledWith(5));
+    expect(await screen.findByRole("button", { name: MARK })).toBeTruthy();
+    expect(chip("Обмен: Solana, 100 $")).toBeNull();
+    expect(onSaved).toHaveBeenCalledWith(transfer);
+  });
+
+  it("an exchange into an account deleted since says so under the row", async () => {
+    await renderWith(<TxEditSheet tx={{ ...exchanged, exchangeTo: { ...toSolana, balanceId: null, counted: false } }} onClose={noop} />, fakeApi());
+    expect(await screen.findByRole("button", { name: "Обмен: Solana, 100 $" })).toBeTruthy();
+    expect(screen.getByText("Этот счёт удалён: пришедшее нигде не учтено.")).toBeTruthy();
+  });
+
+  it("cash received for a transfer from before the wallet started says the wallet did not grow", async () => {
+    const cash = { target: "cash" as const, balanceId: null, name: "Наличные", received: 150_000, currency: "UAH", counted: false };
+    await renderWith(<TxEditSheet tx={{ ...exchanged, exchangeTo: cash }} onClose={noop} />, fakeApi());
+    expect(await screen.findByRole("button", { name: "Обмен: Наличные, 1 500 ₴" })).toBeTruthy();
+    expect(screen.getByText("Наличные не выросли: перевод был до начала их учёта.")).toBeTruthy();
+  });
+
+  it("a counted exchange has no such note", async () => {
+    await renderWith(<TxEditSheet tx={exchanged} onClose={noop} />, fakeApi());
+    await screen.findByRole("button", { name: "Обмен: Solana, 100 $" });
+    expect(screen.queryByText(/удалён/)).toBeNull();
+    expect(screen.queryByText(/не выросли/)).toBeNull();
+  });
+
+  it("an older server without exchanges: the card is as it was, nothing leads to a dead end", async () => {
+    const old = { ...transfer };
+    delete (old as Partial<typeof old>).exchangeTo;
+    await renderWith(<TxEditSheet tx={old} onClose={noop} />, fakeApi());
+    await screen.findByText(TYPE_ROW);
+    expect(chip(MARK)).toBeNull();
+    expect(screen.queryByText(/Обмен/)).toBeNull();
+  });
+
+  it("is not offered for money coming in, a purchase, a wallet row or a row that paid a planned payment", async () => {
+    const rows = [
+      { ...transfer, amount: 400_000, amountUah: 400_000, type: "person_in" as const },
+      { ...transfer, type: "spend" as const, category: "cafe" },
+      { ...transfer, accountKind: "cash", manual: true },
+      { ...transfer, type: "obligation" as const, paymentName: "Аренда" },
+    ];
+    for (const tx of rows) {
+      const { unmount } = await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
+      await screen.findByText(TYPE_ROW);
+      expect(chip(MARK)).toBeNull();
+      await unmount();
+    }
+  });
+
+  it("a transfer the server does not take an exchange for fails calmly inside the window, the card untouched", async () => {
+    const api = fakeApi({
+      manualBalances: jest.fn(async () => [SOLANA]),
+      setExchange: jest.fn(async () => Promise.reject(new ApiError(422))),
+    });
+    const onSaved = jest.fn();
+    await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own" }} onClose={noop} onSaved={onSaved} />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: MARK }));
+    await fireEvent.press(await screen.findByRole("radio", { name: "Solana" }));
+    await fireEvent.changeText(screen.getByLabelText("Сколько пришло, $"), "100");
+    await fireEvent.press(screen.getByRole("button", { name: "Готово" }));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(screen.getByText("Что получили взамен?")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });

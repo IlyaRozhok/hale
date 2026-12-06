@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { TransactionDto } from "@hale/contracts";
 import { amountTone, cardTransferTitle, formatDollars, formatOriginal, formatRate, formatSignedMoney, formatSignedOriginal } from "../format";
+import { exchangeGiven, exchangeReceivedLine, exchangeTitle } from "../exchange";
 import { categoryName, type CategoryList, typeLabel } from "../labels";
 import { categoryIcon } from "../categoryIcon";
 import { Icon } from "./Icon";
@@ -43,13 +44,25 @@ export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, cate
   const tone = amountTone(tx.type, tx.amount);
   const icon = categoryIcon(tx, categories);
   const outside = markOutsideLimit && tx.inLimit === false;
-  const original = foreign ? (tx.amountUah !== null ? formatOriginal(tx.amount, tx.currency) : "курс неизвестен") : null;
+  // An exchanged transfer (task О1, the mockup of 5 December 2026): «Обмен · Solana» with the person under it, the
+  // amount given without a minus — the money did not leave — and what came under it. An older server sends no field.
+  const swapped = tx.exchangeTo ?? null;
+  const heading = swapped ? exchangeTitle(swapped) : title;
+  const under = swapped ? title : kind;
+  const figure = swapped ? exchangeGiven(tx) : main;
+  const came = swapped ? exchangeReceivedLine(swapped) : null;
+  // Under a given amount written in hryvnias the foreign original is the same amount again, without the minus.
+  const original = !foreign
+    ? null
+    : tx.amountUah === null
+      ? "курс неизвестен"
+      : formatOriginal(swapped ? Math.abs(tx.amount) : tx.amount, tx.currency);
   // Still processed by the bank (ЯМ2): no caption on the row, only a quieter amount; the card says what it means.
   // VoiceOver hears it, so the row's label is everything it shows and «в обработке» after it. An older server
   // without the field: not held.
   const held = tx.hold === true;
   const label = held
-    ? [title, kind, outside ? "не из лимита" : null, tx.needsLabel ? "Ждёт ответа" : null, main, original, exchange ? "свои" : null, "в обработке"]
+    ? [heading, under, outside ? "не из лимита" : null, tx.needsLabel ? "Ждёт ответа" : null, figure, original, came, exchange ? "свои" : null, "в обработке"]
         .filter((part) => part !== null)
         .join(", ")
     : undefined;
@@ -66,15 +79,16 @@ export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, cate
       <View testID="tx-line" style={[styles.line, !first && styles.divided]}>
         <View style={styles.left}>
           <Text style={styles.title} numberOfLines={1}>
-            {title}
+            {heading}
           </Text>
-          <Text style={styles.note}>{kind}</Text>
+          <Text style={styles.note}>{under}</Text>
           {outside ? <Text style={styles.outside}>не из лимита</Text> : null}
           {tx.needsLabel ? <Text style={styles.ask}>Ждёт ответа</Text> : null}
         </View>
         <View style={styles.right}>
-          <Text style={[styles.amount, { color: held ? color.fg.muted : TONES[tone] }]}>{main}</Text>
+          <Text style={[styles.amount, { color: held ? color.fg.muted : TONES[tone] }]}>{figure}</Text>
           {original !== null ? <Text style={styles.note}>{original}</Text> : null}
+          {came !== null ? <Text style={styles.came}>{came}</Text> : null}
           {exchange ? <Text style={styles.note}>свои</Text> : null}
         </View>
       </View>
@@ -102,6 +116,8 @@ const styles = StyleSheet.create({
   title: { ...type.body, color: color.fg.default },
   amount: { ...type.body, fontVariant: ["tabular-nums"] },
   note: { ...type.caption, color: color.list.secondary, fontVariant: ["tabular-nums"] },
+  // What came for an exchange: money in, so the one accent, as an income's amount.
+  came: { ...type.caption, color: color.accent.signal, fontVariant: ["tabular-nums"] },
   outside: { ...type.caption, color: color.fg.muted },
   ask: { ...type.label, color: color.fg.default },
 });
