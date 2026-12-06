@@ -17,7 +17,7 @@ function TodayHolder() {
   return null;
 }
 
-/** One loan entered by hand, "Друг": ₴5,000 from 1 Nov, nothing repaid. It leaves the list once changed. */
+/** One loan entered by hand, "Друг": 5 000 ₴ from 1 Nov, nothing repaid. It leaves the list once changed. */
 const oneLoan = (over: Parameters<typeof fakeApi>[0] = {}) => {
   let open = true;
   const gone = async () => {
@@ -137,11 +137,11 @@ describe("the loans list in Plan", () => {
     it("gives an open loan a return date, and Today is counted again", async () => {
       const api = dated(null);
       await show(api);
-      expect(screen.getByRole("button", { name: "Вернуть до, Друг, ₴5,000 от 1 ноя: не выбрана" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Вернуть до, Друг, 5\u00A0000\u00A0₴ от 1 ноя: не выбрана" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Убрать срок/ })).toBeNull();
-      await pickDate("Вернуть до, Друг, ₴5,000 от 1 ноя", "2026-11-20");
+      await pickDate("Вернуть до, Друг, 5\u00A0000\u00A0₴ от 1 ноя", "2026-11-20");
       await waitFor(() => expect(api.patchLoan).toHaveBeenCalledWith(7, { due_on: "2026-11-20" }));
-      expect(await screen.findByRole("button", { name: /^Вернуть до, Друг, ₴5,000 от 1 ноя: 20 ноября/ })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: /^Вернуть до, Друг, 5 000 ₴ от 1 ноя: 20 ноября/ })).toBeTruthy();
       await waitFor(() => expect(api.today).toHaveBeenCalledTimes(2));
     });
 
@@ -150,7 +150,7 @@ describe("the loans list in Plan", () => {
       await show(api);
       await fireEvent.press(screen.getByRole("button", { name: "Убрать срок: Друг" }));
       await waitFor(() => expect(api.patchLoan).toHaveBeenCalledWith(7, { due_on: null }));
-      expect(await screen.findByRole("button", { name: "Вернуть до, Друг, ₴5,000 от 1 ноя: не выбрана" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Вернуть до, Друг, 5\u00A0000\u00A0₴ от 1 ноя: не выбрана" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Убрать срок/ })).toBeNull();
     });
 
@@ -163,8 +163,8 @@ describe("the loans list in Plan", () => {
         ),
       });
       await show(api);
-      expect(screen.getByRole("button", { name: "Вернуть до, Друг, ₴5,000 от 1 ноя: не выбрана" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /^Вернуть до, Кредит до завтра, ₴2,000 от 2 ноя, осталось ₴1,500: 20 ноября/ })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Вернуть до, Друг, 5\u00A0000\u00A0₴ от 1 ноя: не выбрана" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Вернуть до, Кредит до завтра, 2 000 ₴ от 2 ноя, осталось 1 500 ₴: 20 ноября/ })).toBeTruthy();
       // The visible label stays short.
       expect(screen.getAllByText("Вернуть до")).toHaveLength(2);
     });
@@ -266,7 +266,7 @@ describe("the loans list in Plan", () => {
     const stats = { borrowed: 4_300_000, repaid: 4_300_000, serviceCost: 186_000, stillOpen: 0 };
     const gone = () => {
       for (const t of ["Взято", "Возвращено", "На обслуживание", "Открыто сейчас"]) expect(screen.queryByText(t)).toBeNull();
-      expect(screen.queryByText("₴43,000")).toBeNull();
+      expect(screen.queryByText("43\u00A0000\u00A0₴")).toBeNull();
     };
     const order = () => screen.getAllByText(/./).map((t) => t.props.children);
 
@@ -281,11 +281,11 @@ describe("the loans list in Plan", () => {
     it("tells what servicing cost once, at the very end of the unfolded history, and folds it back", async () => {
       await renderWith(<LoansSheet onClose={noop} />, fakeApi({ loanHistory: jest.fn(async () => loanHistoryFixture({ stats, repaid })) }));
       await fireEvent.press(await screen.findByRole("button", { name: "Погашенные, 2" }));
-      expect(screen.getByText("₴18,000 от 6 мар, погашен 14 авг, ещё ₴1,240 на обслуживание")).toBeTruthy();
-      expect(screen.getByText("На обслуживание ушло ₴1,860 за всё время.")).toBeTruthy();
+      expect(screen.getByText("18\u00A0000\u00A0₴ от 6 мар, погашен 14 авг, ещё 1\u00A0240\u00A0₴ на обслуживание")).toBeTruthy();
+      expect(screen.getByText("На обслуживание ушло 1\u00A0860\u00A0₴ за всё время.")).toBeTruthy();
       const texts = order();
-      expect(texts.indexOf("Мама")).toBeLessThan(texts.indexOf("На обслуживание ушло ₴1,860 за всё время."));
-      expect(texts.indexOf("Кредит в магазине")).toBeLessThan(texts.indexOf("На обслуживание ушло ₴1,860 за всё время."));
+      expect(texts.indexOf("Мама")).toBeLessThan(texts.indexOf("На обслуживание ушло 1\u00A0860\u00A0₴ за всё время."));
+      expect(texts.indexOf("Кредит в магазине")).toBeLessThan(texts.indexOf("На обслуживание ушло 1\u00A0860\u00A0₴ за всё время."));
       gone();
       await fireEvent.press(screen.getByRole("button", { name: "Свернуть погашенные" }));
       expect(screen.queryByText("Мама")).toBeNull();
@@ -307,7 +307,7 @@ describe("the loans list in Plan", () => {
       });
       await show(api);
       expect(screen.getByText("Открыто сейчас")).toBeTruthy();
-      expect(screen.getByText("₴8,000")).toBeTruthy();
+      expect(screen.getByText("8\u00A0000\u00A0₴")).toBeTruthy();
       for (const t of ["Взято", "Возвращено", "На обслуживание"]) expect(screen.queryByText(t)).toBeNull();
       const texts = order();
       expect(texts.indexOf("Открыто сейчас")).toBeLessThan(texts.indexOf("Открытые"));
@@ -331,8 +331,8 @@ describe("the loans list in Plan", () => {
         fakeApi({ loanHistory: jest.fn(async () => loanHistoryFixture({ stats: { ...stats, stillOpen: 500_000 }, open: [loanFixture()], old })) }),
       );
       expect(screen.getByText("Открыто сейчас")).toBeTruthy();
-      expect(screen.getAllByText("₴5,000")).toHaveLength(1);
-      expect(screen.queryByText("₴8,000")).toBeNull();
+      expect(screen.getAllByText("5\u00A0000\u00A0₴")).toHaveLength(1);
+      expect(screen.queryByText("8\u00A0000\u00A0₴")).toBeNull();
       expect(screen.queryByText("Открытых займов нет.")).toBeNull();
     });
   });

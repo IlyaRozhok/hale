@@ -4,7 +4,7 @@ import { tokens } from "@hale/tokens";
 import type { CashOperationKind, TransactionDto } from "@hale/contracts";
 import { exchangeRate } from "@hale/contracts/exchange";
 import { useAddCashOperation, useCash, useCategoryList, useDeleteCashOperation, usePatchCashOperation, useStartCash } from "../api/queries";
-import { formatDollars, formatMoney, kyivDate, parseBalance, parseHryvnias } from "../format";
+import { formatDollars, formatMoney, formatRate, kyivDate, parseBalance, parseHryvnias } from "../format";
 import { categoryIconOf } from "../categoryIcon";
 import { categoryChoices } from "../labels";
 import { CashStartForm } from "./CashStartForm";
@@ -52,7 +52,7 @@ type Props =
 
 /** What an exchange does, once both amounts are typed: the rate it came to, then where the money goes (task Б22). */
 const exchangeEffect = (cents: number, kopecks: number) =>
-  `Курс обмена ₴${exchangeRate(kopecks, cents).toFixed(2)} за $1. Binance уменьшится на ${formatDollars(cents)}, ` +
+  `Курс обмена ${formatRate(exchangeRate(kopecks, cents))} за ${formatDollars(100)}. Binance уменьшится на ${formatDollars(cents)}, ` +
   `наличных станет больше на ${formatMoney(kopecks)}. Это перевод между своими, не доход.`;
 
 /**
@@ -185,7 +185,7 @@ export function CashOperationSheet({ tx, mode, onClose }: Props) {
       {firstTime && (
         <View style={styles.start}>
           <Text style={styles.startTitle}>Сколько наличных сейчас?</Text>
-          <Field label="Наличные после этой траты" placeholder="₴0" value={pocket} onChangeText={setPocket} keyboardType="decimal-pad" />
+          <Field label="Наличные после этой траты" placeholder={formatMoney(0)} value={pocket} onChangeText={setPocket} keyboardType="decimal-pad" />
           <Text style={styles.caption}>Уже без этой траты. Спросим один раз.</Text>
           <Text style={styles.caption}>С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.</Text>
         </View>

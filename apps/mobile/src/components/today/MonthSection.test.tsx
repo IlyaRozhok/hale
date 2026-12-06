@@ -15,7 +15,7 @@ const { color } = tokens;
 const flat = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 const strip = (key: string) => screen.getByTestId(`month-strip-${key}`);
 const KEYS = ["groceries", "cafe", "transport", "subscriptions", "rest"];
-const LABEL = "Ноябрь. Потрачено ₴18,220. Продукты, ₴8,800. Кафе и рестораны, ₴3,200.";
+const LABEL = "Ноябрь. Потрачено 18\u00A0220\u00A0₴. Продукты, 8\u00A0800\u00A0₴. Кафе и рестораны, 3\u00A0200\u00A0₴.";
 
 describe("MonthSection (ЧЛ7, Н1б)", () => {
   it("is not drawn while «Итоги» load, after a failed request, from an older server and in a month with no spending", async () => {
@@ -30,7 +30,7 @@ describe("MonthSection (ЧЛ7, Н1б)", () => {
 
   it("one figure — the month's sum, as «Итоги» show it — with the quiet «₴» and the caption «потрачено»; no card", async () => {
     await render(<MonthSection insights={insightsFixture()} categories={null} />);
-    const sum = screen.getByText("₴18,220");
+    const sum = screen.getByText("18\u00A0220\u00A0₴");
     expect(flat(sum)).toMatchObject({ color: color.fg.default, fontVariant: ["tabular-nums"] });
     expect(flat(within(sum).getByText("₴"))).toMatchObject({ color: color.fg.subtle });
     expect(flat(screen.getByText("потрачено")).color).toBe(color.fg.muted);
@@ -52,7 +52,7 @@ describe("MonthSection (ЧЛ7, Н1б)", () => {
     expect(screen.queryByTestId("icon-chevron")).toBeNull();
     expect(screen.queryByText(/Нажмите/)).toBeNull();
     // Six texts and no more: the figure (with its sign inside), the caption, two names, two sums.
-    expect(screen.getAllByText(/./).map((t) => t.props.children)).toEqual([expect.anything(), "потрачено", "Продукты", "₴8,800", "Кафе и рестораны", "₴3,200"]);
+    expect(screen.getAllByText(/./).map((t) => t.props.children)).toEqual([expect.anything(), "потрачено", "Продукты", "8\u00A0800\u00A0₴", "Кафе и рестораны", "3\u00A0200\u00A0₴"]);
   });
 
   it("one bar of the four largest categories and «Остальное»: sage steps from bright to dark, widths by the sums", async () => {
@@ -71,7 +71,7 @@ describe("MonthSection (ЧЛ7, Н1б)", () => {
     await render(<MonthSection insights={insightsFixture()} categories={null} />);
     expect(screen.getAllByTestId(/^month-row-/)).toHaveLength(2);
     const names = ["Продукты", "Кафе и рестораны"];
-    const sums = ["₴8,800", "₴3,200"];
+    const sums = ["8\u00A0800\u00A0₴", "3\u00A0200\u00A0₴"];
     ["groceries", "cafe"].forEach((key, i) => {
       const row = within(screen.getByTestId(`month-row-${key}`));
       expect(row.getByText(names[i]!).props.numberOfLines).toBe(1);
@@ -110,7 +110,7 @@ describe("MonthSection (ЧЛ7, Н1б)", () => {
     expect(panel.props.accessibilityHint).toBe("Открывает итоги");
     expect(screen.getAllByRole("button")).toHaveLength(1);
     // A touch anywhere in it — the figure, the bar, a row — is the one touch.
-    await fireEvent.press(screen.getByText("₴18,220"));
+    await fireEvent.press(screen.getByText("18\u00A0220\u00A0₴"));
     await fireEvent.press(strip("rest"));
     await fireEvent.press(screen.getByText("Кафе и рестораны"));
     expect(onOpenInsights).toHaveBeenCalledTimes(3);
@@ -150,7 +150,7 @@ describe("MonthSection, the entrance (ЧЛ8)", () => {
   it("without an entrance key the sum and the bar are simply there and nothing is animated", async () => {
     await render(<MonthSection insights={insightsFixture()} categories={null} />);
     expect(screen.queryByTestId("month-count")).toBeNull();
-    expect(flat(screen.getByText("₴18,220")).color).toBe(color.fg.default);
+    expect(flat(screen.getByText("18\u00A0220\u00A0₴")).color).toBe(color.fg.default);
     expect(shift(bar())).toBe(0);
     expect(motion.asked()).toEqual([]);
     await passTime(2000);
@@ -160,22 +160,22 @@ describe("MonthSection, the entrance (ЧЛ8)", () => {
   it("with a key the sum counts up from zero over its own place for 0.9 s and ends as the sum itself", async () => {
     await render(<MonthSection insights={insightsFixture()} categories={null} entrance={1} />);
     // The sum keeps its place from the first frame, with clear ink; the count is drawn over it and is not in the flow.
-    expect(flat(screen.getByText("₴18,220")).color).toBe("transparent");
+    expect(flat(screen.getByText("18\u00A0220\u00A0₴")).color).toBe("transparent");
     const count = () => screen.getByTestId("month-count");
-    expect(count()).toHaveTextContent("₴0");
+    expect(count()).toHaveTextContent("0\u00A0₴");
     expect(flat(count())).toMatchObject({ position: "absolute", left: 0, top: 0, color: color.fg.default });
-    expect(flat(count()).fontSize).toBe(flat(screen.getByText("₴18,220")).fontSize);
+    expect(flat(count()).fontSize).toBe(flat(screen.getByText("18\u00A0220\u00A0₴")).fontSize);
     // VoiceOver has the sum itself all the while, never a figure on the way.
     expect(screen.getByLabelText(LABEL)).toBeTruthy();
     await passTime(450);
     // On the way: a whole figure below the sum, in the money's own format.
-    expect(count()).toHaveTextContent(/^₴1\d,\d{3}$/);
+    expect(count()).toHaveTextContent(/^1\d \d{3} ₴$/);
     expect(screen.getByLabelText(LABEL)).toBeTruthy();
     await passTime(430);
     expect(screen.queryByTestId("month-count")).not.toBeNull();
     await passTime(40);
     expect(screen.queryByTestId("month-count")).toBeNull();
-    expect(flat(screen.getByText("₴18,220")).color).toBe(color.fg.default);
+    expect(flat(screen.getByText("18\u00A0220\u00A0₴")).color).toBe(color.fg.default);
     expect(screen.getByLabelText(LABEL)).toBeTruthy();
   });
 
@@ -186,7 +186,7 @@ describe("MonthSection, the entrance (ЧЛ8)", () => {
     const before = { drawn: drawn(), nodes: interpolate.mock.calls.length };
     // The figure moves on with the frames...
     await passTime(300);
-    expect(screen.getByTestId("month-count")).toHaveTextContent(/^₴1\d,\d{3}$/);
+    expect(screen.getByTestId("month-count")).toHaveTextContent(/^1\d \d{3} ₴$/);
     await passTime(300);
     await passTime(400);
     expect(screen.queryByTestId("month-count")).toBeNull();

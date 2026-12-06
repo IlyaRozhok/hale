@@ -17,7 +17,7 @@ const NOTE = "Ответ относится ко всем переводам э�
 describe("RecipientLabelSheet: three answers and «Другое»", () => {
   it("shows three answers with what each does to the limit; the other four are hidden", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByText("Олена К. · 3 перевода, ₴4,500");
+    await screen.findByText("Олена К. · 3 перевода, 4\u00A0500\u00A0₴");
     for (const name of FREQUENT) expect(answer(name)).toBeTruthy();
     for (const name of OTHER) expect(answer(name)).toBeNull();
     expect(screen.getByText("Считается в дневном лимите. Платёж из плана лимит не тратит")).toBeTruthy();
@@ -66,7 +66,7 @@ describe("RecipientLabelSheet: three answers and «Другое»", () => {
 describe("RecipientLabelSheet: who and how much", () => {
   it("puts the name and the total on one line under the title, without the old two lines", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent() }));
-    expect(await screen.findByText("Олена К. · 3 перевода, ₴4,500")).toBeTruthy();
+    expect(await screen.findByText("Олена К. · 3 перевода, 4\u00A0500\u00A0₴")).toBeTruthy();
     expect(screen.queryByText(/^Переводов:/)).toBeNull();
     expect(screen.queryByText(/последний/)).toBeNull();
     expect(screen.queryByText("Олена К.")).toBeNull();
@@ -74,7 +74,7 @@ describe("RecipientLabelSheet: who and how much", () => {
 
   it("the word after the count follows the number", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Иван" onClose={noop} />, fakeApi({ recipient: sent({ count: 1, total: 50_000 }) }));
-    expect(await screen.findByText("Иван · 1 перевод, ₴500")).toBeTruthy();
+    expect(await screen.findByText("Иван · 1 перевод, 500\u00A0₴")).toBeTruthy();
   });
 
   it("shows the name alone while the totals are not there, and can be answered", async () => {
@@ -91,7 +91,7 @@ describe("RecipientLabelSheet: who and how much", () => {
 
   it("says once, under the answers, that the answer is for every transfer", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByText("Олена К. · 3 перевода, ₴4,500");
+    await screen.findByText("Олена К. · 3 перевода, 4\u00A0500\u00A0₴");
     expect(screen.getAllByText(NOTE)).toHaveLength(1);
     const texts = screen.getAllByText(/./).map((t) => t.props.children as unknown);
     expect(texts.indexOf("Другое")).toBeGreaterThan(-1);

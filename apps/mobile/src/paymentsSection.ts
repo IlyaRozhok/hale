@@ -28,10 +28,10 @@ export interface PaymentRow {
 export interface PaymentsSection {
   /** The sum of every payment of the stretch, not only the rows, in kopecks: the figure of the «Платежи» tab (Н1б). */
   total: number;
-  /** «3 до дохода · ₴21,800», over every payment of the stretch, not only the rows: what VoiceOver is told. */
+  /** «3 до дохода · 21 800 ₴», over every payment of the stretch, not only the rows: what VoiceOver is told. */
   caption: string;
   rows: PaymentRow[];
-  /** «Ещё 2 · ₴3,500»: the payments that are not rows; null when all of them are. */
+  /** «Ещё 2 · 3 500 ₴»: the payments that are not rows; null when all of them are. */
   more: { text: string } | null;
 }
 

@@ -10,7 +10,7 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
   it("a section's card is one step above the screen, rounder, with no line around it", async () => {
     await render(
       <PlanSection title="Счета">
-        <ListRow key="a" icon="cash" label="Наличные" value="₴15,600" />
+        <ListRow key="a" icon="cash" label="Наличные" value={"15\u00A0600\u00A0₴"} />
       </PlanSection>,
     );
     const card = flat(screen.getByTestId("plan-card"));
@@ -21,7 +21,7 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
   });
 
   it("draws the icon as a bare glyph, with no square behind it", async () => {
-    await render(<ListRow icon="cash" label="Наличные" value="₴15,600" onPress={() => {}} />);
+    await render(<ListRow icon="cash" label="Наличные" value={"15\u00A0600\u00A0₴"} onPress={() => {}} />);
     const icon = flat(screen.getByTestId("row-icon"));
     expect(icon.backgroundColor).toBeUndefined();
     expect(icon.borderRadius).toBeUndefined();
@@ -30,20 +30,20 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
   it("puts the value in a softer grey than the name, and a count quieter still", async () => {
     await render(
       <ListRows>
-        <ListRow key="a" icon="cash" label="Наличные" value="₴15,600" />
+        <ListRow key="a" icon="cash" label="Наличные" value={"15\u00A0600\u00A0₴"} />
         <ListRow key="b" icon="arrowDown" label="Доходы" value="2" quiet />
       </ListRows>,
     );
     expect(flat(screen.getByText("Наличные")).color).toBe(color.fg.default);
-    expect(flat(screen.getByText("₴15,600")).color).toBe(color.list.value);
+    expect(flat(screen.getByText("15\u00A0600\u00A0₴")).color).toBe(color.list.value);
     expect(flat(screen.getByText("2")).color).toBe(color.list.secondary);
   });
 
   it("starts the hairline between rows at the text, after the icon, not at the card's edge", async () => {
     await render(
       <ListRows>
-        <ListRow key="a" icon="cash" label="Наличные" value="₴15,600" />
-        <ListRow key="b" icon="card" label="Чёрная карта" value="₴1,700" />
+        <ListRow key="a" icon="cash" label="Наличные" value={"15\u00A0600\u00A0₴"} />
+        <ListRow key="b" icon="card" label="Чёрная карта" value={"1\u00A0700\u00A0₴"} />
       </ListRows>,
     );
     const [first, second] = screen.getAllByTestId("row-line");
@@ -56,8 +56,8 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
   it("writes the date of «До дохода» on one line, «6 дек», in a column at least 56pt wide, tabular figures", async () => {
     await render(
       <ListRows>
-        <DateRow key="a" date="2026-12-06" label="Квартплата" value="−₴8,000" />
-        <DateRow key="b" date="2026-12-15" label="Доход" value="+₴60,000" income />
+        <DateRow key="a" date="2026-12-06" label="Квартплата" value={"−8\u00A0000\u00A0₴"} />
+        <DateRow key="b" date="2026-12-15" label="Доход" value={"+60\u00A0000\u00A0₴"} income />
       </ListRows>,
     );
     const date = screen.getByText("6 дек");
@@ -67,15 +67,15 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
     expect(flat(screen.getByTestId("date-column-2026-12-06")).width).toBeUndefined();
     expect(screen.queryByText("6")).toBeNull();
     expect(screen.queryByText("дек")).toBeNull();
-    expect(flat(screen.getByText("+₴60,000")).color).toBe(color.money.income);
-    expect(screen.getByLabelText("6 декабря, Квартплата, −₴8,000")).toBeTruthy();
+    expect(flat(screen.getByText("+60\u00A0000\u00A0₴")).color).toBe(color.money.income);
+    expect(screen.getByLabelText("6 декабря, Квартплата, −8\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("runs the hairline of the date rows from the card's left padding, across the date", async () => {
     await render(
       <ListRows>
-        <DateRow key="a" date="2026-12-06" label="Квартплата" value="−₴8,000" />
-        <DateRow key="b" date="2026-12-12" label="Рассрочка" value="−₴2,400" />
+        <DateRow key="a" date="2026-12-06" label="Квартплата" value={"−8\u00A0000\u00A0₴"} />
+        <DateRow key="b" date="2026-12-12" label="Рассрочка" value={"−2\u00A0400\u00A0₴"} />
       </ListRows>,
     );
     const [first, second] = screen.getAllByTestId("date-row");

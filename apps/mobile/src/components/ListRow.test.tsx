@@ -9,8 +9,8 @@ const flat = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.p
 describe("ListRow and InsetList, soft graphite (variant «Б»)", () => {
   const rows = () => (
     <InsetList testID="list">
-      <ListRow testID="r1" iconTestID="i1" icon="cart" title="Еда" amount="₴4,200" accessibilityLabel="Еда" first onPress={() => {}} />
-      <ListRow testID="r2" iconTestID="i2" icon="coffee" title="Кафе" amount="₴1,100" accessibilityLabel="Кафе" first={false} onPress={() => {}} />
+      <ListRow testID="r1" iconTestID="i1" icon="cart" title="Еда" amount={"4\u00A0200\u00A0₴"} accessibilityLabel="Еда" first onPress={() => {}} />
+      <ListRow testID="r2" iconTestID="i2" icon="coffee" title="Кафе" amount={"1\u00A0100\u00A0₴"} accessibilityLabel="Кафе" first={false} onPress={() => {}} />
     </InsetList>
   );
 
@@ -36,6 +36,6 @@ describe("ListRow and InsetList, soft graphite (variant «Б»)", () => {
     const [first, second] = screen.getAllByTestId("row-line");
     expect(flat(first!).borderTopWidth ?? 0).toBe(0);
     expect(flat(second!)).toMatchObject({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.card.edge });
-    expect(flat(screen.getByText("₴4,200")).color).toBe(color.list.value);
+    expect(flat(screen.getByText("4\u00A0200\u00A0₴")).color).toBe(color.list.value);
   });
 });

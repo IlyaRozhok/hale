@@ -1,5 +1,5 @@
 import { addDays, kyivDate } from "../domain/money";
-import { shortDate } from "../domain/text-format";
+import { formatMoney as money, shortDate } from "../domain/text-format";
 import { KYIV_TZ } from "../time/clock";
 
 export type NotificationKind = "tax" | "over_limit" | "bad_case" | "usdc" | "income_date" | "sync_broken";
@@ -52,15 +52,6 @@ const kyivHourFormat = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 const kyivHour = (d: Date): number => Number(kyivHourFormat.format(d));
-
-const group = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-const SYMBOL: Record<string, string> = { UAH: "₴", USD: "$", EUR: "€" };
-/** Kopecks as "₴12 345" (whole units). */
-function money(minor: number, currency = "UAH"): string {
-  const sym = SYMBOL[currency];
-  const v = group(minor / 100);
-  return sym ? `${sym}${v}` : `${v} ${currency}`;
-}
 
 function taxNotifications(t: TaxPayment, date: string, hour: number, sent: ReadonlySet<string>): Notification[] {
   if (t.paid || hour < REMINDER_HOUR) return [];

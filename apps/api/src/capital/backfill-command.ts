@@ -1,4 +1,5 @@
 import type { CarriedPart } from "../domain/capital-history";
+import { formatMoney as uah } from "../domain/text-format";
 import type { BackfillOptions, BackfillReport } from "./capital-backfill.service";
 
 // The words of the owner's backfill command (task К2): its arguments and what it prints. The owner reads the output,
@@ -26,10 +27,6 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillOptions | nu
   return out;
 }
 
-const uah = (kopecks: number): string => {
-  const whole = Math.round(Math.abs(kopecks) / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${kopecks < 0 && whole !== "0" ? "−" : ""}₴${whole}`;
-};
 
 const CARRIED: Record<CarriedPart, string> = {
   binance: "Binance и свои ручные счета",

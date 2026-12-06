@@ -200,7 +200,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       await renderWith(<AddSheet onClose={noop} />, api);
       await press("Оплатил платёж");
       const rows = await screen.findAllByRole("button", { name: /Квартплата|Интернет/ });
-      expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(["Квартплата, 6 дек, ₴17,000", "Интернет, 10 дек, ₴300"]);
+      expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(["Квартплата, 6 дек, 17\u00A0000\u00A0₴", "Интернет, 10 дек, 300\u00A0₴"]);
       await press(/^Интернет/);
       await press("Оплачено");
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(2));

@@ -7,6 +7,7 @@ import {
   daysToIncomeLabel,
   firstCapital,
   formatDollars,
+  formatSignedDollars,
   formatSignedMoney,
   formatSignedOriginal,
   goalPercent,
@@ -15,27 +16,90 @@ import {
   toMonth,
   dueWords,
   inDaysText,
-  dueLabel, formatMoney, formatOriginal, kyivDate, kyivDateTime, formatStamp, formatUsd, isIsoDate, parseBalance, parseHryvnias, shiftDate, shortDate, taxQuarterOfDue,
+  dueLabel, formatMoney, formatRate, moneyParts, readsAboveZero, readsBelowZero, formatOriginal, kyivDate, kyivDateTime, formatStamp, formatUsd, isIsoDate, parseBalance, parseHryvnias, shiftDate, shortDate, taxQuarterOfDue,
 } from "./format";
 
-describe("formatMoney", () => {
-  it("groups thousands with commas and rounds to whole hryvnias", () => {
-    expect(formatMoney(1032500)).toBe("₴10,325");
-    expect(formatMoney(100)).toBe("₴1");
-    expect(formatMoney(0)).toBe("₴0");
-    expect(formatMoney(123456789)).toBe("₴1,234,568");
+describe("formatMoney (Ф1: the number, a space between thousands, the sign after it)", () => {
+  it("writes whole hryvnias, thousands apart, then the sign", () => {
+    expect(formatMoney(0)).toBe("0\u00A0₴");
+    expect(formatMoney(99_900)).toBe("999\u00A0₴");
+    expect(formatMoney(100_000)).toBe("1\u00A0000\u00A0₴");
+    expect(formatMoney(124_000)).toBe("1\u00A0240\u00A0₴");
+    expect(formatMoney(1_234_500)).toBe("12\u00A0345\u00A0₴");
+    expect(formatMoney(21_240_000)).toBe("212\u00A0400\u00A0₴");
+    expect(formatMoney(100_000_000)).toBe("1\u00A0000\u00A0000\u00A0₴");
   });
 
-  it("uses a real minus sign for negatives and never prints -₴0", () => {
-    expect(formatMoney(-1197000)).toBe("−₴11,970");
-    expect(formatMoney(-20)).toBe("₴0");
+  it("rounds kopecks to whole hryvnias, as before", () => {
+    expect(formatMoney(1032500)).toBe("10\u00A0325\u00A0₴");
+    expect(formatMoney(100)).toBe("1\u00A0₴");
+    expect(formatMoney(123456789)).toBe("1\u00A0234\u00A0568\u00A0₴");
+    expect(formatMoney(49)).toBe("0\u00A0₴");
+    expect(formatMoney(50)).toBe("1\u00A0₴");
+    expect(formatMoney(99_950)).toBe("1\u00A0000\u00A0₴");
+  });
+
+  it("puts a real minus before the number and never writes a minus at zero", () => {
+    expect(formatMoney(-1197000)).toBe("−11\u00A0970\u00A0₴");
+    expect(formatMoney(-141_000)).toBe("−1\u00A0410\u00A0₴");
+    expect(formatMoney(-20)).toBe("0\u00A0₴");
+    expect(formatMoney(-141_000).codePointAt(0)).toBe(0x2212);
+  });
+
+  it("every space in an amount is a no-break space (U+00A0), so an amount is never split over two lines", () => {
+    const codes = [...formatMoney(-123_456_700)].map((c) => c.codePointAt(0));
+    expect(codes).toEqual([0x2212, 0x31, 0xa0, 0x32, 0x33, 0x34, 0xa0, 0x35, 0x36, 0x37, 0xa0, 0x20b4]);
+    for (const text of [formatSignedMoney(820_000), formatDollars(210_000), formatOriginal(-100_050, "PLN"), formatOriginal(210_000, "USDC"), formatRate(41.5)]) {
+      expect(text).not.toMatch(/[ \u202F\u2009]/);
+      expect(text).toContain("\u00A0");
+    }
+  });
+});
+
+describe("moneyParts (the big figures draw the sign apart, after the number)", () => {
+  it("gives the number with its minus, and the sign; together they are formatMoney", () => {
+    expect(moneyParts(21_240_000)).toEqual({ number: "212\u00A0400", sign: "₴" });
+    expect(moneyParts(-141_000)).toEqual({ number: "−1\u00A0410", sign: "₴" });
+    expect(moneyParts(0)).toEqual({ number: "0", sign: "₴" });
+    for (const kopecks of [0, 50, -20, 99_950, -1_197_000, 123_456_789]) {
+      const { number, sign } = moneyParts(kopecks);
+      expect(`${number}\u00A0${sign}`).toBe(formatMoney(kopecks));
+    }
+  });
+});
+
+describe("readsBelowZero, readsAboveZero (nothing looks inside a written amount)", () => {
+  it("say whether the written amount carries a minus or a plus", () => {
+    expect(readsBelowZero(-141_000)).toBe(true);
+    expect(readsBelowZero(-50)).toBe(true);
+    expect(readsBelowZero(-49)).toBe(false);
+    expect(readsBelowZero(0)).toBe(false);
+    expect(readsBelowZero(100)).toBe(false);
+    expect(readsAboveZero(820_000)).toBe(true);
+    expect(readsAboveZero(50)).toBe(true);
+    expect(readsAboveZero(49)).toBe(false);
+    expect(readsAboveZero(0)).toBe(false);
+    expect(readsAboveZero(-100)).toBe(false);
+    for (const kopecks of [-141_000, -50, -49, 0, 49, 50, 820_000]) {
+      expect(formatMoney(kopecks).startsWith("−")).toBe(readsBelowZero(kopecks));
+      expect(formatSignedMoney(kopecks).startsWith("+")).toBe(readsAboveZero(kopecks));
+    }
+  });
+});
+
+describe("formatRate", () => {
+  it("writes hryvnias for one dollar to two decimals, with a decimal comma", () => {
+    expect(formatRate(41.5)).toBe("41,50\u00A0₴");
+    expect(formatRate(46.736)).toBe("46,74\u00A0₴");
+    expect(formatRate(1234.5)).toBe("1\u00A0234,50\u00A0₴");
   });
 });
 
 describe("formatUsd", () => {
   it("converts kopecks to dollars at the UAH-per-USD rate", () => {
-    expect(formatUsd(1032500, 41.25)).toBe("$250");
-    expect(formatUsd(-1650000, 41.25)).toBe("−$400");
+    expect(formatUsd(1032500, 41.25)).toBe("250\u00A0$");
+    expect(formatUsd(-1650000, 41.25)).toBe("−400\u00A0$");
+    expect(formatUsd(8_662_500, 41.25)).toBe("2\u00A0100\u00A0$");
   });
 
   it("is null when no rate is known", () => {
@@ -150,7 +214,7 @@ describe("kyivDateTime on an engine that will not give the Kyiv clock (ЯВ5а)"
   it("loads the module when the formatter cannot be created, and makes none until the first call", async () => {
     const { format, spy } = await loadWith(refuse);
     expect(spy).not.toHaveBeenCalled();
-    expect(format.formatMoney(1032500)).toBe("₴10,325");
+    expect(format.formatMoney(1032500)).toBe("10\u00A0325\u00A0₴");
   });
 
   it("writes the time by the device clock when the formatter cannot be created, and asks for it once", async () => {
@@ -235,16 +299,19 @@ describe("parseBalance", () => {
 
 describe("formatOriginal", () => {
   it("shows the account currency with cents, a real minus, and symbols for the usual ones", () => {
-    expect(formatOriginal(2550, "EUR")).toBe("€25.50");
-    expect(formatOriginal(-100050, "PLN")).toBe("−1,000.50 PLN");
-    expect(formatOriginal(-1005, "USD")).toBe("−$10.05");
+    expect(formatOriginal(2550, "EUR")).toBe("25,50\u00A0€");
+    expect(formatOriginal(-100050, "PLN")).toBe("−1\u00A0000,50\u00A0PLN");
+    expect(formatOriginal(-1005, "USD")).toBe("−10,05\u00A0$");
   });
 
   it("drops the cents only when there are none (Я3)", () => {
-    expect(formatOriginal(-1000, "USD")).toBe("−$10");
-    expect(formatOriginal(270_000, "USD")).toBe("$2,700");
-    expect(formatOriginal(-100000, "PLN")).toBe("−1,000 PLN");
-    expect(formatOriginal(0, "EUR")).toBe("€0");
+    expect(formatOriginal(-1000, "USD")).toBe("−10\u00A0$");
+    expect(formatOriginal(270_000, "USD")).toBe("2\u00A0700\u00A0$");
+    expect(formatOriginal(-100000, "PLN")).toBe("−1\u00A0000\u00A0PLN");
+    expect(formatOriginal(0, "EUR")).toBe("0\u00A0€");
+    expect(formatOriginal(10_000, "EUR")).toBe("100\u00A0€");
+    expect(formatOriginal(210_000, "USDC")).toBe("2\u00A0100\u00A0USDC");
+    expect(formatOriginal(124_000, "UAH")).toBe("1\u00A0240\u00A0₴");
   });
 });
 
@@ -296,12 +363,18 @@ describe("isIsoDate", () => {
 
 describe("signed money", () => {
   it("adds a plus to incoming amounts and keeps a real minus on outgoing", () => {
-    expect(formatSignedMoney(1032500)).toBe("+₴10,325");
-    expect(formatSignedMoney(-8500)).toBe("−₴85");
-    expect(formatSignedMoney(0)).toBe("₴0");
-    expect(formatSignedMoney(40)).toBe("₴0");
-    expect(formatSignedOriginal(1000, "USD")).toBe("+$10");
-    expect(formatSignedOriginal(-1050, "USD")).toBe("−$10.50");
+    expect(formatSignedMoney(1032500)).toBe("+10\u00A0325\u00A0₴");
+    expect(formatSignedMoney(820_000)).toBe("+8\u00A0200\u00A0₴");
+    expect(formatSignedMoney(-8500)).toBe("−85\u00A0₴");
+    expect(formatSignedMoney(-141_000)).toBe("−1\u00A0410\u00A0₴");
+    expect(formatSignedMoney(0)).toBe("0\u00A0₴");
+    expect(formatSignedMoney(40)).toBe("0\u00A0₴");
+    expect(formatSignedOriginal(1000, "USD")).toBe("+10\u00A0$");
+    expect(formatSignedOriginal(-1050, "USD")).toBe("−10,50\u00A0$");
+    expect(formatSignedOriginal(0, "USD")).toBe("0\u00A0$");
+    expect(formatSignedDollars(210_000)).toBe("+2\u00A0100\u00A0$");
+    expect(formatSignedDollars(-210_000)).toBe("−2\u00A0100\u00A0$");
+    expect(formatSignedDollars(0)).toBe("0\u00A0$");
   });
 });
 
@@ -339,8 +412,11 @@ describe("goal progress", () => {
     expect(goalPercent(100, 0)).toBe(0);
   });
   it("formats whole dollars from cents", () => {
-    expect(formatDollars(50000)).toBe("$500");
-    expect(formatDollars(1000000)).toBe("$10,000");
+    expect(formatDollars(50000)).toBe("500\u00A0$");
+    expect(formatDollars(1000000)).toBe("10\u00A0000\u00A0$");
+    expect(formatDollars(210_000)).toBe("2\u00A0100\u00A0$");
+    expect(formatDollars(-210_000)).toBe("−2\u00A0100\u00A0$");
+    expect(formatDollars(100)).toBe("1\u00A0$");
   });
 });
 

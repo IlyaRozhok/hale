@@ -93,7 +93,7 @@ export function goalMoney(minor: number, currency: string | undefined): string {
   return formatOriginal(Math.round(minor / 100) * 100, currency);
 }
 
-/** The line under a goal: «$1,200 из $5,000», and «· на Binance» when it is kept in a place (ЯМ5). */
+/** The line under a goal: «1 200 $ из 5 000 $», and «· на Binance» when it is kept in a place (ЯМ5). */
 export function goalDetail(goal: GoalDto): string {
   const of = `${goalMoney(goal.saved_cents, goal.currency)} из ${goalMoney(goal.target_cents, goal.currency)}`;
   return goal.place ? `${of} · на ${goal.place.name}` : of;

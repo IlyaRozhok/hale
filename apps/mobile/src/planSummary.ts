@@ -1,10 +1,13 @@
 // What the Plan screen's lines say, from the same rows its windows list. No native imports: runs in node tests.
 import type { ExpectedIncomeDto, IncomeAccount, IncomeEventDto, OwnMoneyItemDto, RecurringDto, ScheduledPaymentDto } from "@hale/contracts";
-import { formatDollars, formatMoney } from "./format";
+import { formatDollars, formatMoney, formatSignedDollars, formatSignedMoney } from "./format";
 import { placeName } from "./ownMoney";
 
 /** An amount in its own currency, whole units: the lines are a summary. */
 export const moneyIn = (minor: number, currency: string): string => (currency === "USD" ? formatDollars(minor) : formatMoney(minor));
+
+/** The same with a plus before the number, for money coming in: «+65 000 ₴». */
+export const signedMoneyIn = (minor: number, currency: string): string => (currency === "USD" ? formatSignedDollars(minor) : formatSignedMoney(minor));
 
 const unpaid = (payments: readonly ScheduledPaymentDto[], kind: ScheduledPaymentDto["kind"]) =>
   payments.filter((p) => p.kind === kind && p.paid_at === null).sort((a, b) => a.due_on.localeCompare(b.due_on));

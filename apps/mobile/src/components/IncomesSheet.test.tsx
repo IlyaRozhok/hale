@@ -40,8 +40,8 @@ const cryptoSwitch = () => screen.getByLabelText("Приходит в крипт
 describe("IncomesSheet, a list of named incomes (Д3б, variant А)", () => {
   it("shows each income as a row with its amount, when and where, and no footnote under the list", async () => {
     await renderWith(<IncomesSheet onClose={noop} />, api());
-    expect(await screen.findByText("$5,000 · 1–5 числа · на счёт ФОП")).toBeTruthy();
-    expect(await screen.findByText("$1,200 · 20-го · на Binance")).toBeTruthy();
+    expect(await screen.findByText("5\u00A0000\u00A0$ · 1–5 числа · на счёт ФОП")).toBeTruthy();
+    expect(await screen.findByText("1\u00A0200\u00A0$ · 20-го · на Binance")).toBeTruthy();
     expect(screen.queryByText(/Следующий —/)).toBeNull();
     expect(screen.getByRole("button", { name: "Новый доход" })).toBeTruthy();
     // The list is quiet: no «Изменить» under every row, the row itself opens the form.
@@ -182,7 +182,7 @@ describe("IncomesSheet with a server older than Д3а", () => {
   it("shows the old titles and the old form, and sends only the old fields", async () => {
     const fake = fakeApi({ expectedIncomes: jest.fn(async () => [old]) });
     await renderWith(<IncomesSheet onClose={noop} />, fake);
-    expect(await screen.findByText("$5,000 · 1–5 числа")).toBeTruthy();
+    expect(await screen.findByText("5\u00A0000\u00A0$ · 1–5 числа")).toBeTruthy();
     await press("ФОП");
     expect(screen.queryByLabelText("Название")).toBeNull();
     expect(screen.queryByRole("radio", { name: "Два раза в месяц" })).toBeNull();

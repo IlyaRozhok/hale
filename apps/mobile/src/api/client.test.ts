@@ -45,7 +45,7 @@ describe("api client", () => {
     await api.deleteManualBalance(8);
     const calls = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(([url, init]) => [init.method, url.replace("https://api.example.test", ""), init.body]);
     expect(calls).toEqual([
-      ["POST", "/plan/incomes/12/confirm", undefined], // «Да, $2,700»: no body, as an older app sends it
+      ["POST", "/plan/incomes/12/confirm", undefined], // «Да, 2 700 $»: no body, as an older app sends it
       ["POST", "/plan/incomes/12/confirm", JSON.stringify({ amount: 260_000 })],
       ["POST", "/plan/incomes/12/match-transaction", JSON.stringify({ transactionId: 34 })],
       ["POST", "/plan/transactions/34/not-usdc", undefined],

@@ -31,12 +31,12 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
   it("one figure — the sum of every payment before the income — with the caption «до дохода»; no header of its own, no card", async () => {
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} />);
     const figure = within(screen.getByTestId("panel-figure"));
-    expect(flat(figure.getByText("₴21,800"))).toMatchObject({ color: color.fg.default, fontVariant: ["tabular-nums"] });
+    expect(flat(figure.getByText("21\u00A0800\u00A0₴"))).toMatchObject({ color: color.fg.default, fontVariant: ["tabular-nums"] });
     expect(flat(figure.getByText("до дохода")).color).toBe(color.fg.muted);
     // The tab above names the section; the count of payments is not written, VoiceOver is told it.
     expect(screen.queryByText("Платежи")).toBeNull();
     expect(screen.queryByText(/\d до дохода/)).toBeNull();
-    expect(screen.getByRole("header", { name: "Платежи, 3 до дохода · ₴21,800" })).toBe(screen.getByTestId("panel-figure"));
+    expect(screen.getByRole("header", { name: "Платежи, 3 до дохода · 21\u00A0800\u00A0₴" })).toBe(screen.getByTestId("panel-figure"));
     // It follows the tab row at the screen's own gap.
     const section = flat(screen.getByTestId("payments-section"));
     expect(section.marginTop).toBeUndefined();
@@ -45,8 +45,8 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
 
   it("the figure counts every payment, not only the rows", async () => {
     await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} />);
-    expect(within(screen.getByTestId("panel-figure")).getByText("₴25,300")).toBeTruthy();
-    expect(screen.getByLabelText("Платежи, 5 до дохода · ₴25,300")).toBeTruthy();
+    expect(within(screen.getByTestId("panel-figure")).getByText("25\u00A0300\u00A0₴")).toBeTruthy();
+    expect(screen.getByLabelText("Платежи, 5 до дохода · 25\u00A0300\u00A0₴")).toBeTruthy();
   });
 
   it("a row is one line: the date, the name, the amount at the right", async () => {
@@ -58,15 +58,15 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
     // The name stays on one line and is the one to give way; the amount is never cut.
     const name = screen.getByText("Квартплата");
     expect(name.props.numberOfLines).toBe(1);
-    const amount = screen.getByText("₴17,000");
+    const amount = screen.getByText("17\u00A0000\u00A0₴");
     expect(amount.props.numberOfLines).toBeUndefined();
     expect(flat(amount)).toMatchObject({ fontSize: 15, flexShrink: 0, fontVariant: ["tabular-nums"] });
-    expect(screen.getByText("₴350")).toBeTruthy();
-    expect(screen.getByText("₴4,450")).toBeTruthy();
+    expect(screen.getByText("350\u00A0₴")).toBeTruthy();
+    expect(screen.getByText("4\u00A0450\u00A0₴")).toBeTruthy();
     expect(screen.queryByText(/^Ещё/)).toBeNull();
     // Date, name, amount — in that order in each row.
     const texts = screen.getAllByText(/./).map((t) => t.props.children as string);
-    expect(texts.slice(texts.indexOf("28 ноя"), texts.indexOf("28 ноя") + 3)).toEqual(["28 ноя", "Интернет", "₴350"]);
+    expect(texts.slice(texts.indexOf("28 ноя"), texts.indexOf("28 ноя") + 3)).toEqual(["28 ноя", "Интернет", "350\u00A0₴"]);
   });
 
   it("the due words are written only where they are sand: today, tomorrow and a waiting payment; never red", async () => {
@@ -83,7 +83,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
       expect(flat(screen.getByText(words))).toMatchObject({ fontSize: 12, color: color.limit.low });
     }
     // The fourth is not a row.
-    expect(screen.getByText("Ещё 1 · ₴400")).toBeTruthy();
+    expect(screen.getByText("Ещё 1 · 400\u00A0₴")).toBeTruthy();
     expect(screen.queryByText(/просроч/i)).toBeNull();
     for (const t of screen.getAllByText(/./)) {
       expect([color.limit.over, color.status.danger]).not.toContain(flat(t).color);
@@ -93,8 +93,8 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
   it("a payment further away says no «через N дня» on the screen; VoiceOver is still told when it is due", async () => {
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} />);
     expect(screen.queryByText(/через/)).toBeNull();
-    expect(screen.getByLabelText("Интернет, через 4 дня, ₴350")).toBeTruthy();
-    expect(screen.getByLabelText("Рассрочка, через 8 дней, ₴4,450")).toBeTruthy();
+    expect(screen.getByLabelText("Интернет, через 4 дня, 350\u00A0₴")).toBeTruthy();
+    expect(screen.getByLabelText("Рассрочка, через 8 дней, 4\u00A0450\u00A0₴")).toBeTruthy();
     // Only the one due tomorrow has words under its name.
     expect(screen.getAllByText(/^(сегодня|завтра|ждёт с .+)$/)).toHaveLength(1);
   });
@@ -111,10 +111,10 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
   it("a pressed row asks to mark that payment paid", async () => {
     const onPay = jest.fn();
     await render(<PaymentsSection runway={run(three)} upcoming={listed(three)} today={TODAY} onPay={onPay} />);
-    await fireEvent.press(screen.getByRole("button", { name: "Интернет, через 4 дня, ₴350: отметить оплату" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Интернет, через 4 дня, 350\u00A0₴: отметить оплату" }));
     expect(onPay).toHaveBeenCalledTimes(1);
     expect(onPay).toHaveBeenCalledWith("2");
-    expect(screen.getByRole("button", { name: "Квартплата, завтра, ₴17,000: отметить оплату" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Квартплата, завтра, 17\u00A0000\u00A0₴: отметить оплату" })).toBeTruthy();
   });
 
   it("a payment `upcoming` does not list is plain text, not a button", async () => {
@@ -122,7 +122,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
     await render(<PaymentsSection runway={run(three)} upcoming={[due("1", "2026-11-25"), due("3", "2026-12-02")]} today={TODAY} onPay={onPay} />);
     expect(screen.getAllByRole("button")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /Интернет/ })).toBeNull();
-    expect(screen.getByLabelText("Интернет, через 4 дня, ₴350")).toBeTruthy();
+    expect(screen.getByLabelText("Интернет, через 4 дня, 350\u00A0₴")).toBeTruthy();
     await fireEvent.press(screen.getByText("Интернет"));
     expect(onPay).not.toHaveBeenCalled();
   });
@@ -130,7 +130,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
   it("with nothing to call, the rows are plain text", async () => {
     await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} />);
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByText("Ещё 2 · ₴3,500")).toBeTruthy();
+    expect(screen.getByText("Ещё 2 · 3\u00A0500\u00A0₴")).toBeTruthy();
   });
 
   it("more than three: «Ещё N · ₴сумма» is the last row and opens the plan", async () => {
@@ -139,7 +139,7 @@ describe("PaymentsSection (ЧЛ6, Н1б)", () => {
     await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} onPay={onPay} onOpenPlan={onOpenPlan} />);
     expect(screen.queryByText("Телефон")).toBeNull();
     expect(screen.queryByText("Спортзал")).toBeNull();
-    const more = screen.getByRole("button", { name: "Ещё 2 · ₴3,500" });
+    const more = screen.getByRole("button", { name: "Ещё 2 · 3\u00A0500\u00A0₴" });
     expect(screen.getAllByRole("button").at(-1)).toBe(more);
     await fireEvent.press(more);
     expect(onOpenPlan).toHaveBeenCalledTimes(1);
@@ -176,9 +176,9 @@ describe("PaymentsSection, the entrance (ЧЛ8)", () => {
     const onPay = jest.fn();
     const onOpenPlan = jest.fn();
     await render(<PaymentsSection runway={run(five)} upcoming={listed(five)} today={TODAY} onPay={onPay} onOpenPlan={onOpenPlan} entrance={1} />);
-    await fireEvent.press(screen.getByRole("button", { name: "Квартплата, завтра, ₴17,000: отметить оплату" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Квартплата, завтра, 17\u00A0000\u00A0₴: отметить оплату" }));
     expect(onPay).toHaveBeenCalledWith("1");
-    await fireEvent.press(screen.getByRole("button", { name: "Ещё 2 · ₴3,500" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Ещё 2 · 3\u00A0500\u00A0₴" }));
     expect(onOpenPlan).toHaveBeenCalledTimes(1);
   });
 

@@ -9,7 +9,7 @@ const NAMED = 4;
 /** The mark «above the month before» (the spec's author; both can be changed): more than a quarter above… */
 const ABOVE_NUM = 5;
 const ABOVE_DEN = 4;
-/** …and by at least ₴500, in kopecks. */
+/** …and by at least 500 ₴, in kopecks. */
 const ABOVE_MIN = 50_000;
 
 /** Whole phrases, so they can be translated as they are. The second of a pair is for a month before counted whole. */
@@ -56,7 +56,7 @@ export interface MonthSection {
   title: string;
   /** The month's spending as the server counts it (refunds taken off): the same figure «Итоги» show. Kopecks. */
   total: number;
-  /** «в среднем ₴1,139 в день». */
+  /** «в среднем 1 139 ₴ в день». */
   average: string;
   /** The month against the month before; null when nothing was spent then. */
   comparison: { direction: "up" | "down" | "same"; text: string; label: string } | null;

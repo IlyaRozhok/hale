@@ -35,7 +35,7 @@ export const subscriptionsText = (n: number): string => `${n} ${["подписк
 
 export const isActive = (i: Item): boolean => i.missed === 0;
 
-/** «₴1,886 в месяц · 6 подписок»: the total a month and how many are still charged. */
+/** «1 886 ₴ в месяц · 6 подписок»: the total a month and how many are still charged. */
 export const subscriptionsSummary = (s: Subscriptions): string =>
   `${formatMoney(s.monthly)} в месяц · ${subscriptionsText(s.items.filter(isActive).length)}`;
 

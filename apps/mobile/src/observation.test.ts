@@ -10,12 +10,12 @@ describe("an observation (В7)", () => {
 
   it("names the month, the week, the subscriptions and the owner's own category in whole phrases", () => {
     const categories: CategoryDto[] = [{ key: "c_1", name: "Кот", icon: "paw", system: false }];
-    expect(observationText(spike(), undefined, "2026-11-11")).toBe("Кафе и рестораны с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.");
+    expect(observationText(spike(), undefined, "2026-11-11")).toBe("Кафе и рестораны с начала ноября 4\u00A0820\u00A0₴. Обычно к этому дню около 3\u00A0100\u00A0₴.");
     expect(observationText(spike({ period: "week", category: "groceries", spent: 214_000, usual: 140_000, from: "2026-11-05" }), undefined, "2026-11-11")).toBe(
-      "Продукты за неделю ₴2,140. Обычно около ₴1,400.",
+      "Продукты за неделю 2\u00A0140\u00A0₴. Обычно около 1\u00A0400\u00A0₴.",
     );
-    expect(observationText(spike({ category: "c_1" }), categories, "2026-11-11")).toBe("Кот с начала ноября ₴4,820. Обычно к этому дню около ₴3,100.");
-    expect(observationText(subs, undefined, "2026-11-11")).toBe("На этой неделе спишутся подписки: около ₴519.");
+    expect(observationText(spike({ category: "c_1" }), categories, "2026-11-11")).toBe("Кот с начала ноября 4\u00A0820\u00A0₴. Обычно к этому дню около 3\u00A0100\u00A0₴.");
+    expect(observationText(subs, undefined, "2026-11-11")).toBe("На этой неделе спишутся подписки: около 519\u00A0₴.");
   });
 
   it("never says more, too much or over, and never exclaims", () => {
@@ -26,8 +26,8 @@ describe("an observation (В7)", () => {
 
   it("keeps a month's spike to itself in the first three days of the month; a week's is said", () => {
     expect(observationText(spike({ from: "2026-12-01", to: "2026-12-03" }), undefined, "2026-12-03")).toBeNull();
-    expect(observationText(spike({ from: "2026-12-01", to: "2026-12-04" }), undefined, "2026-12-04")).toBe("Кафе и рестораны с начала декабря ₴4,820. Обычно к этому дню около ₴3,100.");
-    expect(observationText(spike({ period: "week", from: "2026-11-27", to: "2026-12-03" }), undefined, "2026-12-03")).toBe("Кафе и рестораны за неделю ₴4,820. Обычно около ₴3,100.");
+    expect(observationText(spike({ from: "2026-12-01", to: "2026-12-04" }), undefined, "2026-12-04")).toBe("Кафе и рестораны с начала декабря 4\u00A0820\u00A0₴. Обычно к этому дню около 3\u00A0100\u00A0₴.");
+    expect(observationText(spike({ period: "week", from: "2026-11-27", to: "2026-12-03" }), undefined, "2026-12-03")).toBe("Кафе и рестораны за неделю 4\u00A0820\u00A0₴. Обычно около 3\u00A0100\u00A0₴.");
   });
 
   it("is named to the server by its kind and category", () => {
