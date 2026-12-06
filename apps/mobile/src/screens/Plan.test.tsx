@@ -84,7 +84,7 @@ describe("Plan, the iOS list (variant А)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Займы" }).props.accessibilityHint).toBe("1"));
     expect(screen.getByRole("button", { name: "Цели" }).props.accessibilityHint).toBe("2");
     expect(inOrder(/^(Доходы|Платежи|Рассрочки|Налоги|Займы|Цели)$/)).toEqual(["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели"]);
-    for (const old of [/ближайший/, /^осталось/, /^следующий/, /из \$/, /^открыто/]) expect(screen.queryByText(old)).toBeNull();
+    for (const old of [/ближайший/, /^осталось/, /^следующий/, /\$ из /, /^открыто/]) expect(screen.queryByText(old)).toBeNull();
     expect(screen.queryByPlaceholderText(/./)).toBeNull();
   });
 
