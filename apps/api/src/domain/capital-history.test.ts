@@ -304,6 +304,146 @@ describe("restoreCapital: loans", () => {
   });
 });
 
+// Task К2а. Invented figures: a card that held 5 000 ₴, a transfer of 4 000 ₴ from it on 4 November for crypto, and
+// «Solana» kept by hand, which the exchange raised by what came.
+describe("restoreCapital: exchanges into balances kept by hand", () => {
+  const SOLANA = { currency: "UAH", own: false };
+  const bought = { date: "2026-11-04", recordedOn: TODAY, received: 400_000, currency: "UAH", balance: SOLANA };
+  const card = { accounts: [{ ...BLACK, net: 100_000 }], moves: [{ accountId: 1, date: "2026-11-04", amount: -400_000 }] };
+  const NONE = { binance: 0, setAside: 0 };
+
+  it("without exchanges nothing is taken off and nothing is marked", () => {
+    const days = restoreCapital(input({ anchor: { date: TODAY, parts: { ...NOTHING, cards: 100_000, setAside: 1_000_000 } }, ...card }));
+    expect(days.map((d) => d.exchanged)).toEqual([NONE, NONE, NONE]);
+    // The inaccuracy К2 had: every day before the transfer holds its money twice.
+    expect(days.map((d) => capitalTotal(d.parts))).toEqual([1_500_000, 1_500_000, 1_100_000]);
+  });
+
+  it("the days before the transfer do not hold what the exchange brought: all the money is the same before and after it", () => {
+    const days = restoreCapital(
+      input({ anchor: { date: TODAY, parts: { ...NOTHING, cards: 100_000, setAside: 1_000_000 } }, ...card, exchanges: [bought] }),
+    );
+    expect(by(days)).toMatchObject({
+      "2026-11-04": { cards: 100_000, setAside: 1_000_000 }, // the day of the transfer: the asset is already there
+      "2026-11-03": { cards: 500_000, setAside: 600_000 },
+      "2026-11-02": { cards: 500_000, setAside: 600_000 },
+    });
+    expect(days.map((d) => capitalTotal(d.parts))).toEqual([1_100_000, 1_100_000, 1_100_000]);
+    expect(days.map((d) => d.exchanged)).toEqual([{ binance: 0, setAside: 400_000 }, { binance: 0, setAside: 400_000 }, NONE]);
+    for (const d of days) expect(d.carried).toEqual(["binance", "setAsideManual"]);
+  });
+
+  it("a balance that counts as own money is taken off the Binance part, by the mark the balance has now", () => {
+    const days = restoreCapital(
+      input({
+        anchor: { date: TODAY, parts: { ...NOTHING, cards: 100_000, binance: 900_000, setAside: 50_000 } },
+        ...card,
+        exchanges: [{ ...bought, balance: { currency: "UAH", own: true } }],
+      }),
+    );
+    expect(by(days)).toMatchObject({ "2026-11-04": { binance: 900_000, setAside: 50_000 }, "2026-11-03": { binance: 500_000, setAside: 50_000 } });
+    expect(days[1]!.exchanged).toEqual({ binance: 400_000, setAside: 0 });
+  });
+
+  it("several exchanges: each is taken off the days before its own transfer", () => {
+    const days = restoreCapital(
+      input({
+        anchor: { date: TODAY, parts: { ...NOTHING, setAside: 1_000_000 } },
+        exchanges: [
+          { ...bought, date: "2026-11-03", received: 100_000 },
+          bought,
+          { ...bought, date: TODAY, received: 50_000 }, // made today: every restored day is before it
+        ],
+      }),
+    );
+    expect(days.map((d) => d.parts.setAside)).toEqual([450_000, 550_000, 950_000]);
+    expect(days.map((d) => d.exchanged.setAside)).toEqual([550_000, 450_000, 50_000]);
+  });
+
+  it("an amount in a currency is taken off at the anchor day's rate: the carried figure holds the balance at that rate on every day", () => {
+    const days = restoreCapital(
+      input({
+        anchor: { date: TODAY, parts: { ...NOTHING, setAside: 2_100_000 } }, // $500 at 42
+        rates: [
+          { currency: "USD", date: "2026-11-02", rate: 40 },
+          { currency: "USD", date: TODAY, rate: 42 },
+        ],
+        exchanges: [{ ...bought, received: 10_000, currency: "USD", balance: { currency: "USD", own: false } }],
+      }),
+    );
+    // $100 at 42, not at the 40 of the days themselves: what is left is the other $400 as the anchor counts them.
+    expect(days.map((d) => d.parts.setAside)).toEqual([1_680_000, 1_680_000, 2_100_000]);
+    expect(days.map((d) => d.carried)).toEqual([["binance", "setAsideManual"], ["binance", "setAsideManual"], ["binance", "setAsideManual"]]);
+  });
+
+  it("with a real row as the anchor, an exchange recorded by that day is in the row and is taken off; a transfer after the anchor day changes nothing", () => {
+    const days = restoreCapital(
+      input({
+        anchor: { date: "2026-11-04", parts: { ...NOTHING, setAside: 1_000_000 } },
+        days: ["2026-11-02", "2026-11-03"],
+        exchanges: [
+          { ...bought, date: "2026-11-03", recordedOn: "2026-11-04", received: 300_000 },
+          { ...bought, date: TODAY, recordedOn: TODAY }, // after the anchor day: the row never held it
+        ],
+      }),
+    );
+    expect(days.map((d) => d.parts.setAside)).toEqual([700_000, 1_000_000]);
+    expect(days.map((d) => d.carried)).toEqual([["binance", "setAsideManual"], ["binance", "setAsideManual"]]);
+  });
+
+  describe("what cannot be taken off is left as it is and the day says so", () => {
+    const anchor = { date: TODAY, parts: { ...NOTHING, cards: 100_000, setAside: 1_000_000 } };
+    const untouched = (exchange: typeof bought | (Omit<typeof bought, "balance"> & { balance: null }), over: Partial<HistoryInput> = {}) => {
+      const days = restoreCapital(input({ anchor, ...card, exchanges: [exchange], ...over }));
+      expect(days.map((d) => d.parts.setAside)).toEqual(days.map(() => 1_000_000));
+      expect(days.map((d) => d.exchanged)).toEqual(days.map(() => NONE));
+      return days.map((d) => d.carried);
+    };
+    const MARKED = ["binance", "setAsideManual", "exchangeNotApplied"];
+    const PLAIN = ["binance", "setAsideManual"];
+
+    it("the balance was re-entered in another currency since: no rate is guessed", () => {
+      expect(untouched({ ...bought, balance: { currency: "USD", own: false } }, { rates: [{ currency: "USD", date: TODAY, rate: 42 }] })).toEqual([MARKED, MARKED, PLAIN]);
+    });
+
+    it("the balance does not exist any more", () => {
+      expect(untouched({ ...bought, balance: null })).toEqual([MARKED, MARKED, PLAIN]);
+    });
+
+    it("the exchange was recorded after the anchor day: whether the anchor's row already held the asset is not known", () => {
+      const carried = untouched(
+        { ...bought, date: "2026-11-03", recordedOn: TODAY },
+        { anchor: { ...anchor, date: "2026-11-04" }, days: ["2026-11-02", "2026-11-03"] },
+      );
+      expect(carried).toEqual([MARKED, PLAIN]);
+    });
+
+    it("there is no rate for the currency by the anchor day: the anchor counts the balance as nothing", () => {
+      expect(
+        untouched({ ...bought, currency: "USD", balance: { currency: "USD", own: false } }, { rates: [{ currency: "USD", date: "2026-11-06", rate: 42 }] }),
+      ).toEqual([MARKED, MARKED, PLAIN]);
+    });
+  });
+
+  it("never takes off more than the anchor holds by hand: a balance lowered by hand since goes to zero, not below, and the day says so", () => {
+    const days = restoreCapital(
+      input({
+        // 3 000 ₴ set aside, 1 000 ₴ of it in a jar that the operations restore: only 2 000 ₴ is kept by hand.
+        anchor: { date: TODAY, parts: { ...NOTHING, binance: 100_000, setAside: 300_000 } },
+        accounts: [{ ...JAR, net: 100_000 }],
+        exchanges: [bought, { ...bought, received: 250_000, balance: { currency: "UAH", own: true } }],
+      }),
+    );
+    expect(by(days)).toMatchObject({ "2026-11-03": { binance: 0, setAside: 100_000 }, "2026-11-04": { binance: 100_000, setAside: 300_000 } });
+    expect(days[1]!.exchanged).toEqual({ binance: 100_000, setAside: 200_000 });
+    expect(days.map((d) => d.carried)).toEqual([
+      ["binance", "setAsideManual", "exchangeNotApplied"],
+      ["binance", "setAsideManual", "exchangeNotApplied"],
+      ["binance", "setAsideManual"],
+    ]);
+  });
+});
+
 describe("backfillDays", () => {
   const base = { anchor: "2026-11-05", trackingStart: "2026-11-01", earliestOperation: "2026-10-01", maxDays: 400 };
 
