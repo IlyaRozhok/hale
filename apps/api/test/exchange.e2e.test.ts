@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import type { CapitalDayDto, TransactionDto } from "@hale/contracts";
 import request from "supertest";
-import { DataSource as DS, type DataSource } from "typeorm";
+import { DataSource as DS, type DataSource, type QueryRunner } from "typeorm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMigratedDatabase, createTestApp, TEST_PASSWORD } from "./app";
 import { walletChangesSql } from "../src/cash/wallet";
@@ -782,11 +782,11 @@ describe("the invariant: an exchanged transfer is never spending", () => {
   describe("bulk changes at the same moment", () => {
     const ROUNDS = 16;
     const types = async (...ids: number[]) => Promise.all(ids.map(async (id) => (await stored(id)).type));
-    async function twoToOneSeller(): Promise<{ a: number; b: number; solana: number; key: string }> {
+    async function twoToOneSeller(): Promise<{ a: number; b: number; card: number; solana: number; key: string }> {
       const { card, solana } = await ownersDay();
       const a = await p2p(card, { date: YESTERDAY });
       const b = await p2p(card);
-      return { a, b, solana, key: (await row(b)).counterKey };
+      return { a, b, card, solana, key: (await row(b)).counterKey };
     }
 
     it("«применить ко всем похожим» from two rows of one counterparty", async () => {
@@ -887,6 +887,161 @@ describe("the invariant: an exchanged transfer is never spending", () => {
         await undo(b).expect(200);
         expect(await balances(), `round ${i}`).toEqual({ Solana: 50_000 });
       }
+    });
+
+    /** Holds the row as another request would, lets `send` run into the lock, makes `change` and lets go. */
+    async function whileRowHeld<T>(id: number, send: () => PromiseLike<T>, change: (q: QueryRunner) => Promise<unknown>): Promise<T> {
+      const q = ds.createQueryRunner();
+      await q.connect();
+      await q.startTransaction();
+      try {
+        await q.query(`SELECT id FROM transactions WHERE id=$1 FOR UPDATE`, [id]);
+        const pending = Promise.resolve(send());
+        let waits = 0;
+        for (let i = 0; i < 500 && waits === 0; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+          waits = ((await ds.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as { n: number }[])[0]!.n;
+        }
+        expect(waits, "the request waits for the row").toBeGreaterThan(0);
+        await change(q);
+        await q.commitTransaction();
+        return await pending;
+      } finally {
+        if (q.isTransactionActive) await q.rollbackTransaction();
+        await q.release();
+      }
+    }
+    /** What an undo of the exchange leaves of the row. */
+    const UNDONE = [
+      `DELETE FROM transfer_exchanges WHERE transaction_id=$1`,
+      `UPDATE transactions SET type='person_transfer', type_source=NULL, owner_rule_id=NULL, needs_label=true WHERE id=$1`,
+    ];
+    /** A later transfer to the same seller, recognised under the rules of now. */
+    async function nextTransfer(card: number): Promise<number> {
+      const id = await tx(card, -250_000, null, { time: "09:30:00" });
+      await app.get(ReclassifyService).reclassifyIds([id]);
+      return id;
+    }
+
+    it("an exchange undone, and a category with «применить ко всем похожим» on that row: no rule says the seller is one's own account, in either order", async () => {
+      const { a, b, card, solana } = await twoToOneSeller();
+      for (let i = 0; i < ROUNDS; i++) {
+        await exchange(b, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+        const patch = () => api.patch(`/transactions/${b}`, { category: "cafe", applyToSimilar: true });
+        const [first, second] = await Promise.all(i % 2 === 0 ? [undo(b), patch()] : [patch(), undo(b)]);
+        expect([first.status, second.status], `round ${i}: ${JSON.stringify([first.body, second.body])}`).toEqual([200, 200]);
+
+        const rules = (await ds.query(`SELECT type FROM rules`)) as { type: string }[];
+        expect(rules.map((r) => r.type), `round ${i}`).not.toContain("own_transfer");
+        expect(await stored(b), `round ${i}`).toMatchObject({ type: "person_transfer" });
+        expect(await balances(), `round ${i}`).toEqual({ Solana: 50_000 });
+        // The next transfer to that seller is spending: 4 000 ₴ of this one and 2 500 ₴ of the next.
+        const next = await nextTransfer(card);
+        expect(await row(next), `round ${i}`).toMatchObject({ type: "person_transfer", inLimit: true });
+        expect(await spentToday(), `round ${i}`).toBe(650_000);
+
+        await ds.query(`DELETE FROM transactions WHERE id=$1`, [next]);
+        await ds.query(`DELETE FROM rules`);
+        await ds.query(
+          `UPDATE transactions SET type='person_transfer', category='transfer', type_source=NULL, owner_rule_id=NULL, needs_label=true WHERE id = ANY($1::int[])`,
+          [[a, b]],
+        );
+      }
+    });
+
+    it("the exchange ended while the category edit waited for the row: the rule is made from the row as it is under the lock", async () => {
+      const { a, b, card, solana } = await twoToOneSeller();
+      await exchange(b, { target: "manual", balanceId: solana, received: 10_000 }).expect(200);
+      const patch = await whileRowHeld(
+        b,
+        () => api.patch(`/transactions/${b}`, { category: "cafe", applyToSimilar: true }),
+        async (q) => {
+          for (const sql of UNDONE) await q.query(sql, [b]);
+        },
+      );
+      expect(patch.status, JSON.stringify(patch.body)).toBe(200);
+      expect(await ds.query(`SELECT type, category FROM rules`)).toEqual([{ type: "person_transfer", category: "cafe" }]);
+      expect(await types(a, b)).toEqual(["person_transfer", "person_transfer"]);
+      expect(await row(await nextTransfer(card))).toMatchObject({ type: "person_transfer", category: "cafe", inLimit: true });
+    });
+
+    it("the exchange made while the category edit waited for the row: no rule, and the exchange stands", async () => {
+      const { a, b, card } = await twoToOneSeller();
+      const patch = await whileRowHeld(
+        b,
+        () => api.patch(`/transactions/${b}`, { category: "cafe", applyToSimilar: true }),
+        async (q) => {
+          await q.query(`UPDATE transactions SET type='own_transfer', type_source='owner', owner_rule_id=NULL, needs_label=false WHERE id=$1`, [b]);
+          await q.query(
+            `INSERT INTO transfer_exchanges (transaction_id, target_kind, target_name, received, currency, type_before, needs_label_before, created_at)
+             VALUES ($1,'cash','Наличные',400000,'UAH','person_transfer',true,'2026-11-02T10:00:00Z')`,
+            [b],
+          );
+        },
+      );
+      expect(patch.status, JSON.stringify(patch.body)).toBe(200);
+      expect(await ds.query(`SELECT type FROM rules`)).toEqual([]);
+      expect(await stored(b)).toMatchObject({ type: "own_transfer", type_source: "owner", owner_rule_id: null, category: "cafe" });
+      expect(await stored(a)).toMatchObject({ type: "person_transfer", category: "cafe" });
+      expect(await row(await nextTransfer(card))).toMatchObject({ type: "person_transfer", inLimit: true });
+    });
+
+    it("the row became another counterparty's while «применить ко всем похожим» waited for it: refused, nothing changes", async () => {
+      const { a, b } = await twoToOneSeller();
+      const patch = await whileRowHeld(
+        b,
+        () => api.patch(`/transactions/${b}`, { type: "spend", applyToSimilar: true }),
+        (q) => q.query(`UPDATE transactions SET description='Other seller' WHERE id=$1`, [b]),
+      );
+      expect(patch.status, JSON.stringify(patch.body)).toBe(409);
+      expect(await ds.query(`SELECT type FROM rules`)).toEqual([]);
+      expect(await types(a, b)).toEqual(["person_transfer", "person_transfer"]);
+      expect((await stored(b)).type_source).not.toBe("owner");
+    });
+
+    it("a row retyped by hand while the deletion of its rule waited for it stays the owner's", async () => {
+      const { a, b } = await twoToOneSeller();
+      await api.patch(`/transactions/${a}`, { type: "own_transfer", applyToSimilar: true }).expect(200);
+      const rule = (await rulesNow())[0]!.id;
+      const del = await whileRowHeld(
+        b,
+        () => api.del(`/rules/${rule}`),
+        (q) => q.query(`UPDATE transactions SET type='spend', category='cafe', type_source='owner', owner_rule_id=NULL WHERE id=$1`, [b]),
+      );
+      expect(del.status, JSON.stringify(del.body)).toBe(200);
+      expect(del.body).toEqual({ updated: 1 });
+      expect(await stored(b)).toMatchObject({ type: "spend", category: "cafe", type_source: "owner", owner_rule_id: null });
+      expect((await stored(a)).type_source).not.toBe("owner");
+    });
+
+    /**
+     * A category given to a row while that category is deleted. Either the edit comes first and the deletion then
+     * moves the row with the rest, or the category is gone and the edit is refused; neither request fails.
+     */
+    async function categoryDeletedDuringEdit(applyToSimilar: boolean, rounds: number): Promise<void> {
+      const { a, b, card } = await twoToOneSeller();
+      const c = await p2p(card, { time: "09:00:00" });
+      for (let i = 0; i < rounds; i++) {
+        const key = (await api.post("/categories", { name: `Deleted ${applyToSimilar ? "similar" : "one"} ${i}`, icon: "paw" }).expect(201)).body.key as string;
+        await ds.query(`UPDATE transactions SET category=$2 WHERE id = ANY($1::int[])`, [[a, b, c], key]);
+        const patch = () => api.patch(`/transactions/${b}`, applyToSimilar ? { category: key, applyToSimilar } : { category: key });
+        const [first, second] = await Promise.all(i % 4 === 3 ? [api.del(`/categories/${key}`), patch()] : [patch(), api.del(`/categories/${key}`)]);
+        const [edit, del] = i % 4 === 3 ? [second, first] : [first, second];
+        expect(del.status, `round ${i}: ${JSON.stringify(del.body)}`).toBe(200);
+        expect([200, 400], `round ${i}: ${JSON.stringify(edit.body)}`).toContain(edit.status);
+        expect(await Promise.all([a, b, c].map(async (id) => (await stored(id)).category)), `round ${i}`).toEqual(["uncategorized", "uncategorized", "uncategorized"]);
+        const rules = (await ds.query(`SELECT category FROM rules`)) as { category: string | null }[];
+        expect(rules, `round ${i}`).toEqual(applyToSimilar && edit.status === 200 ? [{ category: "uncategorized" }] : []);
+        await ds.query(`DELETE FROM rules`);
+      }
+    }
+
+    it("a category given to one row while that category is deleted", async () => {
+      await categoryDeletedDuringEdit(false, 32);
+    });
+
+    it("a category given with «применить ко всем похожим» while that category is deleted", async () => {
+      await categoryDeletedDuringEdit(true, ROUNDS);
     });
   });
 });

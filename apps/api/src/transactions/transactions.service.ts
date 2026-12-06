@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import type {
   AccountFilterKind,
   CashAnswerDto,
@@ -282,33 +282,39 @@ export class TransactionsService {
    * out of applyToSimilar (scopeWhere). A category alone leaves the exchange as it is, and with applyToSimilar it
    * reaches the counterparty's other rows but stores no rule and marks the exchanged row with none: the type the rule
    * would carry is the one an exchange is stored with, which says nothing about the counterparty.
-   * Locks: the rows the edit will change are locked first, before anything else is (lockScope) — the edited row
-   * alone, or with applyToSimilar every row of the scope in id order, after the turn among bulk changes is taken
-   * (bulkTurn). ExchangeService locks its one row first too, so neither waits on the other in a ring.
+   * Locks: the category first, as before О1 — deleting a category holds it and then changes its rows, so a category
+   * taken after the rows would wait on that in a ring. Then the rows the edit will change, before anything else is
+   * (lockScope): the edited row alone, or with applyToSimilar every row of its counterparty and direction in id
+   * order, after the turn among bulk changes is taken (bulkTurn). ExchangeService locks its one row first too, so
+   * neither waits on the other in a ring.
+   * What the edit decides from — the row's type, whether it is an exchange, who its counterparty is — is read
+   * after those locks, never before: a request that held the row (an exchange made or undone, another edit) has
+   * finished by then. The read before the transaction only refuses what never changes and names the rows to lock.
    */
   async edit(id: number, p: TransactionPatch): Promise<TransactionEditDto> {
-    const base = (
-      await this.ds.query(
-        `SELECT t.type, t.amount::float8 AS amount, t.counter_iban, t.counter_name, t.description, ${KEY} AS counter_key, a.kind AS account_kind
-           ${FROM} WHERE t.id=$1`,
-        [id],
-      )
-    )[0] as
-      | { type: string | null; amount: number; counter_iban: string | null; counter_name: string | null; description: string; counter_key: string; account_kind: string }
-      | undefined;
-    if (!base) throw new NotFoundException("transaction not found");
+    const seen = await readBase(this.ds, id);
+    if (!seen) throw new NotFoundException("transaction not found");
     // A wallet row is changed only through /cash/operations, which keeps what it did to the wallet and Binance
     // (an exchange, task Б22); retyped here it would leave that behind.
-    if (base.account_kind === "cash") throw new UnprocessableEntityException("an operation on the cash wallet is changed in the cash wallet");
-    const ruleType = p.type ?? base.type;
-    if (p.applyToSimilar && !ruleType) throw new UnprocessableEntityException("the row has no type to make a rule from");
+    if (seen.account_kind === "cash") throw new UnprocessableEntityException("an operation on the cash wallet is changed in the cash wallet");
+    // Refused before the category is looked at, as it always was; asked again of the row under its lock.
+    if (p.applyToSimilar && !(p.type ?? seen.type)) throw new UnprocessableEntityException("the row has no type to make a rule from");
 
     const changed = await this.ds.transaction(async (m) => {
-      const scope = p.applyToSimilar ? similarScope(id, base, ruleType!) : { id };
-      if (p.applyToSimilar) await bulkTurn(m);
-      const locked = await lockScope(m, scope);
       // Only a live category: an unknown or deleted one is refused (В5).
       if (p.category !== undefined) await requireLiveCategory(m, p.category);
+      if (p.applyToSimilar) await bulkTurn(m);
+      // With applyToSimilar: every row the scope could hold, whatever the row's type turns out to be under the lock.
+      const locked = await lockScope(m, p.applyToSimilar ? similarScope(id, seen) : { id });
+      const base = await readBase(m, id);
+      if (!base) throw new NotFoundException("transaction not found");
+      // The bank rewrote who the row is to while this waited: the rows locked are the earlier counterparty's.
+      if (p.applyToSimilar && (base.counter_key !== seen.counter_key || Math.sign(base.amount) !== Math.sign(seen.amount))) {
+        throw new ConflictException("the operation changed meanwhile");
+      }
+      const ruleType = p.type ?? base.type;
+      if (p.applyToSimilar && !ruleType) throw new UnprocessableEntityException("the row has no type to make a rule from");
+      const scope = p.applyToSimilar ? similarScope(id, base, ruleType!) : { id };
       let ids = [id];
       if (p.type !== undefined || p.category !== undefined) {
         let ruleId: number | null = null;
@@ -413,13 +419,16 @@ export class TransactionsService {
       );
       const under = rowsUnder(rule, rows).map((r) => r.id);
       if (under.length === 0) return under;
-      // Locked first, in id order, so an exchange being made of one of them finishes and is seen by the next
-      // statement, which leaves that row alone.
+      // Locked first, in id order, so an exchange being made of one of them, or an edit of one of them alone,
+      // finishes and is seen by the next statement, which leaves that row alone: it gives back only the rows that
+      // are still under the rule as the rows were chosen above.
       await m.query(`SELECT id FROM transactions WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [under]);
       const given = (await m.query(
         `UPDATE transactions SET type_source = NULL, owner_rule_id = NULL
-          WHERE id = ANY($1::int[]) AND NOT ${exchangedSql("transactions")} RETURNING id`,
-        [under],
+          WHERE id = ANY($1::int[]) AND NOT ${exchangedSql("transactions")}
+            AND type = $2 AND (type_source = 'rule' OR (type_source = 'owner' AND owner_rule_id IN ($3, ${OWNER_RULE_UNKNOWN})))
+          RETURNING id`,
+        [under, rule.type, id],
       )) as [{ id: number }[], number];
       return given[0].map((r) => r.id);
     });
@@ -597,6 +606,26 @@ export class TransactionsService {
 
 type Scope = { id: number } | { key: string; relabel?: boolean; sign?: number; keepId?: number; type?: string };
 
+/** What an edit decides from about its row. */
+interface EditBase {
+  type: string | null;
+  amount: number;
+  counter_iban: string | null;
+  counter_name: string | null;
+  description: string;
+  counter_key: string;
+  account_kind: string;
+}
+
+async function readBase(q: DataSource | EntityManager, id: number): Promise<EditBase | undefined> {
+  const rows: EditBase[] = await q.query(
+    `SELECT t.type, t.amount::float8 AS amount, t.counter_iban, t.counter_name, t.description, ${KEY} AS counter_key, a.kind AS account_kind
+       ${FROM} WHERE t.id=$1`,
+    [id],
+  );
+  return rows[0];
+}
+
 /**
  * Changes that reach many rows at once — an edit with applyToSimilar, an answer about a recipient, a deleted rule —
  * go one at a time, for the length of their transaction. They take rows and rules in different orders (an edit holds
@@ -619,8 +648,11 @@ async function lockScope(m: EntityManager, scope: Scope): Promise<number[]> {
   return rows.map((r) => r.id);
 }
 
-/** Rows of the same counterparty and direction; their withdrawals only if the new type is a withdrawal. */
-const similarScope = (id: number, base: { amount: number; counter_key: string }, type: string): Scope => ({
+/**
+ * Rows of the same counterparty and direction; their withdrawals only if the new type is a withdrawal. Without a
+ * type the withdrawals are in: the widest the scope can be, for locking before the row's type is known.
+ */
+const similarScope = (id: number, base: { amount: number; counter_key: string }, type?: string): Scope => ({
   key: base.counter_key,
   sign: Math.sign(base.amount),
   keepId: id,
