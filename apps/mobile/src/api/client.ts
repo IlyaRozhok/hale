@@ -15,6 +15,7 @@ import type {
   CategoryDto,
   CategoryInput,
   CategoryPatch,
+  ExchangeInput,
   ExpectedIncomeDto,
   ExpectedIncomeInput,
   ExpectedIncomePatch,
@@ -106,6 +107,14 @@ export interface Api {
   patchAccount(id: number, patch: AccountPatch): Promise<AccountDto>;
   transactions(query: TransactionsFilter & { cursor?: string }): Promise<TransactionPageDto>;
   editTransaction(id: number, patch: TransactionEdit): Promise<TransactionEditDto>;
+  /**
+   * «Обмен» (task О1): this one outgoing transfer was an exchange, or its exchange gets another target, amount or
+   * mark. Answers with the row as it is now. An older server answers 404; one from before «уже учтено» answers 400 to
+   * a body that names `alreadyCounted`, so the field is sent only when it is true (exchangeBody in ../exchange).
+   */
+  setExchange(id: number, input: ExchangeInput): Promise<TransactionDto>;
+  /** The transfer is no exchange any more: the row as it is now. */
+  undoExchange(id: number): Promise<TransactionDto>;
   labelRecipient(counterKey: string, label: RecipientLabelName): Promise<RecipientLabelResultDto>;
   recipient(counterKey: string): Promise<RecipientSummaryDto>;
   settings(): Promise<SettingsDto>;
@@ -306,6 +315,8 @@ export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch
       return request("GET", `/transactions${q.length ? `?${q.join("&")}` : ""}`);
     },
     editTransaction: (id, patch) => request("PATCH", `/transactions/${id}`, patch),
+    setExchange: (id, input) => request("PUT", `/transactions/${id}/exchange`, input),
+    undoExchange: (id) => request("DELETE", `/transactions/${id}/exchange`),
     labelRecipient: (counterKey, label) => request("POST", "/recipients/label", { counterKey, label }),
     recipient: (counterKey) => request("GET", `/recipients/${counterKey}`),
     settings: () => request("GET", "/settings"),

@@ -4,7 +4,7 @@ import type { CategoryDto, CategoryInput, CategoryPatch, ObservationDto, Observa
 import type { CategoryList } from "../labels";
 import type { CashOperationInput, CashOperationPatch, CashStartInput, ExpectedIncomeInput, ExpectedIncomePatch, InstallmentInput, InstallmentPatch, LoanInput, LoanPatch, LoanRepayInput, RecipientLabelName, RecurringInput, RecurringPatch, ScheduledPaymentInput, ScheduledPaymentPatch, SettingsDto, SettingsPatch, TodayDto } from "@hale/contracts";
 import type { CashCardAnswer, CashDepositAnswerName, GoalInput, GoalPatch, TxTypeDto } from "@hale/contracts";
-import type { AccountPatch, ManualBalanceInput, TransactionFilterName } from "@hale/contracts";
+import type { AccountPatch, ExchangeInput, ManualBalanceInput, TransactionFilterName } from "@hale/contracts";
 import { ApiError, type ManualBalancePatch, type TransactionEdit, type TransactionsFilter } from "./client";
 import { useApi } from "./context";
 
@@ -270,6 +270,33 @@ export function useEditTransaction() {
     // A new type undoes an answer about where cash came from (Б21): the wallet and Binance may change too.
     onSuccess: () =>
       Promise.all([TRANSACTIONS_KEY, TODAY_KEY, CAPITAL_KEY, CASH_KEY, MANUAL_BALANCES_KEY, INSIGHTS_KEY].map((queryKey) => client.invalidateQueries({ queryKey }))),
+  });
+}
+
+/**
+ * What an exchange (task О1) reloads: everything an edit of a row's type does — the operations, the day, the capital,
+ * the wallet, the balances of «Впереди», «Итоги» — and the limit calendar and the goals, which show a day's spending
+ * and a place's balance.
+ */
+const EXCHANGE_RELOADS = [TRANSACTIONS_KEY, TODAY_KEY, CAPITAL_KEY, CASH_KEY, MANUAL_BALANCES_KEY, INSIGHTS_KEY, CALENDAR_KEY, GOALS_KEY];
+
+/** «Обмен»: makes this one transfer an exchange, or gives its exchange another target, amount or mark. */
+export function useSetExchange() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: number; input: ExchangeInput }) => api.setExchange(id, input),
+    onSuccess: () => Promise.all(EXCHANGE_RELOADS.map((queryKey) => client.invalidateQueries({ queryKey }))),
+  });
+}
+
+/** The transfer is no exchange any more. */
+export function useUndoExchange() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.undoExchange(id),
+    onSuccess: () => Promise.all(EXCHANGE_RELOADS.map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }
 

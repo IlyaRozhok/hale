@@ -282,6 +282,32 @@ describe("api client", () => {
     expect(calls[2]![1].body).toBe(JSON.stringify({ category: "cafe", applyToSimilar: true }));
   });
 
+  it("makes, changes and undoes an exchange on the transfer's own route, the body as it was given (О1)", async () => {
+    const fetchImpl = vi.fn(async () => json({ id: 7 }));
+    const { api } = setup(fetchImpl as unknown as typeof fetch);
+    await api.setExchange(7, { target: "manual", balanceId: 9, received: 10_000 });
+    await api.setExchange(7, { target: "manual", balanceId: 9, received: 10_000, alreadyCounted: true });
+    await api.setExchange(7, { target: "cash", received: 150_000 });
+    await expect(api.undoExchange(7)).resolves.toEqual({ id: 7 });
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url, init]) => `${init.method} ${url.replace("https://api.example.test", "")}`)).toEqual([
+      "PUT /transactions/7/exchange",
+      "PUT /transactions/7/exchange",
+      "PUT /transactions/7/exchange",
+      "DELETE /transactions/7/exchange",
+    ]);
+    // A server from before «уже учтено» refuses a body that names the mark: it is absent unless given.
+    expect(calls[0]![1].body).toBe(JSON.stringify({ target: "manual", balanceId: 9, received: 10_000 }));
+    expect(calls[1]![1].body).toBe(JSON.stringify({ target: "manual", balanceId: 9, received: 10_000, alreadyCounted: true }));
+    expect(calls[2]![1].body).toBe(JSON.stringify({ target: "cash", received: 150_000 }));
+    expect(calls[3]![1].body).toBeUndefined();
+  });
+
+  it("an older server without exchanges answers 404, which is an ordinary failure", async () => {
+    const { api } = setup((async () => json({}, 404)) as unknown as typeof fetch);
+    await expect(api.setExchange(7, { target: "cash", received: 150_000 })).rejects.toMatchObject({ status: 404 });
+  });
+
   it("asks for one account's operations together with the other filters, and never sends an empty account (Д1)", async () => {
     const fetchImpl = vi.fn(async () => json({ items: [], nextCursor: null, dayTotals: {} }));
     const { api } = setup(fetchImpl as unknown as typeof fetch);
