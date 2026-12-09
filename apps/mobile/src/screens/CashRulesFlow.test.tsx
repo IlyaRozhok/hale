@@ -199,6 +199,53 @@ describe("cash taken from the owner's card at another bank", () => {
     await waitFor(() => expect(api.answerCashCard).toHaveBeenCalledWith(42, { answer: "no" }));
   });
 
+  describe("an answer that was not saved (ЯВ10)", () => {
+    const FAILED = "Не удалось сохранить. Попробуйте ещё раз.";
+
+    it("part: the card comes back with the line and the amount typed, and a saved retry removes it", async () => {
+      const answerCashCard = jest
+        .fn()
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue(undefined);
+      // A second card keeps the list open, so what the retry removes is seen in the list itself.
+      const two = todayFixture({
+        questions: [...question.questions, { id: "income_date:7", kind: "income_date", text: "Ещё вопрос" }],
+      });
+      const api = fakeApi({ today: jest.fn(async () => two), answerCashCard });
+      await open(api);
+      expect(screen.queryByText(FAILED)).toBeNull();
+      await press("Да, часть");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "15000");
+      await press("Сохранить");
+      await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(1));
+      // The card is back on the step it was on, with the line and what was typed.
+      expect(await screen.findByText(FAILED)).toBeTruthy();
+      expect(screen.getByLabelText("Сколько снял").props.value).toBe("15000");
+      await press("Сохранить");
+      await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
+      expect(answerCashCard).toHaveBeenLastCalledWith(42, { answer: "part", amount: 1_500_000 });
+      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      expect(screen.getByText("Ещё вопрос")).toBeTruthy();
+      expect(screen.queryByText(FAILED)).toBeNull();
+    });
+
+    it("a one-tap answer: the card comes back with the line", async () => {
+      const answerCashCard = jest
+        .fn()
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue(undefined);
+      const api = fakeApi({ today: jest.fn(async () => question), answerCashCard });
+      await open(api);
+      await press("Нет");
+      expect(await screen.findByText(FAILED)).toBeTruthy();
+      expect(screen.getByText(/Снял наличными\?/)).toBeTruthy();
+      await press("Нет");
+      await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      expect(screen.queryByText(FAILED)).toBeNull();
+    });
+  });
+
   it("the operation card shows what was taken and lets it change", async () => {
     const api = fakeApi();
     const tx = txFixture({ id: 42, description: "545708****4563", type: "own_transfer", amount: -1_560_000, amountUah: -1_560_000, cashOut: 1_560_000 });

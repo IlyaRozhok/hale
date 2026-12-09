@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CashCardAnswer, TodayDto } from "@hale/contracts";
 import { formatDollars, shiftDate } from "../format";
 import { AmountForm } from "./AmountForm";
+import { ErrorText } from "./ErrorText";
 import { Glass } from "./Glass";
 
 const { color, radius, space, touchMin, type } = tokens;
 
 type Question = TodayDto["questions"][number];
+
+/** What was entered on a «Снял наличными?» card: whether «Да, часть» was chosen and the amount typed. */
+export type CashCardDraft = { part: boolean; text: string };
 
 const DATE_CHOICES = [
   { label: "Через 3 дня", days: 3 },
@@ -39,6 +43,11 @@ type Props = {
   onSetDate: (eventId: number, date: string) => void;
   onOpenActivity: () => void;
   onLabelRecipient: (counterKey: string) => void;
+  /** The last answer was not saved: the card is back and says so (ЯВ10). */
+  failed?: boolean;
+  /** Kept by the list so a card that comes back after a failed answer shows what was entered. */
+  cashDraft?: CashCardDraft;
+  onCashDraft?: (draft: CashCardDraft) => void;
 };
 
 export function QuestionCard({
@@ -55,9 +64,19 @@ export function QuestionCard({
   onSetDate,
   onOpenActivity,
   onLabelRecipient,
+  failed = false,
+  cashDraft,
+  onCashDraft,
 }: Props) {
   const eventId = eventIdOf(question.id);
-  const text = <Text style={styles.text}>{question.text}</Text>;
+  const failedLine = failed ? <ErrorText>Не удалось сохранить. Попробуйте ещё раз.</ErrorText> : null;
+  // The question, and under it the line when the last answer was not saved.
+  const text = (
+    <View style={styles.lines}>
+      <Text style={styles.text}>{question.text}</Text>
+      {failedLine}
+    </View>
+  );
 
   if (question.kind === "usdc_arrived" && eventId !== null) {
     const expected = question.expectedAmount;
@@ -119,8 +138,9 @@ export function QuestionCard({
       return (
         <Glass style={styles.stack}>
           <View style={styles.lines}>
-            {text}
+            <Text style={styles.text}>{question.text}</Text>
             {question.detail ? <Text style={styles.hint}>{question.detail}</Text> : null}
+            {failedLine}
           </View>
           <View style={styles.choices}>
             <Choice label="Да" onPress={() => onPayWith(eventId, transactionId)} />
@@ -131,7 +151,7 @@ export function QuestionCard({
     }
   }
   if (question.kind === "cash_card" && eventId !== null) {
-    return <CashCardQuestion text={question.text} onAnswer={(a) => onCashCard(eventId, a)} />;
+    return <CashCardQuestion text={text} draft={cashDraft} onDraft={onCashDraft} onAnswer={(a) => onCashCard(eventId, a)} />;
   }
   if (question.kind === "income_date" && eventId !== null) {
     return (
@@ -166,17 +186,37 @@ export function QuestionCard({
 }
 
 /** "Снял наличными?" about a transfer to the owner's card at another bank: yes, part of it (how much), no. */
-function CashCardQuestion({ text, onAnswer }: { text: string; onAnswer: (a: CashCardAnswer) => void }) {
-  const [part, setPart] = useState(false);
+function CashCardQuestion({
+  text,
+  draft,
+  onDraft,
+  onAnswer,
+}: {
+  text: ReactNode;
+  draft?: CashCardDraft;
+  onDraft?: (draft: CashCardDraft) => void;
+  onAnswer: (a: CashCardAnswer) => void;
+}) {
+  const [own, setOwn] = useState<CashCardDraft>({ part: false, text: "" });
+  const current = draft ?? own;
+  const change = (next: CashCardDraft) => {
+    setOwn(next);
+    onDraft?.(next);
+  };
   return (
     <Glass style={styles.stack}>
-      <Text style={styles.text}>{text}</Text>
-      {part ? (
-        <AmountForm label="Сколько снял" onSave={(amount) => onAnswer({ answer: "part", amount })} />
+      {text}
+      {current.part ? (
+        <AmountForm
+          label="Сколько снял"
+          value={current.text}
+          onChangeText={(t) => change({ part: true, text: t })}
+          onSave={(amount) => onAnswer({ answer: "part", amount })}
+        />
       ) : (
         <View style={styles.choices}>
           <Choice label="Да" onPress={() => onAnswer({ answer: "yes" })} />
-          <Choice label="Да, часть" onPress={() => setPart(true)} />
+          <Choice label="Да, часть" onPress={() => change({ part: true, text: current.text })} />
           <Choice label="Нет" onPress={() => onAnswer({ answer: "no" })} />
         </View>
       )}
