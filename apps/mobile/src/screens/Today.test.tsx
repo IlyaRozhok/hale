@@ -1401,6 +1401,17 @@ describe("Today, questions", () => {
     await waitFor(() => expect(screen.queryByText(PAYMENT_PAID.text)).toBeNull());
   });
 
+  it("an answer that was not saved brings the card back with the line under the operation (ЯВ10)", async () => {
+    const payWith = jest.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })), payWith });
+    await renderWith(<Today onOpenActivity={noop} />, api);
+    await openQuestions();
+    await fireEvent.press(await screen.findByRole("button", { name: "Да" }));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(screen.getByText(PAYMENT_PAID.text)).toBeTruthy();
+    expect(screen.getByText(PAYMENT_PAID.detail)).toBeTruthy();
+  });
+
   it("a payment question without both ids is the plain card that opens the operations", async () => {
     const onOpenActivity = jest.fn();
     const questions = [{ ...PAYMENT_PAID, id: "payment_paid:7" }];

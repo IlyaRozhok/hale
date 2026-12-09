@@ -36,7 +36,8 @@ type Props = {
   onMatchUsdc: (eventId: number, transactionId: number) => void;
   onDismissUsdc: (transactionId: number) => void;
   onCashFromWallet: (transactionId: number) => void;
-  onCashCard: (transactionId: number, answer: CashCardAnswer) => void;
+  /** `draft` is what was entered on the card, for the list to give back if the answer is not saved. */
+  onCashCard: (transactionId: number, answer: CashCardAnswer, draft: CashCardDraft) => void;
   /** «Это оплата?» answered yes: the operation pays the payment, as in the «Оплачено» sheet. */
   onPayWith: (paymentId: number, transactionId: number) => void;
   onNotPaidBy: (paymentId: number, transactionId: number) => void;
@@ -45,9 +46,8 @@ type Props = {
   onLabelRecipient: (counterKey: string) => void;
   /** The last answer was not saved: the card is back and says so (ЯВ10). */
   failed?: boolean;
-  /** Kept by the list so a card that comes back after a failed answer shows what was entered. */
+  /** What was entered when the last answer was not saved: the card comes back with it. */
   cashDraft?: CashCardDraft;
-  onCashDraft?: (draft: CashCardDraft) => void;
 };
 
 export function QuestionCard({
@@ -66,7 +66,6 @@ export function QuestionCard({
   onLabelRecipient,
   failed = false,
   cashDraft,
-  onCashDraft,
 }: Props) {
   const eventId = eventIdOf(question.id);
   const failedLine = failed ? <ErrorText>Не удалось сохранить. Попробуйте ещё раз.</ErrorText> : null;
@@ -151,7 +150,7 @@ export function QuestionCard({
     }
   }
   if (question.kind === "cash_card" && eventId !== null) {
-    return <CashCardQuestion text={text} draft={cashDraft} onDraft={onCashDraft} onAnswer={(a) => onCashCard(eventId, a)} />;
+    return <CashCardQuestion text={text} failedDraft={cashDraft} onAnswer={(a, draft) => onCashCard(eventId, a, draft)} />;
   }
   if (question.kind === "income_date" && eventId !== null) {
     return (
@@ -188,36 +187,30 @@ export function QuestionCard({
 /** "Снял наличными?" about a transfer to the owner's card at another bank: yes, part of it (how much), no. */
 function CashCardQuestion({
   text,
-  draft,
-  onDraft,
+  failedDraft,
   onAnswer,
 }: {
   text: ReactNode;
-  draft?: CashCardDraft;
-  onDraft?: (draft: CashCardDraft) => void;
-  onAnswer: (a: CashCardAnswer) => void;
+  /** The card starts from here when its last answer was not saved; otherwise afresh. */
+  failedDraft?: CashCardDraft;
+  onAnswer: (a: CashCardAnswer, draft: CashCardDraft) => void;
 }) {
-  const [own, setOwn] = useState<CashCardDraft>({ part: false, text: "" });
-  const current = draft ?? own;
-  const change = (next: CashCardDraft) => {
-    setOwn(next);
-    onDraft?.(next);
-  };
+  const [draft, setDraft] = useState<CashCardDraft>(failedDraft ?? { part: false, text: "" });
   return (
     <Glass style={styles.stack}>
       {text}
-      {current.part ? (
+      {draft.part ? (
         <AmountForm
           label="Сколько снял"
-          value={current.text}
-          onChangeText={(t) => change({ part: true, text: t })}
-          onSave={(amount) => onAnswer({ answer: "part", amount })}
+          value={draft.text}
+          onChangeText={(t) => setDraft({ part: true, text: t })}
+          onSave={(amount) => onAnswer({ answer: "part", amount }, draft)}
         />
       ) : (
         <View style={styles.choices}>
-          <Choice label="Да" onPress={() => onAnswer({ answer: "yes" })} />
-          <Choice label="Да, часть" onPress={() => change({ part: true, text: current.text })} />
-          <Choice label="Нет" onPress={() => onAnswer({ answer: "no" })} />
+          <Choice label="Да" onPress={() => onAnswer({ answer: "yes" }, draft)} />
+          <Choice label="Да, часть" onPress={() => setDraft({ part: true, text: draft.text })} />
+          <Choice label="Нет" onPress={() => onAnswer({ answer: "no" }, draft)} />
         </View>
       )}
     </Glass>

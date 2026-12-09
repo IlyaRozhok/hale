@@ -229,6 +229,20 @@ describe("cash taken from the owner's card at another bank", () => {
       expect(screen.queryByText(FAILED)).toBeNull();
     });
 
+    it("without a failure, closing and reopening the list starts the card afresh", async () => {
+      const api = fakeApi({ today: jest.fn(async () => question) });
+      await open(api);
+      await press("Да, часть");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "15000");
+      await press("Закрыть");
+      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      await press(/^Вопросы: /);
+      expect(await screen.findByRole("button", { name: "Да, часть" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Нет" })).toBeTruthy();
+      expect(screen.queryByLabelText("Сколько снял")).toBeNull();
+      expect(api.answerCashCard).not.toHaveBeenCalled();
+    });
+
     it("a one-tap answer: the card comes back with the line", async () => {
       const answerCashCard = jest
         .fn()

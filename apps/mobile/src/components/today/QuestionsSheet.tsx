@@ -64,6 +64,7 @@ export function QuestionsSheet({
   const [labeling, setLabeling] = useState<{ id: string; counterKey: string; name: string } | null>(null);
   const [arriving, setArriving] = useState<{ id: string; eventId: number; expectedAmount: number } | null>(null);
   // Kept here, not in the cards: a card is unmounted while its answer runs and must come back as it was left.
+  // Only an answer that was not saved leaves a draft here; a card that was never answered starts afresh.
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [drafts, setDrafts] = useState<Readonly<Record<string, CashCardDraft>>>({});
   // The recipient and arrival sheets live inside the list: when it closes, however it closes, they are dropped too,
@@ -77,7 +78,7 @@ export function QuestionsSheet({
 
   if (!open) return null;
 
-  const answer = (id: string, run: () => Promise<unknown>) => {
+  const answer = (id: string, run: () => Promise<unknown>, draft?: CashCardDraft) => {
     const last = questions.length <= 1;
     onHide(id, true);
     run().then(
@@ -92,6 +93,7 @@ export function QuestionsSheet({
       },
       () => {
         setFailed((prev) => new Set(prev).add(id));
+        if (draft) setDrafts((prev) => ({ ...prev, [id]: draft }));
         onHide(id, false);
       },
     );
@@ -106,7 +108,6 @@ export function QuestionsSheet({
           today={today}
           failed={failed.has(q.id)}
           cashDraft={drafts[q.id]}
-          onCashDraft={(draft) => setDrafts((prev) => ({ ...prev, [q.id]: draft }))}
           onOpenActivity={() => {
             onClose();
             onOpenActivity();
@@ -117,7 +118,7 @@ export function QuestionsSheet({
           onMatchUsdc={(eventId, transactionId) => answer(q.id, () => matchUsdc.mutateAsync({ eventId, transactionId }))}
           onDismissUsdc={(transactionId) => answer(q.id, () => dismissUsdc.mutateAsync(transactionId))}
           onCashFromWallet={(transactionId) => answer(q.id, () => fromWallet.mutateAsync(transactionId))}
-          onCashCard={(transactionId, reply) => answer(q.id, () => cashCard.mutateAsync({ id: transactionId, answer: reply }))}
+          onCashCard={(transactionId, reply, draft) => answer(q.id, () => cashCard.mutateAsync({ id: transactionId, answer: reply }), draft)}
           onPayWith={(paymentId, transactionId) => answer(q.id, () => payWith.mutateAsync({ paymentId, transactionIds: [transactionId] }))}
           onNotPaidBy={(paymentId, transactionId) => answer(q.id, () => notPaidBy.mutateAsync({ paymentId, transactionId }))}
           onSetDate={(eventId, date) => answer(q.id, () => setIncomeDate.mutateAsync({ eventId, date }))}
