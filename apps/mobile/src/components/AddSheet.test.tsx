@@ -1,6 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { AddSheet } from "./AddSheet";
-import { fakeApi, renderWith, todayFixture } from "../testing";
+import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
 import { kyivDate } from "../format";
 
 const noop = () => undefined;
@@ -275,6 +275,133 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
       await backToMenu();
       expect(api.markPaid).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("while saving, «Назад» and «Закрыть» wait for the answer (ЯВ24)", () => {
+    /** The server's answer, held until the test gives it: a mock that answers at once never shows the saving. */
+    const held = <T,>() => {
+      let answer!: (value: T) => void;
+      let fail!: (error: Error) => void;
+      const promise = new Promise<T>((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      });
+      return { promise, answer, fail };
+    };
+    // Closing slides out for 200 ms before it calls onClose: wait past it before saying it did not close.
+    const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+    // The saving is on screen a moment after the request is sent: wait for it, then try both ways out.
+    const tryToLeave = async () => {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" }).props.accessibilityState).toMatchObject({ disabled: true }));
+      expect(screen.getByRole("button", { name: "Назад" }).props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(screen.getByRole("button", { name: "Назад" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+      await outlast();
+    };
+    const fill = async (action: string) => {
+      await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
+      if (action === "Трата") await press("Кафе и рестораны");
+    };
+
+    for (const action of ["Трата", "Получил", "Перевёл между своими"]) {
+      it(`«${action}»: the form stays until the operation is saved, then closes`, async () => {
+        const api = fakeApi(started());
+        const saving = held<ReturnType<typeof txFixture>>();
+        api.addCashOperation.mockReturnValueOnce(saving.promise);
+        const onClose = jest.fn();
+        await renderWith(<AddSheet onClose={onClose} />, api);
+        await press(action);
+        await fill(action);
+        await press("Сохранить");
+        await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledTimes(1));
+        await tryToLeave();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByLabelText("Сумма")).toBeTruthy();
+        expect(screen.queryByText("Добавить")).toBeNull();
+        await act(async () => saving.answer(txFixture({ manual: true, accountKind: "cash" })));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      });
+    }
+
+    it("after a failed save the form says so and «Назад» works again", async () => {
+      const api = fakeApi(started());
+      const saving = held<ReturnType<typeof txFixture>>();
+      api.addCashOperation.mockReturnValueOnce(saving.promise);
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, api);
+      await press("Получил");
+      await fill("Получил");
+      await press("Сохранить");
+      await tryToLeave();
+      expect(screen.getByLabelText("Сумма")).toBeTruthy();
+      await act(async () => saving.fail(new Error("offline")));
+      expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+      await press("Назад");
+      expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
+    });
+
+    it("the first purchase waits through both steps, the start of the wallet and the purchase", async () => {
+      const api = fakeApi(notStarted());
+      const starting = held<{ started: boolean; start: string; balance: number }>();
+      const saving = held<ReturnType<typeof txFixture>>();
+      api.startCash.mockReturnValueOnce(starting.promise);
+      api.addCashOperation.mockReturnValueOnce(saving.promise);
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, api);
+      await press("Трата");
+      await fireEvent.changeText(await screen.findByLabelText("Наличные после этой траты"), "3260");
+      await fill("Трата");
+      await press("Сохранить");
+      await waitFor(() => expect(api.startCash).toHaveBeenCalledTimes(1));
+      await tryToLeave();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => starting.answer({ started: true, start: kyivDate(), balance: 350_000 }));
+      await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledTimes(1));
+      await tryToLeave();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Сумма")).toBeTruthy();
+      await act(async () => saving.answer(txFixture({ manual: true, accountKind: "cash" })));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it("starting the wallet inside «+» holds the sheet until the answer, then the form opens and «Назад» works", async () => {
+      const api = fakeApi(notStarted());
+      const starting = held<{ started: boolean; start: string; balance: number }>();
+      api.startCash.mockReturnValueOnce(starting.promise);
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, api);
+      await press("Получил");
+      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "5000");
+      await press("Начать учёт");
+      await waitFor(() => expect(api.startCash).toHaveBeenCalledTimes(1));
+      await tryToLeave();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      api.cash.mockResolvedValue({ started: true, start: kyivDate(), balance: 500_000 });
+      await act(async () => starting.answer({ started: true, start: kyivDate(), balance: 500_000 }));
+      expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Назад" }).props.accessibilityState).toMatchObject({ disabled: false });
+      await press("Назад");
+      expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("«Оплачено» from «+» stays until the payment is marked, then closes", async () => {
+      const api = fakeApi({ ...started(), ...withUpcoming([rent]) });
+      const marking = held<undefined>();
+      api.markPaid.mockReturnValueOnce(marking.promise);
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, api);
+      await press("Оплатил платёж");
+      await press("Оплачено");
+      await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(1));
+      await tryToLeave();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Оплачено" })).toBeTruthy();
+      await act(async () => marking.answer(undefined));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
   });
 });

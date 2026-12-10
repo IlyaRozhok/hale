@@ -70,7 +70,7 @@ export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
   };
 
   return (
-    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose} onBack={onBack}>
+    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose} onBack={onBack} busy={busy}>
       {alreadyPaid > 0 && <Text style={styles.muted}>{`Уже оплачено ${formatMoney(alreadyPaid)} из ${formatMoney(payment.amount)}`}</Text>}
       {offered.length > 0 && (
         <View style={styles.stack}>
