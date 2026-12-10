@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { PaymentPaidSheet } from "./PaymentPaidSheet";
 import { fakeApi, renderWith, txFixture } from "../testing";
 
@@ -154,5 +154,96 @@ describe("a step back (ЯВ14)", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     expect(api.markPaid).not.toHaveBeenCalled();
+  });
+});
+
+describe("while saving (ЯВ24)", () => {
+  /** The server's answer, held until the test gives it: a mock that answers at once never shows the saving. */
+  const held = () => {
+    let answer!: () => void;
+    let fail!: (error: Error) => void;
+    const promise = new Promise<never>((resolve, reject) => {
+      answer = () => resolve(undefined as never);
+      fail = reject;
+    });
+    return { promise, answer, fail };
+  };
+  // Closing slides out for 200 ms before it calls onClose: wait past it before saying it did not close.
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  const open = async (api: ReturnType<typeof fakeApi>, over: Partial<typeof payment> = {}) => {
+    const onBack = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(<PaymentPaidSheet payment={{ ...payment, ...over }} today="2026-11-09" onClose={onClose} onBack={onBack} />, api);
+    return { onBack, onClose };
+  };
+  // The saving is on screen a moment after the request is sent: wait for it, then try both ways out.
+  const tryToLeave = async () => {
+    await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" }).props.accessibilityState).toMatchObject({ disabled: true }));
+    expect(screen.getByRole("button", { name: "Назад" }).props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByRole("button", { name: "Назад" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+    await outlast();
+  };
+
+  it("just paid: «Назад» and «Закрыть» wait for the answer, then the sheet closes", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
+    const marking = held();
+    api.markPaid.mockReturnValueOnce(marking.promise);
+    const { onBack, onClose } = await open(api);
+    await press("Оплачено");
+    await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(11));
+    await tryToLeave();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => marking.answer());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("paid with chosen operations: the same", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => [silpo]) });
+    const paying = held();
+    api.payWith.mockReturnValueOnce(paying.promise);
+    const { onBack, onClose } = await open(api);
+    await tick(/Видача готівки Сільпо/);
+    await press("Оплачено");
+    await waitFor(() => expect(api.payWith).toHaveBeenCalledWith(11, [1]));
+    await tryToLeave();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => paying.answer());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("paid from the wallet: the same", async () => {
+    const api = fakeApi({
+      paymentCandidates: jest.fn(async () => []),
+      cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 2_000_000 })),
+    });
+    const paying = held();
+    api.payFromWallet.mockReturnValueOnce(paying.promise);
+    const { onBack, onClose } = await open(api);
+    await fireEvent(await screen.findByLabelText("Из моих наличных"), "valueChange", true);
+    await press("Оплачено");
+    await waitFor(() => expect(api.payFromWallet).toHaveBeenCalledWith(11));
+    await tryToLeave();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => paying.answer());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("after a failed save, «Назад» works again", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
+    const marking = held();
+    api.markPaid.mockReturnValueOnce(marking.promise);
+    const { onBack, onClose } = await open(api);
+    await press("Оплачено");
+    await tryToLeave();
+    await act(async () => marking.fail(new Error("offline")));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    await press("Назад");
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

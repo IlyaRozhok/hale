@@ -46,13 +46,18 @@ type Props = {
    * a sheet opened anywhere else is not given one and shows none.
    */
   onBack?: () => void;
+  /**
+   * The form is saving (task ЯВ24): until the server answers, «Назад», «Закрыть», a tap outside and a swipe down do
+   * nothing, so the answer, «сохранено» or the error, is not lost with a closed sheet. Absent, the sheet is as before.
+   */
+  busy?: boolean;
 };
 
 /**
  * A bottom sheet: glass over a scrim that fades in place, so only the panel moves. Closed with a
  * button, by tapping outside or by swiping it down.
  */
-export function Sheet({ title, subtitle, onClose, onOpened, children, footer, onBack }: Props) {
+export function Sheet({ title, subtitle, onClose, onOpened, children, footer, onBack, busy = false }: Props) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const shown = useRef(new Animated.Value(0)).current;
@@ -62,6 +67,9 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
   const still = useRef(false);
   const opened = useRef(onOpened);
   opened.current = onOpened;
+  // Read by the touch handlers and `close`, which may run before the next render.
+  const saving = useRef(busy);
+  saving.current = busy;
 
   const animate = useCallback(
     (toValue: number, ms: number, done?: (result: { finished: boolean }) => void) =>
@@ -84,7 +92,7 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
   }, [animate]);
 
   const close = useCallback(() => {
-    if (closing.current) return;
+    if (closing.current || saving.current) return;
     closing.current = true;
     animate(0, CLOSE_MS, onClose);
   }, [animate, onClose]);
@@ -102,6 +110,8 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
     const t = touch.current;
     const { pageX, pageY, timestamp } = e.nativeEvent;
     const dy = pageY - t.y;
+    // While saving the panel does not follow the finger: it could not be let go to close.
+    if (!t.dragging && saving.current) return;
     if (!t.dragging && !shouldDragSheet({ dx: pageX - t.x, dy }, scrollTop.current)) return;
     t.dragging = true;
     if (timestamp > t.lastT) t.speed = (pageY - t.lastY) / (timestamp - t.lastT);
@@ -116,7 +126,7 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
     const t = touch.current;
     if (!t.dragging) return;
     t.dragging = false;
-    if (shouldCloseSheet({ dy: t.lastY - t.y, vy: t.speed })) close();
+    if (!saving.current && shouldCloseSheet({ dy: t.lastY - t.y, vy: t.speed })) close();
     else goBack();
   };
 
@@ -132,7 +142,7 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
     <Modal visible transparent animationType="none" onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={styles.root}>
         <Animated.View style={[styles.scrim, { opacity: shown }]}>
-          <Pressable accessible={false} onPress={close} style={styles.fill} />
+          <Pressable testID="sheet-scrim" accessible={false} onPress={close} style={styles.fill} />
         </Animated.View>
         <Animated.View
           testID="sheet-panel"
@@ -146,7 +156,14 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
             <View style={styles.grabber} />
             <View style={styles.head}>
               {onBack && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Назад" onPress={onBack} style={styles.back}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Назад"
+                  accessibilityState={{ disabled: busy }}
+                  disabled={busy}
+                  onPress={onBack}
+                  style={[styles.back, busy && styles.off]}
+                >
                   <Text style={styles.backText}>Назад</Text>
                 </Pressable>
               )}
@@ -154,7 +171,7 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
                 <Text style={styles.title}>{title}</Text>
                 {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
               </View>
-              <CloseButton onPress={close} />
+              <CloseButton onPress={close} disabled={busy} />
             </View>
             <ScrollView
               testID="sheet-body"
@@ -199,6 +216,8 @@ const styles = StyleSheet.create({
   // The same quiet word as «Закрыть» (CloseButton), on the other side of the title.
   back: { minHeight: touchMin, justifyContent: "center", paddingHorizontal: space.sm, marginLeft: -space.sm },
   backText: { ...type.label, color: color.fg.muted },
+  // While saving, as «Закрыть» then and a disabled main button.
+  off: { opacity: 0.6 },
   title: { ...type.title, color: color.fg.default },
   subtitle: { ...type.body, color: color.fg.muted },
   body: { gap: space.md, paddingBottom: space.md },

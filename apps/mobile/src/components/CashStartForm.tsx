@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { tokens } from "@hale/tokens";
 import { ApiError } from "../api/client";
@@ -16,13 +16,23 @@ const { color, type } = tokens;
  * Shown only while the wallet reads as not started. The server refuses a second start with a 409: the wallet was
  * started elsewhere and this copy is stale. Then the wallet is read again, and once it comes back started the
  * sheet around the form shows it instead (ЯВ13); trying again would only repeat the refusal.
+ *
+ * `onBusy` tells the sheet around it when the start is on its way and when it is over (ЯВ24), so the sheet does not
+ * close or step back before the answer. Gone from the screen, the form is no longer busy.
  */
-export function CashStartForm() {
+export function CashStartForm({ onBusy }: { onBusy?: (busy: boolean) => void } = {}) {
   const cash = useCash();
   const start = useStartCash();
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const busy = start.isPending || reading;
+  const tell = useRef(onBusy);
+  tell.current = onBusy;
+  useEffect(() => {
+    tell.current?.(busy);
+    return () => tell.current?.(false);
+  }, [busy]);
   const failed = () => setMessage("Не удалось сохранить. Попробуйте ещё раз.");
 
   const readAgain = async () => {
@@ -50,7 +60,7 @@ export function CashStartForm() {
       <Text style={styles.muted}>С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.</Text>
       <Field label="Наличные сейчас" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       {message && <ErrorText>{message}</ErrorText>}
-      <PrimaryButton label="Начать учёт" disabled={start.isPending || reading} onPress={save} />
+      <PrimaryButton label="Начать учёт" disabled={busy} onPress={save} />
     </>
   );
 }

@@ -87,7 +87,10 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   const [date, setDate] = useState(tx?.localDate ?? kyivDate());
   const [note, setNote] = useState(tx?.description ?? "");
   const [message, setMessage] = useState<string | null>(null);
+  // While any of these is on its way the sheet does not close or step back (ЯВ24).
   const busy = start.isPending || add.isPending || patch.isPending || remove.isPending;
+  // The start form of its own, before an operation that is no first purchase: it says when it is saving.
+  const [starting, setStarting] = useState(false);
   // Asked once, in a purchase only, while the server says the wallet is not started.
   const notStarted = !tx && cash.data?.started === false;
   const firstTime = notStarted && mode === "spend";
@@ -155,7 +158,7 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
 
   if (tx?.type === "obligation") {
     return (
-      <Sheet title={tx.description} subtitle="Наличные" onClose={onClose}>
+      <Sheet title={tx.description} subtitle="Наличные" onClose={onClose} busy={busy}>
         <Text style={styles.muted}>Платёж из плана, оплачен наличными. Если удалить, платёж снова станет неоплаченным.</Text>
         {message && <ErrorText>{message}</ErrorText>}
         <Pressable accessibilityRole="button" accessibilityLabel="Удалить" disabled={busy} onPress={confirmDelete} style={styles.delete}>
@@ -167,14 +170,14 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
 
   if (notStarted && !firstTime) {
     return (
-      <Sheet title={MODES[mode!].title} onClose={onClose} onBack={onBack}>
-        <CashStartForm />
+      <Sheet title={MODES[mode!].title} onClose={onClose} onBack={onBack} busy={starting}>
+        <CashStartForm onBusy={setStarting} />
       </Sheet>
     );
   }
 
   return (
-    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack}>
+    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack} busy={busy}>
       {/* Two kinds («Перевёл между своими») fit the native switch; all four, when an operation is edited, do not:
           «Перевёл в свои» and «Обменял USDC» would be cut short in a quarter of the row, so they stay chips. */}
       {!correction && kinds.length === 2 && (
