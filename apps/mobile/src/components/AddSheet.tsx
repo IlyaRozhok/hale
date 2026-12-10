@@ -12,7 +12,12 @@ import { Sheet } from "./Sheet";
 const { color, radius, space, touchMin, type } = tokens;
 
 type Payment = TodayDto["upcoming"][number];
-type Step = { to: "menu" } | { to: "cash"; mode: CashMode } | { to: "payments" } | { to: "paid"; payment: Payment };
+/** `back` of «Оплачено»: the list it was picked from, or the menu when the one payment due opened it straight away. */
+type Step =
+  | { to: "menu" }
+  | { to: "cash"; mode: CashMode }
+  | { to: "payments" }
+  | { to: "paid"; payment: Payment; back: "menu" | "payments" };
 
 /** "Квартплата" due "2026-12-06" as "Квартплата · 6 дек". */
 const nearest = (p: Payment) => {
@@ -24,18 +29,24 @@ const nearest = (p: Payment) => {
  * «Добавить»: the one window behind «+» for everything entered by hand (task Д5, variant А). A short list of
  * actions, each with one quiet line, leads into the forms that already exist: a cash operation, or «Оплачено» for
  * a payment from `GET /today`'s upcoming ones, nearest first. With none due the payment action is not shown.
+ * Each step after the menu has «Назад» (ЯВ14): a form goes back to the menu, «Оплачено» to the list of payments.
  */
 export function AddSheet({ onClose }: { onClose: () => void }) {
   const today = useToday();
   const [step, setStep] = useState<Step>({ to: "menu" });
   const upcoming = today.data?.upcoming ?? [];
 
-  if (step.to === "cash") return <CashOperationSheet mode={step.mode} onClose={onClose} />;
-  if (step.to === "paid" && today.data) return <PaymentPaidSheet payment={step.payment} today={today.data.date} onClose={onClose} />;
+  const toMenu = () => setStep({ to: "menu" });
+
+  if (step.to === "cash") return <CashOperationSheet mode={step.mode} onClose={onClose} onBack={toMenu} />;
+  if (step.to === "paid" && today.data) {
+    const back = step.back;
+    return <PaymentPaidSheet payment={step.payment} today={today.data.date} onClose={onClose} onBack={() => setStep({ to: back })} />;
+  }
 
   if (step.to === "payments") {
     return (
-      <Sheet title="Оплатил платёж" onClose={onClose}>
+      <Sheet title="Оплатил платёж" onClose={onClose} onBack={toMenu}>
         {upcoming.map((p) => {
           const { day, month } = dayMonth(p.dueOn);
           return (
@@ -43,7 +54,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
               key={p.id}
               accessibilityRole="button"
               accessibilityLabel={`${p.name}, ${day} ${month}, ${formatMoney(p.amount)}`}
-              onPress={() => setStep({ to: "paid", payment: p })}
+              onPress={() => setStep({ to: "paid", payment: p, back: "payments" })}
               style={styles.row}
             >
               <View style={styles.texts}>
@@ -69,7 +80,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
             line: nearest(first),
             icon: "check" as const,
             tint: color.fg.muted,
-            onPress: () => setStep(upcoming.length === 1 ? { to: "paid", payment: first } : { to: "payments" }),
+            onPress: () => setStep(upcoming.length === 1 ? { to: "paid", payment: first, back: "menu" } : { to: "payments" }),
           },
         ]
       : []),

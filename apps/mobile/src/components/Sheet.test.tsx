@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react-native";
+import { fireEvent, screen, within } from "@testing-library/react-native";
 import { StyleSheet, Text } from "react-native";
 import { tokens } from "@hale/tokens";
 import { Sheet } from "./Sheet";
@@ -33,5 +33,36 @@ describe("Sheet footer (ЯМ2)", () => {
     );
     expect(within(screen.getByTestId("sheet-body")).getByText("Содержимое")).toBeTruthy();
     expect(screen.queryByTestId("sheet-footer")).toBeNull();
+  });
+});
+
+describe("Sheet back step (ЯВ14)", () => {
+  it("has no «Назад» unless the sheet is given a step back", async () => {
+    await renderWith(
+      <Sheet title="Окно" onClose={noop}>
+        <Text>Содержимое</Text>
+      </Sheet>,
+      fakeApi(),
+    );
+    expect(screen.getByRole("button", { name: "Закрыть" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
+  });
+
+  it("«Назад» takes the step back and does not close the sheet", async () => {
+    const onBack = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(
+      <Sheet title="Окно" onClose={onClose} onBack={onBack}>
+        <Text>Содержимое</Text>
+      </Sheet>,
+      fakeApi(),
+    );
+    const back = screen.getByRole("button", { name: "Назад" });
+    // In the head, next to «Закрыть», and in its quiet style.
+    expect(within(screen.getByTestId("sheet-panel")).getByRole("button", { name: "Назад" })).toBe(back);
+    expect(screen.getByText("Назад").props.style).toEqual(screen.getByText("Закрыть").props.style);
+    await fireEvent.press(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

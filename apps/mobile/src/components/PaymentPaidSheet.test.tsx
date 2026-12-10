@@ -137,3 +137,22 @@ describe("a payment paid in parts (Б9)", () => {
     expect(screen.queryByText(/^Уже оплачено/)).toBeNull();
   });
 });
+
+describe("a step back (ЯВ14)", () => {
+  it("has no «Назад» when it is not given one, as on «Сегодня»", async () => {
+    await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-02" onClose={noop} />, fakeApi({ paymentCandidates: jest.fn(async () => []) }));
+    expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
+  });
+
+  it("«Назад» goes back, saving nothing", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
+    const onBack = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-02" onClose={onClose} onBack={onBack} />, api);
+    await press("Назад");
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(api.markPaid).not.toHaveBeenCalled();
+  });
+});

@@ -10,7 +10,13 @@ import { Sheet } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
 
-type Props = { payment: TodayDto["upcoming"][number]; today: string; onClose: () => void };
+type Props = {
+  payment: TodayDto["upcoming"][number];
+  today: string;
+  onClose: () => void;
+  /** A step back, only when «+» opened it (ЯВ14): to the list of payments, or to the menu. */
+  onBack?: () => void;
+};
 
 const spent = (t: TransactionDto) => Math.abs(t.amountUah ?? t.amount);
 /**
@@ -29,7 +35,7 @@ const COVER_TOLERANCE = 2_000;
  * `payment.amount` is in hryvnias whatever `currency` says: "Сегодня" converts a foreign payment
  * before sending it, so every amount here takes the hryvnia sign.
  */
-export function PaymentPaidSheet({ payment, today, onClose }: Props) {
+export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
   const id = Number(payment.id);
   const cash = useCash();
   const candidates = usePaymentCandidates(id);
@@ -64,7 +70,7 @@ export function PaymentPaidSheet({ payment, today, onClose }: Props) {
   };
 
   return (
-    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose}>
+    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose} onBack={onBack}>
       {alreadyPaid > 0 && <Text style={styles.muted}>{`Уже оплачено ${formatMoney(alreadyPaid)} из ${formatMoney(payment.amount)}`}</Text>}
       {offered.length > 0 && (
         <View style={styles.stack}>

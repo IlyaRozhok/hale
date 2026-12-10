@@ -206,4 +206,75 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(2));
     });
   });
+
+  describe("a step back (ЯВ14)", () => {
+    const backToMenu = async () => {
+      await press("Назад");
+      expect(await screen.findByText("Добавить")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Трата" })).toBeTruthy();
+      expect(screen.queryByLabelText("Сумма")).toBeNull();
+    };
+
+    it("the menu itself has no «Назад»", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi(started()));
+      expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
+    });
+
+    for (const action of ["Трата", "Получил", "Перевёл между своими"]) {
+      it(`from the form of «${action}» goes back to the menu, without closing or saving`, async () => {
+        const api = fakeApi(started());
+        const onClose = jest.fn();
+        await renderWith(<AddSheet onClose={onClose} />, api);
+        await press(action);
+        await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
+        await backToMenu();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(api.addCashOperation).not.toHaveBeenCalled();
+        // The way forward is open again.
+        await press("Получил");
+        expect(await screen.findByText("Наличных больше, лимит не меняется.")).toBeTruthy();
+      });
+    }
+
+    it("from the start of the wallet goes back to the menu too", async () => {
+      const api = fakeApi(notStarted());
+      await renderWith(<AddSheet onClose={noop} />, api);
+      await press("Получил");
+      expect(await screen.findByText(/Сколько наличных у вас сейчас/)).toBeTruthy();
+      await backToMenu();
+      expect(api.startCash).not.toHaveBeenCalled();
+    });
+
+    it("from the list of payments goes back to the menu", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), ...withUpcoming([rent, internet]) }));
+      await press("Оплатил платёж");
+      expect(await screen.findByRole("button", { name: /^Интернет/ })).toBeTruthy();
+      await backToMenu();
+    });
+
+    it("from «Оплачено» goes back to the list of payments when there were several", async () => {
+      const api = fakeApi({ ...started(), ...withUpcoming([rent, internet]) });
+      await renderWith(<AddSheet onClose={noop} />, api);
+      await press("Оплатил платёж");
+      await press(/^Интернет/);
+      expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
+      await press("Назад");
+      expect(await screen.findByRole("button", { name: /^Квартплата/ })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Интернет/ })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Оплачено" })).toBeNull();
+      expect(api.markPaid).not.toHaveBeenCalled();
+      // And from the list, one more step reaches the menu.
+      await backToMenu();
+    });
+
+    it("from «Оплачено» goes back to the menu when the one payment due opened it straight away", async () => {
+      const api = fakeApi({ ...started(), ...withUpcoming([rent]) });
+      await renderWith(<AddSheet onClose={noop} />, api);
+      await press("Оплатил платёж");
+      expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
+      await backToMenu();
+      expect(api.markPaid).not.toHaveBeenCalled();
+    });
+  });
 });

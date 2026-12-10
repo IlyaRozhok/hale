@@ -47,8 +47,14 @@ const MODES: Record<CashMode, { title: string; kinds: CashOperationKind[] }> = {
 };
 
 type Props =
-  | { /** An operation entered earlier, to change or delete. */ tx: TransactionDto; mode?: never; onClose: () => void }
-  | { tx?: never; /** A new operation, from «Добавить». */ mode: CashMode; onClose: () => void };
+  | { /** An operation entered earlier, to change or delete. */ tx: TransactionDto; mode?: never; onClose: () => void; onBack?: never }
+  | {
+      tx?: never;
+      /** A new operation, from «Добавить». */ mode: CashMode;
+      onClose: () => void;
+      /** Back to the menu of «Добавить» (ЯВ14). */
+      onBack?: () => void;
+    };
 
 /** What an exchange does, once both amounts are typed: the rate it came to, then where the money goes (task Б22). */
 const exchangeEffect = (cents: number, kopecks: number) =>
@@ -63,7 +69,7 @@ const exchangeEffect = (cents: number, kopecks: number) =>
  * a step of its own, never combined with the operation. A purchase is spent only from cash here: the server keeps
  * no spending from a manual account.
  */
-export function CashOperationSheet({ tx, mode, onClose }: Props) {
+export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   const cash = useCash();
   const start = useStartCash();
   const add = useAddCashOperation();
@@ -161,14 +167,14 @@ export function CashOperationSheet({ tx, mode, onClose }: Props) {
 
   if (notStarted && !firstTime) {
     return (
-      <Sheet title={MODES[mode!].title} onClose={onClose}>
+      <Sheet title={MODES[mode!].title} onClose={onClose} onBack={onBack}>
         <CashStartForm />
       </Sheet>
     );
   }
 
   return (
-    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose}>
+    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack}>
       {/* Two kinds («Перевёл между своими») fit the native switch; all four, when an operation is edited, do not:
           «Перевёл в свои» and «Обменял USDC» would be cut short in a quarter of the row, so they stay chips. */}
       {!correction && kinds.length === 2 && (
