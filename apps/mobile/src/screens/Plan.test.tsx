@@ -439,6 +439,8 @@ describe("Plan, own and set-aside accounts (Д2б, variant А)", () => {
     await openAside();
     await fireEvent.press(screen.getByRole("button", { name: "Добавить счёт" }));
     expect(await screen.findByText("Новый счёт")).toBeTruthy();
+    // From «Отложено» the switch stays (ЯВ16 takes it away only on the way from a goal).
+    expect(screen.getByLabelText("Входит в свои деньги").props.value).toBe(false);
     await fireEvent.changeText(screen.getByLabelText("Название"), "Конверт");
     await fireEvent.changeText(screen.getByLabelText("Остаток"), "3000");
     const add = screen.getAllByRole("button", { name: "Добавить счёт" });
@@ -1164,6 +1166,51 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
     await press("Новая цель");
     await fireEvent.press(await screen.findByRole("button", { name: "Другое место" }));
     expect(await screen.findByText("Новый счёт")).toBeTruthy();
+  });
+
+  it("keeps «Где копите?» with «Другое место» when nothing is set aside and there is no Binance; the place made there can be chosen (ЯВ16)", async () => {
+    // Nothing set aside, no Binance: only the wallet, which a goal is never kept in.
+    const bare = () => {
+      const base = todayWithItems([wallet]);
+      return todayFixture({ accounts: { ...base.accounts, setAside: [] } });
+    };
+    let made = false;
+    const api = fakeApi({
+      today: jest.fn(async () => (made ? todayFixture({ accounts: { ...bare().accounts, setAside: [deposit] } }) : bare())),
+      goals: jest.fn(async () => []),
+      createManualBalance: jest.fn(async () => {
+        made = true;
+        return balanceFixture();
+      }),
+    });
+    await renderWith(<Plan />, api);
+    await press("Цели");
+    await press("Новая цель");
+    expect(await screen.findByText("Где копите?")).toBeTruthy();
+    expect(screen.getAllByRole("radio").map((r) => r.props.accessibilityLabel)).toEqual(["Без места"]);
+    await fireEvent.press(screen.getByRole("button", { name: "Другое место" }));
+    expect(await screen.findByText("Новый счёт")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Название"), "Депозит");
+    await fireEvent.changeText(screen.getByLabelText("Остаток"), "60000");
+    await fireEvent.press(screen.getAllByRole("button", { name: "Добавить счёт" }).at(-1)!);
+    await waitFor(() => expect(api.createManualBalance).toHaveBeenCalledWith({ name: "Депозит", amount: 6_000_000, currency: "UAH", counts_as_own: false }));
+    await waitFor(() => expect(screen.queryByText("Новый счёт")).toBeNull());
+    await fireEvent.press(await screen.findByRole("radio", { name: "Депозит" }));
+    expect(chosen("Депозит")).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText("Название цели"), "Отпуск");
+    await fireEvent.changeText(screen.getByLabelText("Сумма цели, ₴"), "90 000");
+    await fireEvent.press(screen.getByRole("button", { name: "Добавить цель" }));
+    await waitFor(() => expect(api.createGoal).toHaveBeenCalledWith({ name: "Отпуск", target_cents: 9_000_000, place: { source: "manual", id: 9 } }));
+  });
+
+  it("«Новый счёт» opened from «Другое место» has no «Входит в свои деньги»: such a place would not be offered (ЯВ16)", async () => {
+    await renderWith(<Plan />, fakeApi(newer()));
+    await press("Цели");
+    await press("Новая цель");
+    await fireEvent.press(await screen.findByRole("button", { name: "Другое место" }));
+    expect(await screen.findByText("Новый счёт")).toBeTruthy();
+    expect(screen.queryByLabelText("Входит в свои деньги")).toBeNull();
+    expect(screen.queryByText("Покупки с этого счёта всё равно считаются в лимите.")).toBeNull();
   });
 
   it("has no «Где копите?» when the server's goals carry no currency (an older server)", async () => {

@@ -168,6 +168,16 @@ describe("a new account (Д2б, variant А)", () => {
     expect(screen.getByText(LIMIT_NOTE)).toBeTruthy();
   });
 
+  it("opened for a goal's place, has no switch and no note, and adds the account set aside (ЯВ16)", async () => {
+    const api = fakeApi();
+    await renderWith(<NewAccountSheet ownSwitch={false} onClose={noop} />, api);
+    expect(screen.getByText("Новый счёт")).toBeTruthy();
+    expect(screen.queryByLabelText(OWN)).toBeNull();
+    expect(screen.queryByText(LIMIT_NOTE)).toBeNull();
+    await fill("Депозит", "100");
+    await waitFor(() => expect(api.createManualBalance).toHaveBeenCalledWith({ name: "Депозит", amount: 10_000, currency: "UAH", counts_as_own: false }));
+  });
+
   it("adds it set aside by default, saying so to the server, and closes", async () => {
     const api = fakeApi();
     const onClose = jest.fn();
