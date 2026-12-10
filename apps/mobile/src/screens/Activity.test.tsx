@@ -173,6 +173,27 @@ describe("Activity list", () => {
     expect(screen.getByText("Первая")).toBeTruthy();
   });
 
+  it("says so at the end of the list when the next page fails, and «Повторить» brings its rows (ЯВ12)", async () => {
+    const transactions = jest
+      .fn()
+      .mockResolvedValueOnce({ items: [txFixture({ id: 1, description: "Первая" })], nextCursor: "c1", dayTotals: {} })
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce({ items: [txFixture({ id: 2, description: "Вторая" })], nextCursor: null, dayTotals: {} });
+    await renderWith(<Activity />, fakeApi({ transactions }));
+    await screen.findByText("Первая");
+    await fireEvent(screen.getByTestId("activity-list"), "endReached");
+    expect(await screen.findByText("Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
+    // The rows already loaded stay; the line is under them, not in their place.
+    expect(screen.getByText("Первая")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByText("Вторая")).toBeTruthy();
+    expect(transactions).toHaveBeenCalledTimes(3);
+    expect(transactions).toHaveBeenLastCalledWith({ cursor: "c1", group: "spend" });
+    expect(screen.queryByText(/Не получилось загрузить операции/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+    expect(screen.getByText("Первая")).toBeTruthy();
+  });
+
   it("starts on spending, and the chips switch to income, everything and questions", async () => {
     const transactions = jest.fn(async (q: { group?: string; needsLabel?: boolean }) => ({
       items: [txFixture({ id: 1, description: q.needsLabel ? "Вопрос" : `Группа ${q.group}` })],
