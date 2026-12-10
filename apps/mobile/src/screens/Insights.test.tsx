@@ -1185,6 +1185,27 @@ describe("Insights", () => {
         expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
         expect(tab("Подписки")).toBeTruthy();
       });
+
+      it("«Не показывать такое» that did not reach the server says so, and the line stays (ЯВ11)", async () => {
+        const dismissObservation = jest.fn(async () => {
+          throw new ApiError(500);
+        });
+        const api = fakeApi({
+          observation: jest.fn(async () => subs),
+          observationShown: jest.fn(async () => subs),
+          dismissObservation,
+          insights: jest.fn(async () => insightsFixture({ subscriptions })),
+        });
+        await renderWith(<Insights now={now} />, api);
+        await fireEvent.press(await screen.findByText(SUBS_TEXT));
+        await fireEvent.press(await screen.findByRole("button", { name: "Не показывать такое" }));
+        await waitFor(() => expect(dismissObservation).toHaveBeenCalledWith({ kind: "subscriptions", category: null }));
+        // The same floating line as a failed «Не подписка», with nothing to give back.
+        expect(await screen.findByText("Не получилось скрыть. Попробуйте ещё раз.")).toBeTruthy();
+        expect(within(screen.getByTestId("insights-notice")).queryByRole("button", { name: "Вернуть" })).toBeNull();
+        await waitFor(() => expect(dismiss()).toBeNull());
+        expect(screen.getByText(SUBS_TEXT)).toBeTruthy();
+      });
     });
   });
 });

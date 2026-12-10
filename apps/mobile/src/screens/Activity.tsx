@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { RouteProp } from "@react-navigation/native";
 import { tokens } from "@hale/tokens";
@@ -35,6 +35,10 @@ const TABS: { tab: Tab; label: string; empty: string }[] = [
 const TAB_OPTIONS = TABS.map((t) => ({ key: t.tab, label: t.label }));
 
 const SEARCH_DELAY_MS = 300;
+/** How long the floating line stays, as in «Итоги». */
+const NOTICE_MS = 5_000;
+/** What the floating line says when «Не показывать такое» did not reach the server (task ЯВ11). */
+const DISMISS_FAILED = "Не получилось скрыть. Попробуйте ещё раз.";
 
 /** A row an answer can be about: already answered, or still a plain transfer out. */
 const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientLabel !== null || t.type === "person_transfer");
@@ -100,6 +104,17 @@ export function Activity({ now = () => new Date(), route }: Props) {
   const [fromObservation, setFromObservation] = useState(false);
   // Once asked for here, today's observation keeps being watched, so a dismissal is followed by the new answer.
   const [watchObservation, setWatchObservation] = useState(false);
+  // Task ЯВ11: a short floating line when «Не показывать такое» did not reach the server, as «Итоги» say a failed
+  // «Не подписка».
+  const [failNotice, setFailNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  const sayFailed = (text: string) => {
+    clearTimeout(noticeTimer.current);
+    setFailNotice(text);
+    AccessibilityInfo.announceForAccessibility(text);
+    noticeTimer.current = setTimeout(() => setFailNotice(null), NOTICE_MS);
+  };
   // A row waiting for an answer opens the label sheet; "Изменить тип" there switches to the full editor,
   // and the editor of an answered transfer leads back to the label sheet, to change the answer.
   // Chosen once, by the row as it was tapped: `open` then follows what is saved, and that never switches the sheet.
@@ -364,8 +379,16 @@ export function Activity({ now = () => new Date(), route }: Props) {
                   accessibilityRole="button"
                   onPress={() => {
                     setFromObservation(false);
-                    // A refusal or no connection: the card comes back, so it can be pressed again.
-                    dismissObservation.mutate({ kind: "spike", category: noticedCategory }, { onError: () => setFromObservation(true) });
+                    // A refusal or no connection: the card comes back, so it can be pressed again, and the line says so.
+                    dismissObservation.mutate(
+                      { kind: "spike", category: noticedCategory },
+                      {
+                        onError: () => {
+                          setFromObservation(true);
+                          sayFailed(DISMISS_FAILED);
+                        },
+                      },
+                    );
                   }}
                   style={styles.noticeButton}
                 >
@@ -377,6 +400,13 @@ export function Activity({ now = () => new Date(), route }: Props) {
           ListEmptyComponent={list.isPending ? <ActivityIndicator color={color.fg.muted} /> : <Text style={styles.muted}>{emptyText}</Text>}
           ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={color.fg.muted} style={styles.footer} /> : undefined}
         />
+      )}
+      {failNotice !== null && (
+        <Glass kind="floating" testID="activity-notice" style={[styles.failNotice, { bottom: LAYOUT.tabBar + insets.bottom + space.sm }]}>
+          <Text style={styles.failNoticeText} accessibilityLiveRegion="polite">
+            {failNotice}
+          </Text>
+        </Glass>
       )}
       {open && showAnswer && (
         <RecipientLabelSheet
@@ -447,6 +477,19 @@ const styles = StyleSheet.create({
   noticeCaption: { ...type.caption, color: color.fg.muted },
   noticeButton: { minHeight: touchMin, justifyContent: "center", alignSelf: "flex-start" },
   noticeButtonText: { ...type.label, color: color.fg.muted },
+  // The floating line of «Итоги» (ЯМ6), here without an action.
+  failNotice: {
+    position: "absolute",
+    left: space.lg,
+    right: space.lg,
+    minHeight: touchMin + space.sm,
+    borderRadius: radius.card,
+    paddingHorizontal: space.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  failNoticeText: { ...type.body, color: color.fg.default, flexShrink: 1, paddingVertical: space.md },
   headButtons: { flexDirection: "row", gap: space.xs },
   badge: {
     position: "absolute",

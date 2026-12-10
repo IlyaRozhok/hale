@@ -249,7 +249,11 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
           onClose={() => setSubscriptionsOpen(false)}
           onDismiss={() => {
             setSubscriptionsOpen(false);
-            dismissObservation.mutate({ kind: "subscriptions", category: null });
+            // Task ЯВ11: a refusal or no connection keeps the line and says so, as a failed «Не подписка» does.
+            dismissObservation.mutate(
+              { kind: "subscriptions", category: null },
+              { onError: () => show({ text: DISMISS_FAILED, key: null }) },
+            );
           }}
         />
       )}
@@ -279,6 +283,9 @@ type Notice = { text: string; key: string | null };
 
 /** How long the floating line stays, as in the mockup. */
 const NOTICE_MS = 5_000;
+
+/** What the floating line says when «Не показывать такое» did not reach the server (task ЯВ11). */
+const DISMISS_FAILED = "Не получилось скрыть. Попробуйте ещё раз.";
 
 type MonthProps = {
   data: InsightsMonthDto;
