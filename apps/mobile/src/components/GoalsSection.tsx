@@ -35,7 +35,8 @@ function useGoalPlaces(): GoalPlaceOption[] {
 
 /**
  * «Где копите?» (ЯМ5): the places with their balances, one marked, «Без места» for a goal kept by hand, and, for a new
- * goal, «Другое место» opening the same «Новый счёт» as «Отложено».
+ * goal, «Другое место» opening «Новый счёт» as «Отложено» does, without «Входит в свои деньги» (ЯВ16). Shown even with
+ * no places yet: «Другое место» is then the only way to make one.
  */
 function PlacePicker({
   options,
@@ -235,7 +236,6 @@ export function GoalSheet({ goalId, onClose }: { goalId: number; onClose: () => 
 function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () => void }) {
   const create = useCreateGoal();
   const listed = useGoalPlaces();
-  const places = withPlaces && listed.length > 0;
   const [name, setName] = useState("");
   const [place, setPlace] = useState<GoalPlaceOption | null>(null);
   const [target, setTarget] = useState("");
@@ -263,12 +263,12 @@ function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () =>
   return (
     <Sheet title="Новая цель" onClose={onClose}>
       <Field label="Название цели" value={name} onChangeText={setName} />
-      {places ? <PlacePicker options={listed} value={place} onChange={choose} onOther={() => setAddingPlace(true)} /> : null}
+      {withPlaces ? <PlacePicker options={listed} value={place} onChange={choose} onOther={() => setAddingPlace(true)} /> : null}
       <Field label={`Сумма цели, ${mark(place?.currency ?? "USD")}`} keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
       {place ? <Text style={styles.note}>{IN_PLACE_NOTE}</Text> : null}
       {message ? <ErrorText>{message}</ErrorText> : null}
       <PrimaryButton label="Добавить цель" onPress={add} disabled={create.isPending} />
-      {addingPlace && <NewAccountSheet onClose={() => setAddingPlace(false)} />}
+      {addingPlace && <NewAccountSheet ownSwitch={false} onClose={() => setAddingPlace(false)} />}
     </Sheet>
   );
 }

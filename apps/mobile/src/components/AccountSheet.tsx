@@ -144,9 +144,11 @@ function ManualAccount({ item, onClose }: { item: OwnMoneyItemDto; onClose: () =
 
 /**
  * «Новый счёт» (Д2б, variant А): a deposit, another bank's card, an envelope — a name, a currency, a balance the person
- * keeps by hand. It is set aside unless switched on.
+ * keeps by hand. It is set aside unless switched on. Opened from a goal's «Другое место» it has no switch (ЯВ16): a place
+ * of own money is not offered to goals, so the new one stays set aside and shows up in «Где копите?»; the switch is in
+ * the account's own window later.
  */
-export function NewAccountSheet({ onClose }: { onClose: () => void }) {
+export function NewAccountSheet({ ownSwitch = true, onClose }: { ownSwitch?: boolean; onClose: () => void }) {
   const create = useCreateAccount();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState<ManualBalanceInput["currency"]>("UAH");
@@ -174,7 +176,7 @@ export function NewAccountSheet({ onClose }: { onClose: () => void }) {
       <Text style={styles.label}>Остаток</Text>
       <Field label="Остаток" keyboardType="decimal-pad" value={balance} onChangeText={setBalance} />
       <Text style={styles.muted}>Остаток вы правите сами, когда захотите.</Text>
-      <OwnSwitch value={own} onChange={setOwn} />
+      {ownSwitch ? <OwnSwitch value={own} onChange={setOwn} /> : null}
       {message ? <ErrorText>{message}</ErrorText> : null}
       <PrimaryButton label="Добавить счёт" onPress={add} disabled={create.isPending} />
     </Sheet>
