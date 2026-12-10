@@ -37,6 +37,20 @@ describe("adding a cash operation from the menu", () => {
     await waitFor(() => expect(screen.queryByLabelText("Сумма")).toBeNull());
   });
 
+  it("«Назад» in the form returns to the «+» menu, and «Закрыть» there closes it (ЯВ14)", async () => {
+    const api = fakeApi(started());
+    await renderWith(menu, api);
+    await openAdd();
+    await press("Трата");
+    expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+    await press("Назад");
+    expect(await screen.findByRole("button", { name: "Перевёл между своими" })).toBeTruthy();
+    expect(screen.queryByLabelText("Сумма")).toBeNull();
+    await press("Закрыть");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Перевёл между своими" })).toBeNull());
+    expect(api.addCashOperation).not.toHaveBeenCalled();
+  });
+
   it("other kinds need no category and keep a note", async () => {
     const api = fakeApi(started());
     await renderWith(menu, api);
@@ -287,6 +301,14 @@ describe("an operation entered by hand, in Activity", () => {
     await waitFor(() => expect(api.patchCashOperation).toHaveBeenCalledWith(5, { kind: "spend", amount: 45_000, category: "groceries", date: manual.localDate, note: "Рынок" }));
   });
 
+  it("has no «Назад»: it was not opened from «+» (ЯВ14)", async () => {
+    await renderWith(<Activity />, fakeApi({ transactions: jest.fn(async () => ({ items: [manual], nextCursor: null, dayTotals: {} })), ...started() }));
+    await fireEvent.press(await screen.findByText("Рынок"));
+    expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Закрыть" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
+  });
+
   it("deletes after asking", async () => {
     const alert = jest.spyOn(Alert, "alert");
     const api = fakeApi({ transactions: jest.fn(async () => ({ items: [manual], nextCursor: null, dayTotals: {} })), ...started() });
@@ -408,6 +430,13 @@ describe("a payment that is waiting, from the phrase of the day", () => {
     await press("Оплачено");
     await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(3));
     expect(api.payFromWallet).not.toHaveBeenCalled();
+  });
+
+  it("has no «Назад»: it was not opened from «+» (ЯВ14)", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => overdue()) }));
+    await press(/^Квартплата/);
+    expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
   });
 
   it("is paid from the wallet when it covers the payment", async () => {

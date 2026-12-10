@@ -19,7 +19,7 @@ import { CloseButton } from "./CloseButton";
 import { Glass } from "./Glass";
 import { shouldCloseSheet, shouldDragSheet } from "./sheetGesture";
 
-const { color, radius, space, type } = tokens;
+const { color, radius, space, touchMin, type } = tokens;
 
 const OPEN_MS = 280;
 const CLOSE_MS = 200;
@@ -40,13 +40,19 @@ type Props = {
    * does not push them off the screen. Without it the sheet is as it always was.
    */
   footer?: ReactNode;
+  /**
+   * A step back inside the window that opened this sheet (task ЯВ14): from a form of «+» to its menu, from
+   * «Оплачено» to the list of payments. Shown as the quiet word «Назад» at the top left, the twin of «Закрыть»;
+   * a sheet opened anywhere else is not given one and shows none.
+   */
+  onBack?: () => void;
 };
 
 /**
  * A bottom sheet: glass over a scrim that fades in place, so only the panel moves. Closed with a
  * button, by tapping outside or by swiping it down.
  */
-export function Sheet({ title, subtitle, onClose, onOpened, children, footer }: Props) {
+export function Sheet({ title, subtitle, onClose, onOpened, children, footer, onBack }: Props) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const shown = useRef(new Animated.Value(0)).current;
@@ -139,6 +145,11 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer }: 
           <Glass kind="floating" style={[styles.panel, { paddingBottom: insets.bottom + space.lg }]}>
             <View style={styles.grabber} />
             <View style={styles.head}>
+              {onBack && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Назад" onPress={onBack} style={styles.back}>
+                  <Text style={styles.backText}>Назад</Text>
+                </Pressable>
+              )}
               <View style={styles.titles}>
                 <Text style={styles.title}>{title}</Text>
                 {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
@@ -185,6 +196,9 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: "center", width: 36, height: 4, borderRadius: radius.full, backgroundColor: color.fg.subtle },
   head: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
   titles: { flex: 1 },
+  // The same quiet word as «Закрыть» (CloseButton), on the other side of the title.
+  back: { minHeight: touchMin, justifyContent: "center", paddingHorizontal: space.sm, marginLeft: -space.sm },
+  backText: { ...type.label, color: color.fg.muted },
   title: { ...type.title, color: color.fg.default },
   subtitle: { ...type.body, color: color.fg.muted },
   body: { gap: space.md, paddingBottom: space.md },
