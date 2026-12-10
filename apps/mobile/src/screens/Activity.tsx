@@ -11,6 +11,7 @@ import { accountChoices, accountLabel, categoryLabel, categoryName, wantLabel } 
 import { observationText } from "../observation";
 import { FiltersSheet, type Filters, type Period } from "../components/FiltersSheet";
 import { ErrorText } from "../components/ErrorText";
+import { RetryBlock } from "../components/LoadRetry";
 import { Field } from "../components/Field";
 import { Glass } from "../components/Glass";
 import { Icon } from "../components/Icon";
@@ -39,6 +40,8 @@ const SEARCH_DELAY_MS = 300;
 const NOTICE_MS = 5_000;
 /** What the floating line says when «Не показывать такое» did not reach the server (task ЯВ11). */
 const DISMISS_FAILED = "Не получилось скрыть. Попробуйте ещё раз.";
+/** The list did not load, at first or a page further down (task ЯВ12): the same words both times. */
+const LOAD_FAILED = "Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.";
 
 /** A row an answer can be about: already answered, or still a plain transfer out. */
 const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientLabel !== null || t.type === "person_transfer");
@@ -329,7 +332,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
       )}
       {list.isError && items.length === 0 ? (
         <Glass style={styles.stack}>
-          <ErrorText>Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.</ErrorText>
+          <ErrorText>{LOAD_FAILED}</ErrorText>
           <Pressable accessibilityRole="button" onPress={() => void list.refetch()} style={styles.button}>
             <Text style={styles.buttonText}>Повторить</Text>
           </Pressable>
@@ -398,7 +401,23 @@ export function Activity({ now = () => new Date(), route }: Props) {
             ) : undefined
           }
           ListEmptyComponent={list.isPending ? <ActivityIndicator color={color.fg.muted} /> : <Text style={styles.muted}>{emptyText}</Text>}
-          ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={color.fg.muted} style={styles.footer} /> : undefined}
+          ListFooterComponent={
+            // The next page did not come: the list says so at its end instead of just stopping there (ЯВ12). While it
+            // is asked for again the line stays and the button waits, so the words do not vanish and come back.
+            list.isFetchNextPageError ? (
+              <View style={styles.footer}>
+                <RetryBlock
+                  text={LOAD_FAILED}
+                  busy={list.isFetchingNextPage}
+                  onRetry={() => {
+                    if (!list.isFetchingNextPage) void list.fetchNextPage();
+                  }}
+                />
+              </View>
+            ) : list.isFetchingNextPage ? (
+              <ActivityIndicator color={color.fg.muted} style={styles.footer} />
+            ) : undefined
+          }
         />
       )}
       {failNotice !== null && (
