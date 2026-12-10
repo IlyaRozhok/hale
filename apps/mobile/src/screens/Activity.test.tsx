@@ -859,6 +859,21 @@ describe("Activity filters", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "Не показывать такое" }));
       await waitFor(() => expect(dismissObservation).toHaveBeenCalled());
       expect(await screen.findByText(TEXT)).toBeTruthy();
+      // Task ЯВ11: and says so in a short floating line, as «Итоги» do after a failed «Не подписка».
+      expect(await screen.findByText("Не получилось скрыть. Попробуйте ещё раз.")).toBeTruthy();
+      expect(screen.getByTestId("activity-notice")).toBeTruthy();
+    });
+
+    it("says nothing more when «Не показывать такое» reached the server", async () => {
+      const dismissObservation = jest.fn(async () => undefined);
+      await renderWith(
+        <Activity now={now} route={fromObservation} />,
+        fakeApi({ transactions: summaryPage({ total: -482000, count: 9 }), observation: jest.fn(async () => spike), dismissObservation }),
+      );
+      await fireEvent.press(await screen.findByRole("button", { name: "Не показывать такое" }));
+      await waitFor(() => expect(dismissObservation).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(screen.queryByTestId("activity-notice")).toBeNull();
     });
 
     it("goes away once the filters are changed", async () => {
