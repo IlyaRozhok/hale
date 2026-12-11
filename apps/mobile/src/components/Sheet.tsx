@@ -1,6 +1,7 @@
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
   Easing,
   KeyboardAvoidingView,
@@ -51,13 +52,36 @@ type Props = {
    * nothing, so the answer, «сохранено» or the error, is not lost with a closed sheet. Absent, the sheet is as before.
    */
   busy?: boolean;
+  /**
+   * The form holds something not saved yet (task ЯВ15): «Назад», «Закрыть», a tap outside, a swipe down and the
+   * phone's back first ask whether to drop it. A form that saves closes itself through `onClose`, which never asks.
+   * Absent, or for an untouched form, the sheet closes at once, as before.
+   */
+  dirty?: boolean;
 };
+
+/**
+ * Whether a form's values differ from the ones it opened with (ЯВ15): the `dirty` of its sheet. Defaults a form
+ * opened with count as untouched; a value changed and changed back is untouched again.
+ */
+export function useEdited(values: readonly unknown[]): boolean {
+  const now = JSON.stringify(values);
+  const [opened] = useState(now);
+  return now !== opened;
+}
+
+/** Asks before dropping what was typed; `drop` runs only on «Закрыть». */
+const askDrop = (drop: () => void) =>
+  Alert.alert("Закрыть без сохранения?", undefined, [
+    { text: "Остаться", style: "cancel" },
+    { text: "Закрыть", style: "destructive", onPress: drop },
+  ]);
 
 /**
  * A bottom sheet: glass over a scrim that fades in place, so only the panel moves. Closed with a
  * button, by tapping outside or by swiping it down.
  */
-export function Sheet({ title, subtitle, onClose, onOpened, children, footer, onBack, busy = false }: Props) {
+export function Sheet({ title, subtitle, onClose, onOpened, children, footer, onBack, busy = false, dirty = false }: Props) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const shown = useRef(new Animated.Value(0)).current;
@@ -70,6 +94,8 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
   // Read by the touch handlers and `close`, which may run before the next render.
   const saving = useRef(busy);
   saving.current = busy;
+  const edited = useRef(dirty);
+  edited.current = dirty;
 
   const animate = useCallback(
     (toValue: number, ms: number, done?: (result: { finished: boolean }) => void) =>
@@ -91,11 +117,24 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
     });
   }, [animate]);
 
-  const close = useCallback(() => {
+  const slideOut = useCallback(() => {
     if (closing.current || saving.current) return;
     closing.current = true;
     animate(0, CLOSE_MS, onClose);
   }, [animate, onClose]);
+
+  // Every way of closing by hand comes here; a dirty form asks first.
+  const close = useCallback(() => {
+    if (closing.current || saving.current) return;
+    if (edited.current) askDrop(slideOut);
+    else slideOut();
+  }, [slideOut]);
+
+  const back = () => {
+    if (!onBack || saving.current) return;
+    if (edited.current) askDrop(onBack);
+    else onBack();
+  };
 
   // Plain touch events: they reach the panel in every case. A press under a long drag cancels itself,
   // as the finger leaves the button.
@@ -126,8 +165,12 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
     const t = touch.current;
     if (!t.dragging) return;
     t.dragging = false;
-    if (!saving.current && shouldCloseSheet({ dy: t.lastY - t.y, vy: t.speed })) close();
-    else goBack();
+    if (saving.current || !shouldCloseSheet({ dy: t.lastY - t.y, vy: t.speed })) goBack();
+    else if (edited.current) {
+      // The panel comes back up first, so the question is not asked over a half-dragged sheet.
+      goBack();
+      close();
+    } else close();
   };
 
   const onTouchCancel = () => {
@@ -161,7 +204,7 @@ export function Sheet({ title, subtitle, onClose, onOpened, children, footer, on
                   accessibilityLabel="Назад"
                   accessibilityState={{ disabled: busy }}
                   disabled={busy}
-                  onPress={onBack}
+                  onPress={back}
                   style={[styles.back, busy && styles.off]}
                 >
                   <Text style={styles.backText}>Назад</Text>

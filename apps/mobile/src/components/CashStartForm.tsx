@@ -19,8 +19,10 @@ const { color, type } = tokens;
  *
  * `onBusy` tells the sheet around it when the start is on its way and when it is over (ЯВ24), so the sheet does not
  * close or step back before the answer. Gone from the screen, the form is no longer busy.
+ *
+ * `onDirty` tells it when an amount is typed (ЯВ15), so closing by hand asks first. Gone, the form is not dirty.
  */
-export function CashStartForm({ onBusy }: { onBusy?: (busy: boolean) => void } = {}) {
+export function CashStartForm({ onBusy, onDirty }: { onBusy?: (busy: boolean) => void; onDirty?: (dirty: boolean) => void } = {}) {
   const cash = useCash();
   const start = useStartCash();
   const [amount, setAmount] = useState("");
@@ -33,6 +35,13 @@ export function CashStartForm({ onBusy }: { onBusy?: (busy: boolean) => void } =
     tell.current?.(busy);
     return () => tell.current?.(false);
   }, [busy]);
+  const dirty = amount !== "";
+  const tellDirty = useRef(onDirty);
+  tellDirty.current = onDirty;
+  useEffect(() => {
+    tellDirty.current?.(dirty);
+    return () => tellDirty.current?.(false);
+  }, [dirty]);
   const failed = () => setMessage("Не удалось сохранить. Попробуйте ещё раз.");
 
   const readAgain = async () => {

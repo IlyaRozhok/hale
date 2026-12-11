@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
+import { Alert } from "react-native";
 import { AddSheet } from "./AddSheet";
 import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
 import { kyivDate } from "../format";
@@ -10,6 +11,9 @@ const notStarted = () => ({ cash: jest.fn(async () => ({ started: false, start: 
 const rent = { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-12-06", kind: "obligation", currency: "UAH" };
 const internet = { id: "2", name: "Интернет", amount: 30_000, dueOn: "2026-12-10", kind: "obligation", currency: "UAH" };
 const withUpcoming = (upcoming: (typeof rent)[]) => ({ today: jest.fn(async () => todayFixture({ date: "2026-11-22", upcoming })) });
+/** Presses a button of the last native question asked. */
+const answer = (alert: jest.SpyInstance, label: string) =>
+  act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === label)!.onPress?.());
 
 describe("AddSheet: one window for everything entered by hand (Д5)", () => {
   it("is a short menu of four actions, each with one quiet line", async () => {
@@ -228,7 +232,13 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
         await renderWith(<AddSheet onClose={onClose} />, api);
         await press(action);
         await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
-        await backToMenu();
+        // What was typed is dropped only after the question (ЯВ15).
+        const alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+        await press("Назад");
+        await answer(alert, "Закрыть");
+        alert.mockRestore();
+        expect(await screen.findByText("Добавить")).toBeTruthy();
+        expect(screen.queryByLabelText("Сумма")).toBeNull();
         expect(onClose).not.toHaveBeenCalled();
         expect(api.addCashOperation).not.toHaveBeenCalled();
         // The way forward is open again.
@@ -338,7 +348,11 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       await act(async () => saving.fail(new Error("offline")));
       expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
       expect(onClose).not.toHaveBeenCalled();
+      // The form still holds the unsaved amount, so «Назад» asks first (ЯВ15).
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
       await press("Назад");
+      await answer(alert, "Закрыть");
+      alert.mockRestore();
       expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
     });
 
@@ -402,6 +416,84 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(screen.getByRole("button", { name: "Оплачено" })).toBeTruthy();
       await act(async () => marking.answer(undefined));
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+  });
+
+  describe("a started form is not lost silently (ЯВ15)", () => {
+    let alert: jest.SpyInstance;
+    beforeEach(() => {
+      alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+    });
+    afterEach(() => alert.mockRestore());
+    const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+
+    it("an untouched «Трата» closes at once, as before", async () => {
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, fakeApi(started()));
+      await press("Трата");
+      await screen.findByLabelText("Сумма");
+      await press("Закрыть");
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    it("a «Трата» with an amount asks before «Закрыть»; «Остаться» keeps the amount, «Закрыть» drops it", async () => {
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, fakeApi(started()));
+      await press("Трата");
+      await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
+      await press("Закрыть");
+      expect(alert).toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+      await answer(alert, "Остаться");
+      await outlast();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Сумма").props.value).toBe("240");
+      await fireEvent.press(screen.getByTestId("sheet-scrim"));
+      expect(alert).toHaveBeenCalledTimes(2);
+      await answer(alert, "Закрыть");
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it("a chosen category alone counts as started", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi(started()));
+      await press("Трата");
+      await press("Кафе и рестораны");
+      await press("Закрыть");
+      expect(alert).toHaveBeenCalledTimes(1);
+    });
+
+    it("a saved operation closes the sheet without asking", async () => {
+      const api = fakeApi(started());
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, api);
+      await press("Получил");
+      await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
+      await press("Сохранить");
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    it("the start of the wallet, untouched, closes at once", async () => {
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, fakeApi(notStarted()));
+      await press("Получил");
+      await screen.findByLabelText("Наличные сейчас");
+      await press("Закрыть");
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    it("the start of the wallet, once an amount is typed, asks before closing", async () => {
+      const onClose = jest.fn();
+      await renderWith(<AddSheet onClose={onClose} />, fakeApi(notStarted()));
+      await press("Получил");
+      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "5000");
+      await press("Закрыть");
+      expect(alert).toHaveBeenCalledTimes(1);
+      await answer(alert, "Остаться");
+      await outlast();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Наличные сейчас").props.value).toBe("5000");
     });
   });
 });
