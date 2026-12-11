@@ -345,7 +345,7 @@ describe("an operation entered by hand, in Activity", () => {
     expect(amount.props.value).toBe("29500");
     for (const label of KIND_CHIPS) expect(screen.queryByRole("button", { name: label })).toBeNull();
     expect(screen.queryByText(/Наличных меньше/)).toBeNull();
-    expect(screen.getByText("Поправка остатка наличных.")).toBeTruthy();
+    expect(screen.getByText("Поправка записанных наличных.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Удалить" })).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Заметка"), "Нашёл в куртке");
     await press("Сохранить");
@@ -371,7 +371,7 @@ describe("an operation entered by hand, in Activity", () => {
 
   it("«Не записано» says it corrects the balance and leaves the day's limit alone (ЯВ1)", async () => {
     const alert = await openShortfall();
-    expect(screen.getByText("Поправка остатка после пересчёта, не тратит лимит.")).toBeTruthy();
+    expect(screen.getByText("Поправка наличных после пересчёта, не тратит лимит.")).toBeTruthy();
     expect(screen.queryByText("Тратит лимит дня.")).toBeNull();
     expect(await deleteText(alert)).toBe("Записанные наличные пересчитаются.");
   });

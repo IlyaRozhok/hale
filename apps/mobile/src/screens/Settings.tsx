@@ -36,15 +36,15 @@ function issueSentence(issue: LedgerCheckIssueDto, ranAt: string): string | null
     case "bank_balance":
       switch (issue.accountKind) {
         case "black":
-          return `На чёрной карте не сходится ${amount} с ${date}.`;
+          return `На чёрной карте расхождение ${amount} с ${date}.`;
         case "white":
-          return `На белой карте не сходится ${amount} с ${date}.`;
+          return `На белой карте расхождение ${amount} с ${date}.`;
         case "fop":
-          return `На счёте ФОП не сходится ${amount} с ${date}.`;
+          return `На счёте ФОП расхождение ${amount} с ${date}.`;
         case "jar":
-          return issue.accountTitle ? `В банке «${issue.accountTitle}» не сходится ${amount} с ${date}.` : `В банке не сходится ${amount} с ${date}.`;
+          return issue.accountTitle ? `В банке «${issue.accountTitle}» расхождение ${amount} с ${date}.` : `В банке расхождение ${amount} с ${date}.`;
         default:
-          return `На одном из счетов не сходится ${amount} с ${date}.`;
+          return `На одном из счетов расхождение ${amount} с ${date}.`;
       }
     case "own_transfers": {
       const n = issue.count ?? 0;
@@ -55,7 +55,7 @@ function issueSentence(issue: LedgerCheckIssueDto, ranAt: string): string | null
     case "day_spent":
       return `Потрачено за ${date} не везде одинаково: разница ${amount}.`;
     case "cash_wallet":
-      return `Наличных по записям ${formatMoney(issue.amount)} с ${date}.`;
+      return `Наличных записано ${formatMoney(issue.amount)} с ${date}.`;
     default:
       return null;
   }
@@ -162,7 +162,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       <ActionRow label="Мои правила" onPress={() => setRulesOpen(true)} />
       {today.data && (
         <Text style={styles.muted}>
-          {today.data.syncedAt ? `Банк обновлялся ${formatStamp(today.data.syncedAt)}` : "Синхронизации с банком ещё не было."}
+          {today.data.syncedAt ? `Банк обновлялся ${formatStamp(today.data.syncedAt)}` : "Банк ещё не обновлялся."}
         </Text>
       )}
       {check.data && <Text style={styles.muted}>{ledgerCheckText(check.data)}</Text>}

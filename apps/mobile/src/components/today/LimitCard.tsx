@@ -14,7 +14,7 @@ const { color, space, type } = tokens;
 export const isOverLimit = (state: DailyStateDto): boolean => state.dailyLimit > 0 && state.leftToday < 0;
 
 const HEADING = "Сегодня можно";
-const noLimitNoteOf = (state: DailyStateDto): string => (state.mode === "bridge" ? "Лимит появится, когда вы подтвердите план." : "До следующего дохода свободных денег нет.");
+const noLimitNoteOf = (state: DailyStateDto): string => (state.mode === "bridge" ? "Лимит появится, когда вы подтвердите план." : "До дохода дневного лимита нет.");
 
 /**
  * The day's limit in one sentence, as the section is read aloud: what is left and of how much, tomorrow's limit once

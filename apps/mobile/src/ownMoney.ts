@@ -56,7 +56,7 @@ export function setAsideTotal(setAside: readonly OwnMoneyItemDto[] | undefined):
 /** A quiet line under a place: what a card in credit stands for, or a hand-kept balance in its own currency. */
 export function placeNote(item: OwnMoneyItemDto): string | null {
   if (item.own < 0 && item.creditLimit) {
-    return item.own <= -item.creditLimit ? "кредитный лимит потрачен весь" : `потрачено из кредитного лимита ${formatMoney(item.creditLimit)}`;
+    return item.own <= -item.creditLimit ? `кредитный лимит ${formatMoney(item.creditLimit)} занят целиком` : `потрачено из кредитного лимита ${formatMoney(item.creditLimit)}`;
   }
   if (item.amount !== undefined && item.currency && item.currency !== "UAH") {
     return item.currency === "USD" ? formatDollars(item.amount) : formatOriginal(item.amount, item.currency);

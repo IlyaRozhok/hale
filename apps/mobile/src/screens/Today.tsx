@@ -227,7 +227,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   });
   /** «Оплачено» for a payment of `upcoming`; one it does not list opens nothing. */
   const pay = (id: string) => setPaying(data.upcoming.find((p) => p.id === id) ?? null);
-  // The confirmed plan of the shortage mode: «План до дохода» stands in the «До дохода» tab, next to «не хватает».
+  // The confirmed plan of the shortage mode: «План до дохода» stands in the «До дохода» tab, next to «не хватит к доходу».
   const plan = state.mode === "bridge" && state.bridge?.confirmed ? { dailyLimit: state.dailyLimit, onOpen: () => setSheet("bridge") } : null;
   const tabs: { key: TabKey; title: string }[] = [
     ...(runway ? [{ key: "until" as const, title: "До дохода" }] : []),

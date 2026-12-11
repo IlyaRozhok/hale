@@ -62,7 +62,7 @@ describe("the sign of a big figure stands after the number (Ф1)", () => {
     const sign = expectSignAfter(figure, "18 220");
     expect(flat(sign)).toMatchObject({ fontSize: 14, color: color.fg.subtle });
     expect(flat(sign).letterSpacing).toBeUndefined();
-    await rerender(<PanelFigure amount={240_000} caption="не хватает" sand />);
+    await rerender(<PanelFigure amount={240_000} caption="не хватит к доходу, 10 дек" sand />);
     const short = screen.getByText("2 400 ₴");
     expect(flat(short).color).toBe(color.limit.low);
     expect(flat(expectSignAfter(short, "2 400")).color).toBe(color.limit.low);

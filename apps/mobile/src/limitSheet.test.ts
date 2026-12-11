@@ -328,7 +328,7 @@ describe("limitSheet: the rule", () => {
   it("the cap below the share: «Ваш потолок трат» and the reserve the runway shows", () => {
     const s = sheet(parts({ rule: "cap", dailyLimit: 200_000 }), {}, runway({ reserve: 520_000 }));
     expect(s.rule).toEqual({ label: "Ваш потолок трат", value: "2\u00A0000\u00A0₴ в день", text: null, plan: false });
-    expect(s.notes).toEqual(["Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴."]);
+    expect(s.notes).toEqual(["Потолок ниже расчёта, поэтому к доходу останется 5\u00A0200\u00A0₴."]);
     expect(s.days!.value).toBe("по 2\u00A0800\u00A0₴ в день");
     expect(s.total.value).toBe("1\u00A0240\u00A0₴");
   });
@@ -345,7 +345,7 @@ describe("limitSheet: the rule", () => {
     const fresh = { leftToday: 30_000 };
     const s = sheet(p, fresh, runway({ reserve: 520_000 }));
     expect(s.rule).toMatchObject({ label: "Ваш потолок трат", value: "300\u00A0₴ в день" });
-    expect(s.notes.join(" ")).not.toMatch(/останется запас/);
+    expect(s.notes.join(" ")).not.toMatch(/к доходу останется/);
     expect(s.notes).toEqual([]);
     // With the runway's zero day the phrase is about what will be missing.
     expect(sheet(p, fresh, runway({ reserve: -90_000, zeroOn: "2026-11-30" })).notes).toEqual([
@@ -358,7 +358,7 @@ describe("limitSheet: the rule", () => {
     expect(s.rule).toMatchObject({ label: "Потолок трат по умолчанию", value: "2\u00A0000\u00A0₴ в день" });
     expect(JSON.stringify(s)).not.toMatch(/ваш потолок/i);
     expect(s.notes).toEqual([
-      "Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴.",
+      "Потолок ниже расчёта, поэтому к доходу останется 5\u00A0200\u00A0₴.",
       "Свой потолок можно задать в настройках, в строке «Сколько тратить в месяц».",
     ]);
   });
@@ -422,7 +422,7 @@ describe("limitSheet: the rule", () => {
       "Потрачено сегодня −100\u00A0₴",
       "Сегодня можно 500\u00A0₴",
     ]);
-    expect(s.rule).toMatchObject({ text: "Свободных денег до дохода нет. Лимит — сумма из плана до дохода.", plan: true });
+    expect(s.rule).toMatchObject({ text: "Лимит — сумма из плана до дохода.", plan: true });
     expect(JSON.stringify(s)).not.toMatch(/на утро/);
     expect(s.bar).toBe(false);
     expect(s.days).toBeNull();

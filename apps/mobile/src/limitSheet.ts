@@ -30,11 +30,11 @@ const CELL_INCOME = "доход {date}";
 const NO_INCOME_DATE = "Дата следующего дохода не указана, поэтому расчёт — на 30 дней.";
 const CAP_OWN = "Ваш потолок трат";
 const CAP_DEFAULT = "Потолок трат по умолчанию";
-const CAP_RESERVE = "Потолок ниже расчёта, поэтому к доходу останется запас {sum}.";
+const CAP_RESERVE = "Потолок ниже расчёта, поэтому к доходу останется {sum}.";
 const CAP_DEFAULT_NOTE = "Свой потолок можно задать в настройках, в строке «Сколько тратить в месяц».";
 const FLOOR = "Меньше {sum} в день не ставим";
 const ABOVE_SHARE = "Лимит выше, чем позволяют свободные деньги: недостающее понадобится к {date}.";
-const PLAN = "Свободных денег до дохода нет. Лимит — сумма из плана до дохода.";
+const PLAN = "Лимит — сумма из плана до дохода.";
 const PLAN_ROW = "План до дохода";
 const SPENT = "Потрачено сегодня";
 /** A day on which more came back than was spent (a refund for an earlier purchase): a line of its own, with a plus. */

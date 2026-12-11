@@ -21,7 +21,7 @@ describe("RecipientLabelSheet: three answers and «Ещё»", () => {
     for (const name of FREQUENT) expect(answer(name)).toBeTruthy();
     for (const name of OTHER) expect(answer(name)).toBeNull();
     expect(screen.getByText("Тратит лимит дня. Платёж из плана лимит не тратит")).toBeTruthy();
-    expect(screen.getByText("Тратит лимит дня как трата")).toBeTruthy();
+    expect(screen.getByText("Тратит лимит дня")).toBeTruthy();
     expect(screen.getByText("Не расход: деньги остаются у вас")).toBeTruthy();
     expect(answer("Ещё")).toBeTruthy();
   });

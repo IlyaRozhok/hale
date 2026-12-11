@@ -108,7 +108,7 @@ describe("the total of «Отложено» (variant А)", () => {
 
 describe("the note under a place (variant А)", () => {
   it("says what a card in credit stands for, or a hand-kept balance in its own currency", () => {
-    expect(placeNote({ kind: "black", name: "Чёрная карта", own: -3_000_000, creditLimit: 3_000_000 })).toBe("кредитный лимит потрачен весь");
+    expect(placeNote({ kind: "black", name: "Чёрная карта", own: -3_000_000, creditLimit: 3_000_000 })).toBe("кредитный лимит 30\u00A0000\u00A0₴ занят целиком");
     expect(placeNote({ kind: "black", name: "Чёрная карта", own: -2_000_000, creditLimit: 3_000_000 })).toBe("потрачено из кредитного лимита 30\u00A0000\u00A0₴");
     expect(placeNote({ kind: "binance", name: "Binance", own: 579_900, currency: "USD", amount: 12_600 })).toBe("126\u00A0$");
     expect(placeNote({ kind: "manual", name: "Конверт", own: 100_000, currency: "UAH", amount: 100_000 })).toBeNull();

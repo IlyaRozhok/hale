@@ -7,7 +7,7 @@ const { color, space, touchMin, type } = tokens;
 
 /**
  * The «План до дохода» row, in the shortage mode with a confirmed plan. Since Н1б it stands in the «До дохода» tab,
- * right under the figure, so the way out is next to «не хватает»; with no runway (an older server) there is no such
+ * right under the figure, so the way out is next to «не хватит к доходу»; with no runway (an older server) there is no such
  * tab and the screen keeps the row under the phrase of the day.
  *
  * Contract: the screen decides when the row is shown (`state.mode === "bridge"` and the plan is confirmed) and what

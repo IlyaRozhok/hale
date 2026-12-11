@@ -181,7 +181,7 @@ export const usualWantText = (category: string, want: boolean): string =>
 export const LABEL_CHOICES:{ label: RecipientLabelName; text: string; effect: string }[] = [
   { label: "close_regular", text: "Близкий человек, регулярно", effect: "Тратит лимит дня. Платёж из плана лимит не тратит" },
   { label: "one_off", text: "Разовая помощь или подарок", effect: "Тратит лимит дня" },
-  { label: "service", text: "Оплата услуги или покупка", effect: "Тратит лимит дня как трата" },
+  { label: "service", text: "Оплата услуги или покупка", effect: "Тратит лимит дня" },
   { label: "debt_repayment", text: "Возвращаю долг", effect: "Не тратит лимит, денег становится меньше" },
   { label: "lend", text: "Даю в долг", effect: "Не тратит лимит, денег становится меньше" },
   { label: "own_account", text: "Мой счёт", effect: "Не расход: деньги остаются у вас" },
