@@ -137,7 +137,7 @@ describe("LimitCard, the sum in the arc (Н1а)", () => {
   });
 
   it.each([
-    ["normal", "До следующего дохода свободных денег нет."],
+    ["normal", "До дохода дневного лимита нет."],
     ["bridge", "Лимит появится, когда вы подтвердите план."],
   ] as const)("no limit (%s): the track alone with no spark, the note under the arc, and the touch opens the calendar", async (mode, note) => {
     const onOpenParts = jest.fn();

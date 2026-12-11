@@ -68,10 +68,10 @@ export function BridgePlan({ state, usdRate, creditLimit = 0, onConfirm, onCance
   // the day's own otherwise. It holds only while the slider shows that amount, and is named only while ahead.
   const drawnFor = nextLimit ?? state.dailyLimit;
   const neededOn = zeroOn && today && zeroOn > today && value === drawnFor ? dayMonth(zeroOn) : null;
-  // One amount missing on the screen: the same one as in «Не хватает до дохода», never the part beyond the credit limit.
+  // One amount missing on the screen: the same one as in «Не хватит на план», never the part beyond the credit limit.
   const shortLine = (): string | null => {
     if (!short) return null;
-    const missing = `Не хватает ${formatMoney(shown.creditNeeded)}.`;
+    const missing = `На план не хватит ${formatMoney(shown.creditNeeded)}.`;
     // A confirmed plan already gives the day a limit: only what is missing is news.
     if (base.confirmed) return changed ? missing : neededOn ? `Недостающее понадобится к ${neededOn}.` : null;
     return neededOn
@@ -90,7 +90,7 @@ export function BridgePlan({ state, usdRate, creditLimit = 0, onConfirm, onCance
       <Text style={styles.text}>До дохода {state.daysLeft} дн.</Text>
       <View style={styles.missing}>
         <View style={styles.line}>
-          <Text style={styles.muted}>Не хватает до дохода</Text>
+          <Text style={styles.muted}>Не хватит на план</Text>
           <Text style={[styles.value, !fresh && styles.pending]}>{formatMoney(shown.creditNeeded)}</Text>
         </View>
         {/* Said only when it is true: there is a credit limit and the whole amount fits in it. */}

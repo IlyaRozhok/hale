@@ -131,6 +131,8 @@ describe("CategoriesSheet (В5)", () => {
       await waitFor(() => expect(alert).toHaveBeenCalled());
       expect(alert.mock.calls.at(-1)![0]).toBe("Удалить «Кот»?");
       expect(alert.mock.calls.at(-1)![1]).toBe("Операции этой категории (14) станут «Без категории».");
+      // A delete window says «Оставить», not «Отмена» (ЯВ18б).
+      expect((alert.mock.calls.at(-1)![2] as { text: string; style?: string }[]).map((b) => [b.text, b.style])).toEqual([["Оставить", "cancel"], ["Удалить", "destructive"]]);
       expect(api.deleteCategory).not.toHaveBeenCalled();
       await act(async () => pressAlert(alert, "Удалить"));
       await waitFor(() => expect(api.deleteCategory).toHaveBeenCalledWith("c_cat"));

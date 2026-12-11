@@ -105,9 +105,9 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   const correction = tx !== undefined && isCorrection(tx);
   const shortfall = tx !== undefined && isShortfall(tx);
   const effect = correction
-    ? "Поправка остатка наличных."
+    ? "Поправка записанных наличных."
     : shortfall && kind === "spend"
-      ? "Поправка остатка после пересчёта, не тратит лимит."
+      ? "Поправка наличных после пересчёта, не тратит лимит."
       : KINDS.find((k) => k.kind === kind)!.effect;
 
   const save = () => {
@@ -121,7 +121,7 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
     }
     const inPocket = parseBalance(pocket);
     if (firstTime && inPocket === null) {
-      setMessage("Введите, сколько наличных сейчас, можно 0.");
+      setMessage("Введите, сколько наличных осталось, можно 0.");
       return;
     }
     setMessage(null);

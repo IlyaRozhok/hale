@@ -218,7 +218,7 @@ describe("Plan, money place by place (task Б25)", () => {
   it("puts a spent credit limit on its card with a real minus sign and says it in words", async () => {
     await renderWith(<Plan />, fakeApi(withItems()));
     expect(await screen.findByText("−30\u00A0000\u00A0₴")).toBeTruthy();
-    expect(screen.getByText("кредитный лимит потрачен весь")).toBeTruthy();
+    expect(screen.getByText("кредитный лимит 30\u00A0000\u00A0₴ занят целиком")).toBeTruthy();
   });
 
   it("says how much of the credit limit a partly used card stands for", async () => {
@@ -1023,7 +1023,8 @@ describe("Plan, goals", () => {
     await fireEvent.press(remove);
     expect(api.deleteGoal).not.toHaveBeenCalled();
     const buttons = alert.mock.calls[0]![2] as { text: string; style?: string; onPress?: () => void }[];
-    expect(buttons.find((b) => b.style === "cancel")).toBeTruthy();
+    // A delete window says «Оставить», not «Отмена» (ЯВ18б).
+    expect(buttons.find((b) => b.style === "cancel")?.text).toBe("Оставить");
     buttons.find((b) => b.style === "destructive")!.onPress!();
     await waitFor(() => expect(api.deleteGoal).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.queryByLabelText("Накоплено, $")).toBeNull());
@@ -1210,7 +1211,7 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Другое место" }));
     expect(await screen.findByText("Новый счёт")).toBeTruthy();
     expect(screen.queryByLabelText("Входит в свои деньги")).toBeNull();
-    expect(screen.queryByText("Покупки с этого счёта всё равно считаются в лимите.")).toBeNull();
+    expect(screen.queryByText("Покупки с этого счёта всё равно тратят лимит.")).toBeNull();
   });
 
   it("has no «Где копите?» when the server's goals carry no currency (an older server)", async () => {

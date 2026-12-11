@@ -27,7 +27,7 @@ const deposit = (over: Partial<OwnMoneyItemDto> = {}): OwnMoneyItemDto => ({
   ...over,
 });
 const OWN = "Входит в свои деньги";
-const LIMIT_NOTE = "Покупки с этого счёта всё равно считаются в лимите.";
+const LIMIT_NOTE = "Покупки с этого счёта всё равно тратят лимит.";
 
 describe("the window of a bank account (Д2б, variant А)", () => {
   it("shows its name to change, the balance from monobank that is not changed here, and the switch with its note", async () => {

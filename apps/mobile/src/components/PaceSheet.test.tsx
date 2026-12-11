@@ -13,8 +13,8 @@ const pace = (over: Partial<PaceDto> = {}): PaceDto => ({
   ...over,
 });
 
-const FIRST = "Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе денег хватит до 13 дек, а доход — 15 дек.";
-const STEP = "Если держаться лимита 2\u00A0000\u00A0₴ в день, хватит до дохода и останется 12\u00A0000\u00A0₴.";
+const FIRST = "Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе хватит до 13 дек, а доход — 15 дек.";
+const STEP = "Если держаться лимита 2\u00A0000\u00A0₴ в день, к доходу останется 12\u00A0000\u00A0₴.";
 const NOTE = "Лимит от этого не меняется.";
 
 describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
@@ -63,7 +63,7 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
 
   it("money that lasts only today is said so, with no date of today", async () => {
     await renderWith(<PaceSheet pace={pace({ runOutOn: "2026-11-23" })} dailyLimit={200_000} reserve={1_200_000} today="2026-11-23" onClose={() => undefined} />, fakeApi());
-    expect(await screen.findByText("Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе денег хватит только на сегодня, а доход — 15 дек.")).toBeTruthy();
+    expect(await screen.findByText("Последние 7 дней уходило около 5\u00A0000\u00A0₴ в день. В таком темпе хватит до конца дня, а доход — 15 дек.")).toBeTruthy();
     expect(screen.queryByText(/23 ноя/)).toBeNull();
   });
 
@@ -105,7 +105,7 @@ describe("the pace sheet (ЯМ1: two sentences instead of a table)", () => {
     });
 
     it("money that lasts only today is said in one sentence", () => {
-      expect(paceLineText(pace({ runOutOn: "2026-11-23" }), "2026-11-23")).toBe("В таком темпе денег хватит только на сегодня.");
+      expect(paceLineText(pace({ runOutOn: "2026-11-23" }), "2026-11-23")).toBe("В таком темпе хватит до конца дня.");
     });
   });
 });

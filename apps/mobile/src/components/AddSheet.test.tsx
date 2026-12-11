@@ -132,7 +132,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
       await press("Кафе и рестораны");
       await press("Сохранить");
-      expect(await screen.findByText("Введите, сколько наличных сейчас, можно 0.")).toBeTruthy();
+      expect(await screen.findByText("Введите, сколько наличных осталось, можно 0.")).toBeTruthy();
       expect(api.startCash).not.toHaveBeenCalled();
       expect(api.addCashOperation).not.toHaveBeenCalled();
     });

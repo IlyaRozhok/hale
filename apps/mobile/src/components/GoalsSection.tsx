@@ -92,7 +92,7 @@ function useRemoveGoal(goal: GoalDto, onClose: () => void, onError: () => void) 
   const remove = useDeleteGoal();
   const confirm = () =>
     Alert.alert("Удалить цель?", goal.name, [
-      { text: "Отмена", style: "cancel" },
+      { text: "Оставить", style: "cancel" },
       { text: "Удалить", style: "destructive", onPress: () => remove.mutate(goal.id, { onSuccess: onClose, onError }) },
     ]);
   return { confirm, pending: remove.isPending };

@@ -29,7 +29,7 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
         ? "Сейчас под ним нет операций."
         : `${operationsText(r.count)} снова ${pluralIndex(r.count) === 0 ? "распознается" : "распознаются"} автоматически. Лимит пересчитается.`,
       [
-      { text: "Отмена", style: "cancel" },
+      { text: "Оставить", style: "cancel" },
       { text: "Удалить", style: "destructive", onPress: () => remove.mutate(r.id) },
     ]);
 

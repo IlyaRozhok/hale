@@ -122,7 +122,7 @@ export function CategoryFormSheet({ category, onClose, onCreated }: Props) {
     const n = await countOf(category.key);
     setCounting(false);
     Alert.alert(`Удалить «${category.name}»?`, deleteCategoryText(n, categoryName("uncategorized", list)), [
-      { text: "Отмена", style: "cancel" },
+      { text: "Оставить", style: "cancel" },
       {
         text: "Удалить",
         style: "destructive",

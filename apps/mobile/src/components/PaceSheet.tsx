@@ -14,17 +14,17 @@ const day = (iso: string) => {
 
 /**
  * The sand line of the «До дохода» tab of «Сегодня» (tasks А24, ЯМ1, Н1б). It names only the day the money lasts
- * to: the income's day, when it is written, stands in the caption of the figure above («к доходу, 10 дек»). A
- * run-out day of today is said as «только на сегодня».
+ * to: the income's day, when it is written, stands in the caption of the figure above («останется к доходу, 10 дек»).
+ * A run-out day of today is said as «до конца дня».
  */
 export const paceLineText = (p: PaceDto, today: string): string =>
-  p.runOutOn <= today ? "В таком темпе денег хватит только на сегодня." : `В таком темпе хватит до ${day(p.runOutOn)}.`;
+  p.runOutOn <= today ? "В таком темпе хватит до конца дня." : `В таком темпе хватит до ${day(p.runOutOn)}.`;
 
 /** The sheet's first sentence: what happens at the usual day. */
 export const paceSheetText = (p: PaceDto, today: string): string =>
   p.runOutOn <= today
-    ? `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе денег хватит только на сегодня, а доход — ${day(p.incomeOn)}.`
-    : `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе денег хватит до ${day(p.runOutOn)}, а доход — ${day(p.incomeOn)}.`;
+    ? `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе хватит до конца дня, а доход — ${day(p.incomeOn)}.`
+    : `Последние 7 дней уходило около ${formatMoney(p.avgDaily)} в день. В таком темпе хватит до ${day(p.runOutOn)}, а доход — ${day(p.incomeOn)}.`;
 
 /** A whole 100 ₴, rounded down. */
 const HUNDRED = 10_000;
@@ -62,7 +62,7 @@ export function PaceSheet({ pace, dailyLimit, reserve, today, onClose }: Props) 
       <View style={styles.body}>
         <Text style={styles.text}>{paceSheetText(pace, today)}</Text>
         {lasts ? (
-          <Text style={styles.text}>{`Если держаться лимита ${formatMoney(dailyLimit)} в день, хватит до дохода и останется ${formatMoney(reserve)}.`}</Text>
+          <Text style={styles.text}>{`Если держаться лимита ${formatMoney(dailyLimit)} в день, к доходу останется ${formatMoney(reserve)}.`}</Text>
         ) : (
           pace.hint && <Text style={styles.text}>{paceHintText(pace.hint, dailyLimit)}</Text>
         )}

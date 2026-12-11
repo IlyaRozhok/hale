@@ -117,14 +117,14 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
     await screen.findByText("Как посчитан лимит");
     expect(row("Ваш потолок трат", "2\u00A0000\u00A0₴ в день")).toBeTruthy();
     expect(row("Сегодня можно", "1\u00A0240\u00A0₴")).toBeTruthy();
-    expect(screen.getByText("Потолок ниже расчёта, поэтому к доходу останется запас 5\u00A0200\u00A0₴.")).toBeTruthy();
+    expect(screen.getByText("Потолок ниже расчёта, поэтому к доходу останется 5\u00A0200\u00A0₴.")).toBeTruthy();
   });
 
   it("the cap above the share: no phrase about a reserve (the task's required case)", async () => {
     await show(parts({ own: 3_000_000, free: 180_000, share: 20_000, rule: "cap", dailyLimit: 30_000 }), { leftToday: 30_000 }, { reserve: 520_000 });
     await screen.findByText("Как посчитан лимит");
     expect(row("Ваш потолок трат", "300\u00A0₴ в день")).toBeTruthy();
-    expect(screen.queryByText(/останется запас/)).toBeNull();
+    expect(screen.queryByText(/к доходу останется/)).toBeNull();
   });
 
   it("the recommended sum: one whole line", async () => {
@@ -159,7 +159,7 @@ describe("the sheet «Как посчитан лимит» (ЧЛ4)", () => {
       expect(screen.queryByText(/на утро/)).toBeNull();
       expect(screen.queryByTestId("limit-sheet-bar", HIDDEN)).toBeNull();
       expect(screen.queryAllByTestId("limit-sheet-cell", HIDDEN)).toHaveLength(0);
-      expect(screen.getByText("Свободных денег до дохода нет. Лимит — сумма из плана до дохода.")).toBeTruthy();
+      expect(screen.getByText("Лимит — сумма из плана до дохода.")).toBeTruthy();
       const link = screen.getByRole("button", { name: "План до дохода 600\u00A0₴ в день" });
       expect(link.props.accessibilityHint).toBe("Открывает план до дохода");
       expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);

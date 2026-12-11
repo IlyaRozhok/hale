@@ -11,10 +11,10 @@ import { PanelFigure } from "./PanelFigure";
 const { color, space, touchMin, type } = tokens;
 
 /** Whole phrases, so they can be translated as they are: the caption beside the figure, and the line said aloud. */
-const TO_INCOME = "к доходу, {date}";
-const SHORT = "не хватает";
-const TO_INCOME_LABEL = "{sum} к доходу, {date}.";
-const SHORT_LABEL = "Не хватает {sum}.";
+const TO_INCOME = "останется к доходу, {date}";
+const SHORT = "не хватит к доходу, {date}";
+const TO_INCOME_LABEL = "К доходу {date} останется {sum}.";
+const SHORT_LABEL = "К доходу {date} не хватит {sum}.";
 
 /**
  * The «До дохода» tab of «Сегодня» (tasks ЯМ1, ЧЛ5, Н1б): one figure with a short caption, then the runway chart.
@@ -22,12 +22,13 @@ const SHORT_LABEL = "Не хватает {sum}.";
  *
  * Contract:
  * - With an income date the first line is `runway.reserve`, what is left by the income at the limit, with the
- *   caption «к доходу, 10 дек». Below zero it is the amount that is missing, in sand, with «не хватает»; only the
+ *   caption «останется к доходу, 10 дек». Below zero it is the amount that will be missing, in sand, with «не хватит к
+ *   доходу, 10 дек» (future tense: it is where holding the limit leads, not the money now); only the
  *   figure is sand and nothing is red. "Below zero" is by the rounded figure: less than half a hryvnia under is «0 ₴». The count of days to the income (`daysLeft`, the server's own number the
  *   limit is spread over; left out when absent or not positive) is not written: VoiceOver is told it with the line.
  * - With no income date there is no line of ours and `Runway` draws its own head.
  * - `plan` is the confirmed plan of the shortage mode, when the screen has one: «План до дохода» stands right under
- *   the figure, so the way out is next to «не хватает».
+ *   the figure, so the way out is next to «не хватит».
  * - `pace` is the pace the screen decided to show (null on a calm day, and when a note already carries the same
  *   news): its sand line is a button under the figure that calls `onOpenPace`. What holding the limit gives is said
  *   by the figure above and by «Темп трат» itself, so it is not repeated here.
@@ -58,7 +59,7 @@ export function UntilIncomeCard({
 }) {
   const incomeOn = runway.incomeOn ?? null;
   // A shortage is what the figure itself would show with a minus: `formatMoney` rounds to whole hryvnias and writes
-  // no minus at «0 ₴», so a reserve a few kopecks below zero is the calm «0 ₴», not a sand «0 ₴» that «не хватает».
+  // no minus at «0 ₴», so a reserve a few kopecks below zero is the calm «0 ₴», not a sand «0 ₴» that «не хватит».
   const short = readsBelowZero(runway.reserve);
   const sum = formatMoney(Math.abs(runway.reserve));
   const days = daysLeft !== undefined && Number.isInteger(daysLeft) && daysLeft > 0 ? daysLeft : null;
@@ -70,9 +71,9 @@ export function UntilIncomeCard({
       {incomeOn !== null && (
         <PanelFigure
           amount={Math.abs(runway.reserve)}
-          caption={short ? SHORT : TO_INCOME.replace("{date}", shortDate(incomeOn))}
+          caption={(short ? SHORT : TO_INCOME).replace("{date}", shortDate(incomeOn))}
           sand={short}
-          label={`${headLabel} ${short ? SHORT_LABEL.replace("{sum}", sum) : TO_INCOME_LABEL.replace("{sum}", sum).replace("{date}", shortDate(incomeOn))}`}
+          label={`${headLabel} ${(short ? SHORT_LABEL : TO_INCOME_LABEL).replace("{sum}", sum).replace("{date}", shortDate(incomeOn))}`}
         />
       )}
       {plan && <BridgePlanRow dailyLimit={plan.dailyLimit} onPress={plan.onOpen} />}

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View, type GestureResponderEvent, type Lay
 import { tokens } from "@hale/tokens";
 import type { RunwayDto } from "@hale/contracts";
 import { ENTRANCE } from "../entrance";
-import { dayMonth, formatMoney } from "../format";
+import { dayMonth, formatMoney, readsBelowZero } from "../format";
 import { nearestDay, runwayChart, runwayLabels, textWidth, type LabelBox } from "../runwayChart";
 import { runwayGesture, type RunwayGesture } from "../runwayGesture";
 import { Wipe } from "./Entrance";
@@ -38,6 +38,19 @@ const dateOf = (iso: string) => {
   const { day, month } = dayMonth(iso);
   return `${day} ${month}`;
 };
+
+/**
+ * Whole phrases (vocabulary, ЯВ18б): what is left by the income at the limit «останется», below zero «не хватит» —
+ * the future tense, as it is where holding the limit leads. The head's title (no income date) and the line said aloud.
+ */
+const LEFT_30 = "Останется через 30 дней";
+const SHORT_30 = "Не хватит на 30 дней";
+const LEFT_TO_INCOME = "Останется к доходу";
+const SHORT_TO_INCOME = "Не хватит к доходу";
+const LEFT_SPOKEN = "К доходу {date} останется {sum}.";
+const SHORT_SPOKEN = "К доходу {date} не хватит {sum}.";
+const TITLE_SPOKEN = "{title} {sum}.";
+const ZERO_SPOKEN = " Если держаться лимита, хватит до {date}.";
 
 /**
  * The reserve to the next income: one figure and the money day by day under it. The picture carries
@@ -81,12 +94,18 @@ export function Runway({
   const gesture = useRef<{ x: number; y: number; before: number | null; kind: RunwayGesture } | null>(null);
   const chart = useMemo(() => runwayChart(runway.points, runway.events, Math.max(0, width - EDGE * 2), HEIGHT, PAD), [runway.points, runway.events, width]);
 
-  const title = runway.incomeOn ? "Запас к доходу" : "Запас на 30 дней";
   const short = runway.reserve < 0;
+  // The words follow the figure as written: a few kopecks under zero read «0 ₴», and that is not «не хватит».
+  const missing = readsBelowZero(runway.reserve);
+  const title = runway.incomeOn ? (missing ? SHORT_TO_INCOME : LEFT_TO_INCOME) : missing ? SHORT_30 : LEFT_30;
+  // «Не хватит» carries the sign: the figure is written without a minus, as «До дохода» and «Обзор» write it.
+  const figure = formatMoney(Math.abs(runway.reserve));
   const drawable = runway.points.length > 1;
   const label =
-    `${title} ${formatMoney(runway.reserve)}.` +
-    (runway.zeroOn ? ` Деньги до нуля ${dateOf(runway.zeroOn)}.` : "") +
+    (runway.incomeOn
+      ? (missing ? SHORT_SPOKEN : LEFT_SPOKEN).replace("{date}", dateOf(runway.incomeOn)).replace("{sum}", figure)
+      : TITLE_SPOKEN.replace("{title}", title).replace("{sum}", figure)) +
+    (runway.zeroOn ? ZERO_SPOKEN.replace("{date}", dateOf(runway.zeroOn)) : "") +
     (runway.events.length > 0 ? ` Платежи: ${runway.events.map((e) => `${e.name} ${dateOf(e.date)}, ${formatMoney(e.amount)}`).join("; ")}.` : "");
 
   const dayAt = (e: GestureResponderEvent) => (chart.xs.length > 0 ? nearestDay(chart.xs, e.nativeEvent.locationX - EDGE) : null);
@@ -202,7 +221,7 @@ export function Runway({
       {showHead && (
         <View style={styles.head} accessible accessibilityLabel={label}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={[styles.figure, short && styles.short]}>{formatMoney(runway.reserve)}</Text>
+          <Text style={[styles.figure, short && styles.short]}>{figure}</Text>
         </View>
       )}
       {drawable && (

@@ -47,7 +47,7 @@ const measure = () => fireEvent(screen.getByTestId("runway-chart"), "layout", { 
 describe("Runway", () => {
   it("names the reserve to the income with one figure and marks only the ends of the axis", async () => {
     await render(<Runway runway={run()} today="2026-11-11" />);
-    expect(screen.getByText("Запас к доходу")).toBeTruthy();
+    expect(screen.getByText("Останется к доходу")).toBeTruthy();
     expect(StyleSheet.flatten(screen.getByText("3\u00A0100\u00A0₴").props.style).color).toBe(tokens.color.fg.default);
     expect(screen.getByText("сегодня")).toBeTruthy();
     expect(screen.getByText("15 ноя · доход")).toBeTruthy();
@@ -58,7 +58,7 @@ describe("Runway", () => {
 
   it("leaves its reserve to the screen when asked (ЯМ1): the chart and the axis stay", async () => {
     await render(<Runway runway={run()} today="2026-11-11" showHead={false} />);
-    expect(screen.queryByText("Запас к доходу")).toBeNull();
+    expect(screen.queryByText("Останется к доходу")).toBeNull();
     expect(screen.queryByText("3\u00A0100\u00A0₴")).toBeNull();
     expect(screen.getByTestId("runway-chart")).toBeTruthy();
     expect(screen.getByText("15 ноя · доход")).toBeTruthy();
@@ -110,16 +110,33 @@ describe("Runway", () => {
 
   it("a shortfall is the same figure in sand, with the day the money ends", async () => {
     await render(<Runway runway={shortRun()} today="2026-11-11" />);
-    expect(StyleSheet.flatten(screen.getByText("−2\u00A0400\u00A0₴").props.style).color).toBe(tokens.color.limit.low);
+    // «Не хватит» carries the sign (ЯВ18б): the figure has no minus of its own.
+    expect(screen.getByText("Не хватит к доходу")).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByText("2\u00A0400\u00A0₴").props.style).color).toBe(tokens.color.limit.low);
+    expect(screen.queryByText(/−/)).toBeNull();
     await measure();
     expect(screen.getByText("ноль 14 ноя")).toBeTruthy();
   });
 
   it("without an income date it is the reserve for 30 days, and the axis ends on a plain date", async () => {
     await render(<Runway runway={run({ incomeOn: null })} today="2026-11-11" />);
-    expect(screen.getByText("Запас на 30 дней")).toBeTruthy();
+    expect(screen.getByText("Останется через 30 дней")).toBeTruthy();
     expect(screen.getByText("15 ноя")).toBeTruthy();
     expect(screen.queryByText(/доход/)).toBeNull();
+    expect(screen.getByLabelText(/^Останется через 30 дней 3 100 ₴\./)).toBeTruthy();
+  });
+
+  it("without an income date a shortfall is «Не хватит на 30 дней», said with no minus (ЯВ18б)", async () => {
+    await render(<Runway runway={{ ...shortRun(), incomeOn: null }} today="2026-11-11" />);
+    expect(screen.getByText("Не хватит на 30 дней")).toBeTruthy();
+    expect(screen.getByText("2\u00A0400\u00A0₴")).toBeTruthy();
+    expect(screen.getByLabelText(/^Не хватит на 30 дней 2 400 ₴\. Если держаться лимита, хватит до 14 ноя\./)).toBeTruthy();
+  });
+
+  it("a few kopecks under zero read «0 ₴», and that is not «не хватит» (ЯВ18б)", async () => {
+    await render(<Runway runway={run({ reserve: -30 })} today="2026-11-11" />);
+    expect(screen.getByText("Останется к доходу")).toBeTruthy();
+    expect(screen.queryByText(/Не хватит/)).toBeNull();
   });
 
   it("a touch tells the nearest day: its date, the money and the payment of that day", async () => {
@@ -225,7 +242,7 @@ describe("Runway", () => {
 
   it("says the whole picture in words for assistive tech", async () => {
     await render(<Runway runway={shortRun()} today="2026-11-11" />);
-    expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
+    expect(screen.getByLabelText("К доходу 15 ноя не хватит 2\u00A0400\u00A0₴. Если держаться лимита, хватит до 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
   });
 
   describe("the labels on the chart (ЧЛ5)", () => {
@@ -348,7 +365,7 @@ describe("Runway", () => {
 
     it("without its head the chart itself says the whole picture in words", async () => {
       await render(<Runway runway={shortRun()} today="2026-11-11" showHead={false} />);
-      expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
+      expect(screen.getByLabelText("К доходу 15 ноя не хватит 2\u00A0400\u00A0₴. Если держаться лимита, хватит до 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
     });
   });
 
@@ -369,7 +386,7 @@ describe("Runway", () => {
       await render(<Runway runway={shortRun()} today="2026-11-11" showHead={false} quiet />);
       await measure();
       expect(StyleSheet.flatten(screen.getByText("ноль 14 ноя").props.style).color).toBe(tokens.color.limit.low);
-      expect(screen.getByLabelText("Запас к доходу −2\u00A0400\u00A0₴. Деньги до нуля 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
+      expect(screen.getByLabelText("К доходу 15 ноя не хватит 2\u00A0400\u00A0₴. Если держаться лимита, хватит до 14 ноя. Платежи: Квартплата 13 ноя, 3\u00A0000\u00A0₴.")).toBeTruthy();
     });
 
     it("a touched day still tells its note, and its payment still opens how it was paid", async () => {
@@ -384,7 +401,7 @@ describe("Runway", () => {
 
     it("with no income date it keeps its own head", async () => {
       await render(<Runway runway={run({ incomeOn: null })} today="2026-11-11" quiet />);
-      expect(screen.getByText("Запас на 30 дней")).toBeTruthy();
+      expect(screen.getByText("Останется через 30 дней")).toBeTruthy();
       expect(screen.getByText("3\u00A0100\u00A0₴")).toBeTruthy();
       expect(screen.queryByText("15 ноя")).toBeNull();
     });

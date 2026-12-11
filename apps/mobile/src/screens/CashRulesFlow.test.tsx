@@ -68,7 +68,9 @@ describe("the owner's rules in Settings", () => {
       "1 операция снова распознается автоматически. Лимит пересчитается.",
     ]);
     expect(api.deleteRule).not.toHaveBeenCalled();
-    const buttons = alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[];
+    const buttons = alert.mock.calls.at(-1)![2] as { text: string; style?: string; onPress?: () => void }[];
+    // A delete window says «Оставить», not «Отмена» (ЯВ18б).
+    expect(buttons.find((b) => b.style === "cancel")?.text).toBe("Оставить");
     buttons.find((b) => b.text === "Удалить")!.onPress!();
     await waitFor(() => expect(api.deleteRule).toHaveBeenCalledWith(4));
   });

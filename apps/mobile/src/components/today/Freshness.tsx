@@ -14,7 +14,7 @@ function freshnessLines(data: TodayDto, offlineSince: number | null, now: Date):
     lines.push(
       data.syncedAt
         ? `Банк обновлялся ${formatStamp(data.syncedAt, now)}. Показаны последние данные.`
-        : "Синхронизации с банком ещё не было.",
+        : "Банк ещё не обновлялся.",
     );
   }
   return lines;

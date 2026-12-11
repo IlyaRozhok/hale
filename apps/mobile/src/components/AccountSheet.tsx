@@ -38,7 +38,7 @@ function OwnSwitch({ value, onChange }: { value: boolean; onChange: (v: boolean)
           thumbColor={color.fg.default}
         />
       </View>
-      <Text style={styles.muted}>Покупки с этого счёта всё равно считаются в лимите.</Text>
+      <Text style={styles.muted}>Покупки с этого счёта всё равно тратят лимит.</Text>
     </View>
   );
 }

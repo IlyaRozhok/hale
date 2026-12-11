@@ -322,7 +322,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       await fireEvent.press(screen.getByTestId("capital-row-until"));
       // The sheet says what is left by the income if the limit is held, in its own exact words.
       const sheet = within(await screen.findByTestId("sheet-panel"));
-      expect(sheet.getByLabelText("До дохода 8 дней. 0\u00A0₴ к доходу, 7 ноя.")).toBeTruthy();
+      expect(sheet.getByLabelText("До дохода 8 дней. К доходу 7 ноя останется 0\u00A0₴.")).toBeTruthy();
       expect(sheet.getByText("Сегодня можно 2\u00A0000\u00A0₴, из 2\u00A0000\u00A0₴ на день")).toBeTruthy();
     });
 
@@ -388,13 +388,13 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       expect(screen.queryByText(/−11 970 ₴/)).toBeNull();
     });
 
-    it("the row opens the «До дохода» section as it is: «не хватает», the plan's row, and the day's limit", async () => {
+    it("the row opens the «До дохода» section as it is: «не хватит к доходу», the plan's row, and the day's limit", async () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => short()), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
       const sheet = within(await screen.findByTestId("sheet-panel"));
       expect(sheet.getByText("До дохода")).toBeTruthy();
       expect(sheet.getByTestId("until-income")).toBeTruthy();
-      expect(sheet.getByText("не хватает")).toBeTruthy();
+      expect(sheet.getByText("не хватит к доходу, 7 ноя")).toBeTruthy();
       expect(sheet.getByRole("button", { name: "План до дохода: 450\u00A0₴ в день" })).toBeTruthy();
       expect(sheet.getByText("Сегодня можно 450\u00A0₴, из 450\u00A0₴ на день")).toBeTruthy();
     });
@@ -481,7 +481,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
       const sheet = within(await screen.findByTestId("sheet-panel"));
-      expect(sheet.getByText("к доходу, 7 ноя")).toBeTruthy();
+      expect(sheet.getByText("останется к доходу, 7 ноя")).toBeTruthy();
       expect(sheet.getByTestId("runway-chart")).toBeTruthy();
       const row = sheet.getByTestId("limit-row");
       expect(row).toHaveTextContent("Сегодня можно 720\u00A0₴, из 1\u00A0000\u00A0₴ на день");
@@ -510,7 +510,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ state })), capital: capitalOf(history()) }));
       await fireEvent.press(await screen.findByTestId("capital-row-until"));
       const none = await screen.findByTestId("limit-row");
-      expect(within(none).getByText("Сегодня можно 0\u00A0₴. До следующего дохода свободных денег нет.")).toBeTruthy();
+      expect(within(none).getByText("Сегодня можно 0\u00A0₴. До дохода дневного лимита нет.")).toBeTruthy();
       expect(within(none).getByText("Потрачено 250\u00A0₴")).toBeTruthy();
       expect(none.props.accessibilityHint).toBe("Открывает календарь");
       await fireEvent.press(none);
