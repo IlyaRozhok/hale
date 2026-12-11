@@ -23,7 +23,7 @@ describe("dates in the sheet (Я4)", () => {
     const api = fakeApi({ paymentCandidates: jest.fn(async () => [silpo]) });
     await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-09" onClose={noop} />, api);
     expect(await screen.findByText("8 ноя")).toBeTruthy();
-    expect(screen.getByText("17\u00A0000\u00A0₴ · просрочен с 6 ноя")).toBeTruthy();
+    expect(screen.getByText("17\u00A0000\u00A0₴ · ждёт с 6 ноя")).toBeTruthy();
   });
 
   it("an upcoming payment reads «до 6 ноя»", async () => {
@@ -117,7 +117,7 @@ describe("a payment paid in parts (Б9)", () => {
       await renderWith(<PaymentPaidSheet payment={partly} today="2026-11-09" onClose={noop} />, api);
       expect((await screen.findByLabelText("Из моих наличных")).props.disabled).toBe(true);
       expect(
-        screen.getByText("Наличных по записям 5\u00A0000\u00A0₴, остаток платежа — 9\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату."),
+        screen.getByText("Наличных записано 5\u00A0000\u00A0₴, остаток платежа — 9\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату."),
       ).toBeTruthy();
       await press("Оплачено");
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(11));

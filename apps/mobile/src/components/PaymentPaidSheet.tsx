@@ -61,7 +61,7 @@ export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
   const covers = canOfferCash && w.balance >= cashDue;
   const busy = markPaid.isPending || payFromWallet.isPending || payWith.isPending;
   const toggle = (txId: number) => setChosen((c) => (c.includes(txId) ? c.filter((x) => x !== txId) : [...c, txId]));
-  const due = payment.dueOn < today ? `просрочен с ${shortDate(payment.dueOn)}` : `до ${shortDate(payment.dueOn)}`;
+  const due = payment.dueOn < today ? `ждёт с ${shortDate(payment.dueOn)}` : `до ${shortDate(payment.dueOn)}`;
 
   const save = () => {
     setFailed(false);
@@ -117,8 +117,8 @@ export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
       {canOfferCash && !covers && (
         <Text style={styles.muted}>
           {alreadyPaid > 0
-            ? `Наличных по записям ${formatMoney(w.balance)}, остаток платежа — ${formatMoney(cashDue)}. Если их было больше — просто отметьте оплату.`
-            : `Наличных по записям ${formatMoney(w.balance)}. Если их было больше — просто отметьте оплату.`}
+            ? `Наличных записано ${formatMoney(w.balance)}, остаток платежа — ${formatMoney(cashDue)}. Если их было больше — просто отметьте оплату.`
+            : `Наличных записано ${formatMoney(w.balance)}. Если их было больше — просто отметьте оплату.`}
         </Text>
       )}
       <Text style={styles.muted}>

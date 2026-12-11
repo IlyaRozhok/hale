@@ -31,7 +31,7 @@ describe("Activity list", () => {
     expect(screen.getByText("+5\u00A0€")).toBeTruthy();
     expect(screen.getByText("курс неизвестен")).toBeTruthy();
     expect(screen.getByText("Доход")).toBeTruthy();
-    expect(screen.getByText("Между своими")).toBeTruthy();
+    expect(screen.getByText("Перевод между своими счетами")).toBeTruthy();
   });
 
   it("a row with a type this app does not know reads as an undefined type, not as empty or «undefined»", async () => {
@@ -113,12 +113,12 @@ describe("Activity list", () => {
     ];
     await renderWith(<Activity />, fakeApi({ transactions: page(items, null, { "2026-11-02": -12000 }) }));
     expect(await screen.findByText("Квартплата")).toBeTruthy();
-    const marks = screen.getAllByText("не из лимита");
+    const marks = screen.getAllByText("не тратит лимит");
     expect(marks).toHaveLength(1);
     expect(flat(marks[0]!.props.style).color).toBe(tokens.color.fg.muted);
     // The category line stays as it was: the mark is its own line, not glued to it.
     expect(screen.getByText("Обязательный платёж")).toBeTruthy();
-    expect(screen.queryByText(/· не из лимита/)).toBeNull();
+    expect(screen.queryByText(/· не тратит лимит/)).toBeNull();
     // The day header is the server's figure: nothing is added up or taken out here.
     expect(screen.getByText("−120\u00A0₴")).toBeTruthy();
     expect(screen.queryByText("−11\u00A0085\u00A0₴")).toBeNull();
@@ -128,13 +128,13 @@ describe("Activity list", () => {
   it("under «Все» and «Доходы» nothing is marked, whatever the server says about the limit", async () => {
     const items = [txFixture({ id: 1, description: "Квартплата", type: "obligation", category: "transfer", inLimit: false })];
     await renderWith(<Activity />, fakeApi({ transactions: page(items) }));
-    expect(await screen.findByText("не из лимита")).toBeTruthy();
+    expect(await screen.findByText("не тратит лимит")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Все"));
-    await waitFor(() => expect(screen.queryByText("не из лимита")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("не тратит лимит")).toBeNull());
     expect(screen.getByText("Квартплата")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Доходы"));
     await screen.findByText("Квартплата");
-    expect(screen.queryByText("не из лимита")).toBeNull();
+    expect(screen.queryByText("не тратит лимит")).toBeNull();
   });
 
   it("each row has a round badge of its category; unknown ones a plain circle", async () => {
@@ -1176,13 +1176,13 @@ describe("Activity recipient label", () => {
     expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
     expect(await screen.findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
     expect(api.recipient).toHaveBeenCalledWith("fedcba9876543210");
-    for (const t of ["Близкий человек, регулярно", "Оплата услуги или покупка", "Это мой счёт"]) {
+    for (const t of ["Близкий человек, регулярно", "Оплата услуги или покупка", "Мой счёт"]) {
       expect(screen.getByRole("button", { name: t })).toBeTruthy();
     }
-    expect(screen.getByText("Считается в дневном лимите. Платёж из плана лимит не тратит")).toBeTruthy();
-    // The rare answers wait behind «Другое».
+    expect(screen.getByText("Тратит лимит дня. Платёж из плана лимит не тратит")).toBeTruthy();
+    // The rare answers wait behind «Ещё».
     expect(screen.queryByRole("button", { name: "Даю в долг" })).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Другое" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Ещё" }));
     for (const t of ["Разовая помощь или подарок", "Возвращаю долг", "Даю в долг", "Не спрашивать"]) {
       expect(screen.getByRole("button", { name: t })).toBeTruthy();
     }
@@ -1200,7 +1200,7 @@ describe("Activity recipient label", () => {
     });
     await renderWith(<Activity />, api);
     await fireEvent.press(await screen.findByText("Иван"));
-    await fireEvent.press(await screen.findByRole("button", { name: "Другое" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Ещё" }));
     await fireEvent.press(screen.getByRole("button", { name: "Не спрашивать" }));
     await waitFor(() => expect(api.labelRecipient).toHaveBeenCalledWith("fedcba9876543210", "skip"));
   });
@@ -1216,7 +1216,7 @@ describe("Activity recipient label", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Что это за перевод: Даю в долг" }));
     expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Даю в долг" }).props.accessibilityState.selected).toBe(true));
-    await fireEvent.press(screen.getByRole("button", { name: "Это мой счёт" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Мой счёт" }));
     await waitFor(() => expect(api.labelRecipient).toHaveBeenCalledWith("fedcba9876543210", "own_account"));
   });
 
@@ -1247,7 +1247,7 @@ describe("Activity recipient label", () => {
 
   it("marks rows that need an answer", async () => {
     await renderWith(<Activity />, fakeApi({ transactions: page([person]) }));
-    expect(await screen.findByText("Ждёт ответа")).toBeTruthy();
+    expect(await screen.findByText("Есть вопрос")).toBeTruthy();
   });
 });
 
@@ -1334,12 +1334,12 @@ describe("Activity: the card after a change shows the saved row (ЯВ3)", () => 
     const own = { ...transfer, type: "own_transfer" as const, category: "own", recipientLabel: "own_account" as const, cashOut: 8500, cashOutAnswered: true };
     await renderWith(<Activity />, fakeApi(opened(own, (p) => ("type" in p && p.type ? { cashOut: null, cashOutAnswered: null } : {}))));
     await fireEvent.press(await screen.findByText("Иван"));
-    expect(await screen.findByText("Снял наличными: 85\u00A0₴")).toBeTruthy();
-    await press("Не снимал");
-    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    expect(await screen.findByText("Снято наличными: 85\u00A0₴")).toBeTruthy();
+    await press("Не снимались");
+    expect(await screen.findByText("Наличные не снимались")).toBeTruthy();
     await press(LINE);
     await press("Изменить тип");
-    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    expect(await screen.findByText("Наличные не снимались")).toBeTruthy();
     await openTypes();
     await press("Трата");
     await waitFor(() => expect(typeNow()).toBe("Трата"));
@@ -1347,7 +1347,7 @@ describe("Activity: the card after a change shows the saved row (ЯВ3)", () => 
     await press("Изменить тип");
     await screen.findByText("Ещё: тип операции");
     expect(typeNow()).toBe("Трата");
-    expect(screen.queryByText("Наличными не снимал")).toBeNull();
+    expect(screen.queryByText("Наличные не снимались")).toBeNull();
   });
 
   it("a saved row that waits for an answer by now leaves the person in the card", async () => {

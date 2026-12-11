@@ -10,49 +10,49 @@ const selected = (name: string) => screen.getByRole("button", { name }).props.ac
 const sent = (over: { count?: number; total?: number; label?: RecipientLabelName | null } = {}) =>
   jest.fn(async () => ({ name: "Олена К.", count: 3, total: 450_000, lastOn: "2026-11-09", label: null, ...over }));
 
-const FREQUENT = ["Близкий человек, регулярно", "Оплата услуги или покупка", "Это мой счёт"];
+const FREQUENT = ["Близкий человек, регулярно", "Оплата услуги или покупка", "Мой счёт"];
 const OTHER = ["Разовая помощь или подарок", "Возвращаю долг", "Даю в долг", "Не спрашивать"];
 const NOTE = "Ответ относится ко всем переводам этому получателю.";
 
-describe("RecipientLabelSheet: three answers and «Другое»", () => {
+describe("RecipientLabelSheet: three answers and «Ещё»", () => {
   it("shows three answers with what each does to the limit; the other four are hidden", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent() }));
     await screen.findByText("Олена К. · 3 перевода, 4\u00A0500\u00A0₴");
     for (const name of FREQUENT) expect(answer(name)).toBeTruthy();
     for (const name of OTHER) expect(answer(name)).toBeNull();
-    expect(screen.getByText("Считается в дневном лимите. Платёж из плана лимит не тратит")).toBeTruthy();
-    expect(screen.getByText("Считается в дневном лимите как трата")).toBeTruthy();
+    expect(screen.getByText("Тратит лимит дня. Платёж из плана лимит не тратит")).toBeTruthy();
+    expect(screen.getByText("Тратит лимит дня как трата")).toBeTruthy();
     expect(screen.getByText("Не расход: деньги остаются у вас")).toBeTruthy();
-    expect(answer("Другое")).toBeTruthy();
+    expect(answer("Ещё")).toBeTruthy();
   });
 
-  it("«Другое» opens the other four in place and goes away", async () => {
+  it("«Ещё» opens the other four in place and goes away", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent() }));
-    await fireEvent.press(await screen.findByRole("button", { name: "Другое" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Ещё" }));
     for (const name of [...FREQUENT, ...OTHER]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
-    expect(screen.getByText("Считается в дневном лимите, вопроса больше не будет")).toBeTruthy();
-    expect(answer("Другое")).toBeNull();
+    expect(screen.getByText("Тратит лимит дня, вопроса больше не будет")).toBeTruthy();
+    expect(answer("Ещё")).toBeNull();
   });
 
-  it("an answer from behind «Другое» is saved with one tap", async () => {
+  it("an answer from behind «Ещё» is saved with one tap", async () => {
     const api = fakeApi({ recipient: sent() });
     const onClose = jest.fn();
     const onLabeled = jest.fn();
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={onClose} onLabeled={onLabeled} />, api);
-    await fireEvent.press(await screen.findByRole("button", { name: "Другое" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Ещё" }));
     await fireEvent.press(screen.getByRole("button", { name: "Возвращаю долг" }));
     await waitFor(() => expect(api.labelRecipient).toHaveBeenCalledWith(KEY, "debt_repayment"));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onLabeled).toHaveBeenCalled();
   });
 
-  it("a rare answer given before is in sight at once, chosen, without «Другое»", async () => {
+  it("a rare answer given before is in sight at once, chosen, without «Ещё»", async () => {
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, fakeApi({ recipient: sent({ label: "lend" }) }));
     await waitFor(() => expect(answer("Даю в долг")).toBeTruthy());
     expect(selected("Даю в долг")).toBe(true);
     for (const name of FREQUENT) expect(selected(name)).toBe(false);
     for (const name of ["Разовая помощь или подарок", "Возвращаю долг", "Не спрашивать"]) expect(answer(name)).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Другое" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Ещё" }));
     for (const name of [...FREQUENT, ...OTHER]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
   });
 
@@ -85,7 +85,7 @@ describe("RecipientLabelSheet: who and how much", () => {
     });
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={noop} />, api);
     expect(await screen.findByText("Олена К.")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Это мой счёт" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Мой счёт" }));
     await waitFor(() => expect(api.labelRecipient).toHaveBeenCalledWith(KEY, "own_account"));
   });
 
@@ -94,9 +94,9 @@ describe("RecipientLabelSheet: who and how much", () => {
     await screen.findByText("Олена К. · 3 перевода, 4\u00A0500\u00A0₴");
     expect(screen.getAllByText(NOTE)).toHaveLength(1);
     const texts = screen.getAllByText(/./).map((t) => t.props.children as unknown);
-    expect(texts.indexOf("Другое")).toBeGreaterThan(-1);
-    expect(texts.indexOf(NOTE)).toBeGreaterThan(texts.indexOf("Другое"));
-    expect(texts.indexOf(NOTE)).toBeGreaterThan(texts.indexOf("Это мой счёт"));
+    expect(texts.indexOf("Ещё")).toBeGreaterThan(-1);
+    expect(texts.indexOf(NOTE)).toBeGreaterThan(texts.indexOf("Ещё"));
+    expect(texts.indexOf(NOTE)).toBeGreaterThan(texts.indexOf("Мой счёт"));
   });
 
   it("keeps the sheet open with a message when saving fails", async () => {
@@ -108,7 +108,7 @@ describe("RecipientLabelSheet: who and how much", () => {
       }),
     });
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олена К." onClose={onClose} />, api);
-    await fireEvent.press(await screen.findByRole("button", { name: "Это мой счёт" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Мой счёт" }));
     expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -127,8 +127,8 @@ describe("RecipientLabelSheet: «Обмен» for the one transfer it was opened
     expect(await screen.findByRole("button", { name: "Обмен" })).toBeTruthy();
     expect(screen.getByText(EFFECT)).toBeTruthy();
     const texts = screen.getAllByText(/./).map((t) => t.props.children as unknown);
-    expect(texts.indexOf("Обмен")).toBeGreaterThan(texts.indexOf("Это мой счёт"));
-    expect(texts.indexOf("Обмен")).toBeLessThan(texts.indexOf("Другое"));
+    expect(texts.indexOf("Обмен")).toBeGreaterThan(texts.indexOf("Мой счёт"));
+    expect(texts.indexOf("Обмен")).toBeLessThan(texts.indexOf("Ещё"));
     expect(selected("Обмен")).toBe(false);
   });
 
@@ -170,10 +170,10 @@ describe("RecipientLabelSheet: «Обмен» for the one transfer it was opened
   });
 
   // The server refuses a transfer between the person's own accounts here (422): the answer would be a dead end.
-  it("for a transfer between own accounts: offered once the recipient is answered «Это мой счёт», not before", async () => {
+  it("for a transfer between own accounts: offered once the recipient is answered «Мой счёт», not before", async () => {
     const own = { ...transfer, type: "own_transfer" as const, category: "own", needsLabel: false };
     const first = await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." tx={own} onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByRole("button", { name: "Это мой счёт" });
+    await screen.findByRole("button", { name: "Мой счёт" });
     expect(answer("Обмен")).toBeNull();
     await first.unmount();
     const mine = { ...own, recipientLabel: "own_account" as const };
@@ -185,17 +185,17 @@ describe("RecipientLabelSheet: «Обмен» for the one transfer it was opened
     const old = { ...transfer };
     delete (old as Partial<typeof old>).exchangeTo;
     const first = await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." tx={old} onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByRole("button", { name: "Это мой счёт" });
+    await screen.findByRole("button", { name: "Мой счёт" });
     expect(answer("Обмен")).toBeNull();
     await first.unmount();
     const incoming = { ...transfer, amount: 400_000, amountUah: 400_000, type: "person_in" as const };
     const second = await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." tx={incoming} onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByRole("button", { name: "Это мой счёт" });
+    await screen.findByRole("button", { name: "Мой счёт" });
     expect(answer("Обмен")).toBeNull();
     await second.unmount();
-    // From «Осталось разобрать» the question is about the recipient, with no transfer of its own.
+    // From «Вопросы» the question is about the recipient, with no transfer of its own.
     await renderWith(<RecipientLabelSheet counterKey={KEY} name="Олег К." onClose={noop} />, fakeApi({ recipient: sent() }));
-    await screen.findByRole("button", { name: "Это мой счёт" });
+    await screen.findByRole("button", { name: "Мой счёт" });
     expect(answer("Обмен")).toBeNull();
   });
 });

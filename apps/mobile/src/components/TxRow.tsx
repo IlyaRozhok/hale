@@ -32,15 +32,15 @@ export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, cate
   const foreign = tx.currency !== "UAH";
   const main = tx.amountUah !== null ? formatSignedMoney(tx.amountUah) : formatSignedOriginal(tx.amount, tx.currency);
   const title = tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
-  // USDC exchanged for cash (task Б22): the dollars and the rate under the title, «свои» under the amount.
+  // USDC exchanged for cash (task Б22): the dollars and the rate under the title, «между своими счетами» under the amount.
   const exchange = tx.exchange ? EXCHANGE.replace("{usdc}", formatDollars(tx.exchange.usdc)).replace("{rate}", formatRate(tx.exchange.rate)) : null;
-  // ЯВ4: cash entered by hand as «Получил» in «+» is stored as person_in; the list names it as the menu does. A bank
-  // row of that type stays «От человека». The word is aligned with the menu only; the dictionary (ЯВ17) replaces it.
+  // ЯВ4: cash entered by hand as «Поступление» in «+» is stored as person_in; the list names it as the menu does. A
+  // bank row of that type stays «От человека» (the vocabulary, ЯВ18а).
   const received = tx.manual && tx.type === "person_in";
   const kind =
     exchange ??
     tx.paymentName ??
-    (tx.type === "spend" ? categoryName(tx.category, categories) : received ? "Получил" : typeLabel(tx.type));
+    (tx.type === "spend" ? categoryName(tx.category, categories) : received ? "Поступление" : typeLabel(tx.type));
   const tone = amountTone(tx.type, tx.amount);
   const icon = categoryIcon(tx, categories);
   const outside = markOutsideLimit && tx.inLimit === false;
@@ -62,7 +62,7 @@ export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, cate
   // without the field: not held.
   const held = tx.hold === true;
   const label = held
-    ? [heading, under, outside ? "не из лимита" : null, tx.needsLabel ? "Ждёт ответа" : null, figure, original, came, exchange ? "свои" : null, "в обработке"]
+    ? [heading, under, outside ? "не тратит лимит" : null, tx.needsLabel ? "Есть вопрос" : null, figure, original, came, exchange ? "между своими счетами" : null, "в обработке"]
         .filter((part) => part !== null)
         .join(", ")
     : undefined;
@@ -82,14 +82,14 @@ export function TxRow({ tx, onPress, first, last, markOutsideLimit = false, cate
             {heading}
           </Text>
           <Text style={styles.note}>{under}</Text>
-          {outside ? <Text style={styles.outside}>не из лимита</Text> : null}
-          {tx.needsLabel ? <Text style={styles.ask}>Ждёт ответа</Text> : null}
+          {outside ? <Text style={styles.outside}>не тратит лимит</Text> : null}
+          {tx.needsLabel ? <Text style={styles.ask}>Есть вопрос</Text> : null}
         </View>
         <View style={styles.right}>
           <Text style={[styles.amount, { color: held ? color.fg.muted : TONES[tone] }]}>{figure}</Text>
           {original !== null ? <Text style={styles.note}>{original}</Text> : null}
           {came !== null ? <Text style={styles.came}>{came}</Text> : null}
-          {exchange ? <Text style={styles.note}>свои</Text> : null}
+          {exchange ? <Text style={styles.note}>между своими счетами</Text> : null}
         </View>
       </View>
     </Pressable>

@@ -9,13 +9,13 @@ const TYPES: Record<TxTypeDto, string> = {
   tax: "Налог",
   debt_payment: "Платёж по долгу",
   loan_in: "Займ",
-  own_transfer: "Между своими",
+  own_transfer: "Перевод между своими счетами",
   person_transfer: "Перевод человеку",
   person_in: "От человека",
   cash_in: "Внесение наличных",
   cash_out: "Снятие наличных",
   goal_contribution: "Взнос в цель",
-  loan_out: "Дал в долг",
+  loan_out: "Дано в долг",
 };
 
 export const TYPE_CHOICES = Object.keys(TYPES) as TxTypeDto[];
@@ -25,12 +25,12 @@ export const typeLabel = (type: TxTypeDto | null): string => (type && TYPES[type
 
 /** Why an operation of this kind is outside the day's limit: whole phrases, one per kind (ЯМ3). */
 const OUTSIDE_LIMIT: Partial<Record<TxTypeDto, string>> = {
-  obligation: "Не в лимите — обязательный платёж",
-  tax: "Не в лимите — налог",
-  debt_payment: "Не в лимите — платёж по долгу",
-  cash_out: "Не в лимите — деньги перешли в наличные",
-  goal_contribution: "Не в лимите — взнос в цель",
-  loan_out: "Не в лимите — вы дали в долг",
+  obligation: "Не тратит лимит — обязательный платёж",
+  tax: "Не тратит лимит — налог",
+  debt_payment: "Не тратит лимит — платёж по долгу",
+  cash_out: "Не тратит лимит — деньги перешли в наличные",
+  goal_contribution: "Не тратит лимит — взнос в цель",
+  loan_out: "Не тратит лимит — вы дали в долг",
 };
 
 /** The icons a limit fact goes with; names from the app's icon set. */
@@ -44,9 +44,9 @@ export type LimitFactIcon = "check" | "transfer" | "circle";
 export function limitFact(
   tx: Pick<TransactionDto, "type" | "amountUah" | "accountKind" | "inLimit">,
 ): { text: string; icon: LimitFactIcon } | null {
-  if (tx.inLimit === true) return { text: "Считается в лимите дня", icon: "check" };
+  if (tx.inLimit === true) return { text: "Тратит лимит дня", icon: "check" };
   if (tx.inLimit !== false || tx.type === null) return null;
-  if (tx.type === "own_transfer") return { text: "Не в лимите — между своими", icon: "transfer" };
+  if (tx.type === "own_transfer") return { text: "Не тратит лимит — между своими счетами", icon: "transfer" };
   if (tx.accountKind === "jar" || tx.amountUah === null) return null;
   const text = OUTSIDE_LIMIT[tx.type];
   return text === undefined ? null : { text, icon: "circle" };
@@ -179,23 +179,23 @@ export const usualWantText = (category: string, want: boolean): string =>
   (want ? "Для «{name}» обычно — для себя" : "Для «{name}» обычно — нужное").replace("{name}", category);
 
 export const LABEL_CHOICES:{ label: RecipientLabelName; text: string; effect: string }[] = [
-  { label: "close_regular", text: "Близкий человек, регулярно", effect: "Считается в дневном лимите. Платёж из плана лимит не тратит" },
-  { label: "one_off", text: "Разовая помощь или подарок", effect: "Считается в дневном лимите" },
-  { label: "service", text: "Оплата услуги или покупка", effect: "Считается в дневном лимите как трата" },
-  { label: "debt_repayment", text: "Возвращаю долг", effect: "Дневной лимит не тратит, денег становится меньше" },
-  { label: "lend", text: "Даю в долг", effect: "Дневной лимит не тратит, денег становится меньше" },
-  { label: "own_account", text: "Это мой счёт", effect: "Не расход: деньги остаются у вас" },
-  { label: "skip", text: "Не спрашивать", effect: "Считается в дневном лимите, вопроса больше не будет" },
+  { label: "close_regular", text: "Близкий человек, регулярно", effect: "Тратит лимит дня. Платёж из плана лимит не тратит" },
+  { label: "one_off", text: "Разовая помощь или подарок", effect: "Тратит лимит дня" },
+  { label: "service", text: "Оплата услуги или покупка", effect: "Тратит лимит дня как трата" },
+  { label: "debt_repayment", text: "Возвращаю долг", effect: "Не тратит лимит, денег становится меньше" },
+  { label: "lend", text: "Даю в долг", effect: "Не тратит лимит, денег становится меньше" },
+  { label: "own_account", text: "Мой счёт", effect: "Не расход: деньги остаются у вас" },
+  { label: "skip", text: "Не спрашивать", effect: "Тратит лимит дня, вопроса больше не будет" },
 ];
 
 type LabelChoice = (typeof LABEL_CHOICES)[number];
 
-/** The answers offered at once; the others wait behind "Другое". */
+/** The answers offered at once; the others wait behind "Ещё". */
 export const FREQUENT_ANSWERS: readonly RecipientLabelName[] = ["close_regular", "service", "own_account"];
 
 /**
  * The answers to "Что это за перевод?": the frequent ones, then the answer given before when that is a
- * rare one, so the chosen answer is always in sight; `rest` is what "Другое" opens, in the usual order.
+ * rare one, so the chosen answer is always in sight; `rest` is what "Ещё" opens, in the usual order.
  */
 export function answerChoices(current: RecipientLabelName | null): { shown: LabelChoice[]; rest: LabelChoice[] } {
   const shown = LABEL_CHOICES.filter((c) => FREQUENT_ANSWERS.includes(c.label));

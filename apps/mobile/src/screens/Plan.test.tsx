@@ -574,11 +574,11 @@ describe("Plan, loans", () => {
   it("only a loan entered by hand can be deleted; only an unpaid one can be repaid", async () => {
     await open(fakeApi({ loanHistory: jest.fn(async () => history()) }));
     await screen.findByText("Открыто сейчас");
-    expect(screen.getByRole("button", { name: "Погасил: Друг" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Отметить возврат: Друг" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Удалить: Друг" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Погасил: Розстрочка на картку" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Отметить возврат: Розстрочка на картку" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Удалить: Розстрочка на картку" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Погасил: Кредит До завтра" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Отметить возврат: Кредит До завтра" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Удалить: Кредит До завтра" })).toBeNull();
   });
 
@@ -607,7 +607,7 @@ describe("Plan, loans", () => {
   it("repaying from the list refreshes it", async () => {
     const api = fakeApi({ loanHistory: jest.fn(async () => history()) });
     await open(api);
-    await fireEvent.press(await screen.findByRole("button", { name: "Погасил: Друг" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Отметить возврат: Друг" }));
     const before = api.loanHistory.mock.calls.length;
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.repayLoan).toHaveBeenCalledWith(7, expect.objectContaining({ amount: 500_000 })));

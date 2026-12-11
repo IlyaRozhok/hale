@@ -69,8 +69,8 @@ export function LoansSheet({ onClose }: { onClose: () => void }) {
           </Pressable>
         )}
         {l.repaidOn === null && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Погасил: ${nameOf(l)}`} onPress={() => setRepaying(l)} style={styles.action}>
-            <Text style={styles.actionText}>Погасил</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Отметить возврат: ${nameOf(l)}`} onPress={() => setRepaying(l)} style={styles.action}>
+            <Text style={styles.actionText}>Отметить возврат</Text>
           </Pressable>
         )}
       </View>

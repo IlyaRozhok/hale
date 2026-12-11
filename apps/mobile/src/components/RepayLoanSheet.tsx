@@ -14,7 +14,7 @@ const { color, type } = tokens;
 
 type Props = { loanId: number; remaining: number; /** The earliest date it could be repaid. */ receivedOn?: string; name: string; onClose: () => void };
 
-/** "Погасил": how much and when. What is owed is filled in, so the usual case is one tap. */
+/** «Возврат займа»: how much and when. What is owed is filled in, so the usual case is one tap. */
 export function RepayLoanSheet({ loanId, remaining, receivedOn, name, onClose }: Props) {
   const repay = useRepayLoan();
   const [amount, setAmount] = useState(String(remaining / 100));
@@ -46,7 +46,7 @@ export function RepayLoanSheet({ loanId, remaining, receivedOn, name, onClose }:
   };
 
   return (
-    <Sheet title="Погасил" subtitle={name} onClose={onClose}>
+    <Sheet title="Возврат займа" subtitle={name} onClose={onClose}>
       <Field label="Сумма" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Дата" value={date} onChange={setDate} min={receivedOn} max={kyivDate()} />
       {effect && <Text style={styles.text}>{effect}</Text>}

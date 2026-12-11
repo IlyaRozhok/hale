@@ -184,23 +184,23 @@ describe("«нужное» и «желаемое» (В6)", () => {
       limitFact({ type: "spend", amountUah: -15_000, accountKind: "black", inLimit: true, ...over });
 
     it("a row the limit counts says so", () => {
-      expect(row({})).toEqual({ text: "Считается в лимите дня", icon: "check" });
-      expect(row({ type: "person_transfer" })).toEqual({ text: "Считается в лимите дня", icon: "check" });
+      expect(row({})).toEqual({ text: "Тратит лимит дня", icon: "check" });
+      expect(row({ type: "person_transfer" })).toEqual({ text: "Тратит лимит дня", icon: "check" });
     });
 
     it("an own transfer is outside the limit, between own money", () => {
-      expect(row({ type: "own_transfer", inLimit: false })).toEqual({ text: "Не в лимите — между своими", icon: "transfer" });
-      expect(row({ type: "own_transfer", inLimit: false, amountUah: 15_000 })?.text).toBe("Не в лимите — между своими");
+      expect(row({ type: "own_transfer", inLimit: false })).toEqual({ text: "Не тратит лимит — между своими счетами", icon: "transfer" });
+      expect(row({ type: "own_transfer", inLimit: false, amountUah: 15_000 })?.text).toBe("Не тратит лимит — между своими счетами");
     });
 
     it("money going out of the limit by its kind, each a whole phrase", () => {
       const cases: [Parameters<typeof limitFact>[0]["type"], string][] = [
-        ["obligation", "Не в лимите — обязательный платёж"],
-        ["tax", "Не в лимите — налог"],
-        ["debt_payment", "Не в лимите — платёж по долгу"],
-        ["cash_out", "Не в лимите — деньги перешли в наличные"],
-        ["goal_contribution", "Не в лимите — взнос в цель"],
-        ["loan_out", "Не в лимите — вы дали в долг"],
+        ["obligation", "Не тратит лимит — обязательный платёж"],
+        ["tax", "Не тратит лимит — налог"],
+        ["debt_payment", "Не тратит лимит — платёж по долгу"],
+        ["cash_out", "Не тратит лимит — деньги перешли в наличные"],
+        ["goal_contribution", "Не тратит лимит — взнос в цель"],
+        ["loan_out", "Не тратит лимит — вы дали в долг"],
       ];
       for (const [type, text] of cases) expect(row({ type, inLimit: false })).toEqual({ text, icon: "circle" });
     });

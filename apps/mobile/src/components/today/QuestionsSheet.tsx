@@ -21,7 +21,7 @@ export function openQuestions(data: TodayDto, answered: ReadonlySet<string>): To
 }
 
 /**
- * The «Осталось разобрать» sheet of «Сегодня»: the open questions and the calls that answer them.
+ * The «Вопросы» sheet of «Сегодня»: the open questions and the calls that answer them.
  *
  * Contract:
  * - The screen keeps this component mounted and says with `open` whether the list is shown, so the answering calls
@@ -100,7 +100,7 @@ export function QuestionsSheet({
   };
 
   return (
-    <Sheet title="Осталось разобрать" onClose={onClose}>
+    <Sheet title="Вопросы" onClose={onClose}>
       {questions.map((q) => (
         <QuestionCard
           key={q.id}
