@@ -21,14 +21,14 @@ const { color, radius, space, touchMin, type } = tokens;
 
 const KINDS: { kind: CashOperationKind; label: string; effect: string }[] = [
   { kind: "spend", label: "Трата", effect: "Тратит лимит дня." },
-  { kind: "received", label: "Получил", effect: "Наличных больше, лимит не меняется." },
-  { kind: "own_out", label: "Перевёл в свои", effect: "Наличные на карту или на Binance. Наличных меньше, лимит не меняется." },
-  { kind: "exchange", label: "Обменял USDC", effect: "Binance уменьшится на отданные USDC, наличных станет больше. Это перевод между своими, не доход." },
+  { kind: "received", label: "Поступление", effect: "Наличных больше, не тратит лимит." },
+  { kind: "own_out", label: "На свой счёт", effect: "Наличные на карту или на Binance. Наличных меньше, не тратит лимит." },
+  { kind: "exchange", label: "Обмен USDC", effect: "Binance уменьшится на отданные USDC, наличных станет больше. Это перевод между своими счетами, не доход." },
 ];
 const KIND_OF_TYPE: Record<string, CashOperationKind> = { spend: "spend", person_in: "received", own_transfer: "own_out" };
 /**
  * The opening balance or a count that found more: an own transfer into the wallet that is no exchange. It corrects
- * the balance and is no operation of any kind; read as «Перевёл в свои» it would be saved as a minus.
+ * the balance and is no operation of any kind; read as «На свой счёт» it would be saved as a minus.
  */
 const isCorrection = (tx: TransactionDto) => tx.type === "own_transfer" && tx.amount > 0 && !tx.exchange;
 /**
@@ -42,8 +42,8 @@ const isShortfall = (tx: TransactionDto) => tx.type === "spend" && tx.inLimit ==
 export type CashMode = "spend" | "received" | "transfer";
 const MODES: Record<CashMode, { title: string; kinds: CashOperationKind[] }> = {
   spend: { title: "Трата", kinds: ["spend"] },
-  received: { title: "Получил", kinds: ["received"] },
-  transfer: { title: "Перевёл между своими", kinds: ["own_out", "exchange"] },
+  received: { title: "Поступление", kinds: ["received"] },
+  transfer: { title: "Перевод между своими счетами", kinds: ["own_out", "exchange"] },
 };
 
 type Props =
@@ -59,7 +59,7 @@ type Props =
 /** What an exchange does, once both amounts are typed: the rate it came to, then where the money goes (task Б22). */
 const exchangeEffect = (cents: number, kopecks: number) =>
   `Курс обмена ${formatRate(exchangeRate(kopecks, cents))} за ${formatDollars(100)}. Binance уменьшится на ${formatDollars(cents)}, ` +
-  `наличных станет больше на ${formatMoney(kopecks)}. Это перевод между своими, не доход.`;
+  `наличных станет больше на ${formatMoney(kopecks)}. Это перевод между своими счетами, не доход.`;
 
 /**
  * A cash operation: kind, amount, category for a purchase, date and a note. A new one comes from an action of
@@ -107,7 +107,7 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   const effect = correction
     ? "Поправка остатка наличных."
     : shortfall && kind === "spend"
-      ? "Поправка остатка после пересчёта, лимит дня не меняется."
+      ? "Поправка остатка после пересчёта, не тратит лимит."
       : KINDS.find((k) => k.kind === kind)!.effect;
 
   const save = () => {
@@ -154,8 +154,8 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   };
 
   const confirmDelete = () =>
-    Alert.alert("Удалить операцию?", shortfall ? "Остаток наличных пересчитается." : "Остаток наличных и лимит пересчитаются.", [
-      { text: "Отмена", style: "cancel" },
+    Alert.alert("Удалить операцию?", shortfall ? "Записанные наличные пересчитаются." : "Записанные наличные и лимит пересчитаются.", [
+      { text: "Оставить", style: "cancel" },
       { text: "Удалить", style: "destructive", onPress: () => remove.mutate(tx!.id, { onSuccess: onClose, onError: () => setMessage("Не удалось удалить. Попробуйте ещё раз.") }) },
     ]);
 
@@ -181,8 +181,8 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
 
   return (
     <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack} busy={busy} dirty={edited}>
-      {/* Two kinds («Перевёл между своими») fit the native switch; all four, when an operation is edited, do not:
-          «Перевёл в свои» and «Обменял USDC» would be cut short in a quarter of the row, so they stay chips. */}
+      {/* Two kinds («Перевод между своими счетами») fit the native switch; all four, when an operation is edited, do not:
+          «На свой счёт» and «Обмен USDC» would be cut short in a quarter of the row, so they stay chips. */}
       {!correction && kinds.length === 2 && (
         <Segmented testID="cash-kind" options={kinds.map((k) => ({ key: k.kind, label: k.label }))} value={kind} onChange={setKind} />
       )}
@@ -197,15 +197,15 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
       {firstTime && (
         <View style={styles.start}>
           <Text style={styles.startTitle}>Сколько наличных сейчас?</Text>
-          <Field label="Наличные после этой траты" placeholder={formatMoney(0)} value={pocket} onChangeText={setPocket} keyboardType="decimal-pad" />
+          <Field label="Сколько наличных осталось?" placeholder={formatMoney(0)} value={pocket} onChangeText={setPocket} keyboardType="decimal-pad" />
           <Text style={styles.caption}>Уже без этой траты. Спросим один раз.</Text>
           <Text style={styles.caption}>С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.</Text>
         </View>
       )}
       {kind === "exchange" ? (
         <>
-          <Field label="Отдал USDC, $" value={usdc} onChangeText={setUsdc} keyboardType="decimal-pad" />
-          <Field label="Получил наличными, ₴" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+          <Field label="Сколько USDC отдано, $" value={usdc} onChangeText={setUsdc} keyboardType="decimal-pad" />
+          <Field label="Сколько получено, ₴" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
           <Text style={styles.muted}>{cents !== null && kopecks !== null ? exchangeEffect(cents, kopecks) : effect}</Text>
         </>
       ) : (

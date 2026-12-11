@@ -201,7 +201,7 @@ function CashCardQuestion({
       {text}
       {draft.part ? (
         <AmountForm
-          label="Сколько снял"
+          label="Сколько снято наличными"
           value={draft.text}
           onChangeText={(t) => setDraft({ part: true, text: t })}
           onSave={(amount) => onAnswer({ answer: "part", amount }, draft)}

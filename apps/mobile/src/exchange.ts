@@ -8,8 +8,8 @@ import { formatMoney, formatOriginal, parseBalance } from "./format";
  *
  * The server takes an exchange for `person_transfer` and `own_transfer` (EXCHANGEABLE_TYPES in
  * apps/api/src/domain/exchange.ts) but refuses a transfer between the person's own accounts here (422), and a row
- * does not say it is one. So an `own_transfer` is offered only when the person answered «Это мой счёт» about the
- * recipient — an account elsewhere — and not when the row is «Между своими» with no such answer: that one could
+ * does not say it is one. So an `own_transfer` is offered only when the person answered «Мой счёт» about the
+ * recipient — an account elsewhere — and not when the row is «Перевод между своими счетами» with no such answer: that one could
  * never be saved. A row that is an exchange already always keeps its way to change and undo it.
  */
 export function canExchange(tx: TransactionDto): boolean {

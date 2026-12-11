@@ -187,7 +187,7 @@ describe("cash taken from the owner's card at another bank", () => {
     const api = fakeApi({ today: jest.fn(async () => question) });
     await open(api);
     await press("Да, часть");
-    await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "15000");
+    await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
     await press("Сохранить");
     await waitFor(() => expect(api.answerCashCard).toHaveBeenCalledWith(42, { answer: "part", amount: 1_500_000 }));
   });
@@ -215,12 +215,12 @@ describe("cash taken from the owner's card at another bank", () => {
       await open(api);
       expect(screen.queryByText(FAILED)).toBeNull();
       await press("Да, часть");
-      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "15000");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
       await press("Сохранить");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(1));
       // The card is back on the step it was on, with the line and what was typed.
       expect(await screen.findByText(FAILED)).toBeTruthy();
-      expect(screen.getByLabelText("Сколько снял").props.value).toBe("15000");
+      expect(screen.getByLabelText("Сколько снято наличными").props.value).toBe("15000");
       await press("Сохранить");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
       expect(answerCashCard).toHaveBeenLastCalledWith(42, { answer: "part", amount: 1_500_000 });
@@ -233,13 +233,13 @@ describe("cash taken from the owner's card at another bank", () => {
       const api = fakeApi({ today: jest.fn(async () => question) });
       await open(api);
       await press("Да, часть");
-      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "15000");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
       await press("Закрыть");
       await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
       await press(/^Вопросы: /);
       expect(await screen.findByRole("button", { name: "Да, часть" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Нет" })).toBeTruthy();
-      expect(screen.queryByLabelText("Сколько снял")).toBeNull();
+      expect(screen.queryByLabelText("Сколько снято наличными")).toBeNull();
       expect(api.answerCashCard).not.toHaveBeenCalled();
     });
 
@@ -264,24 +264,24 @@ describe("cash taken from the owner's card at another bank", () => {
     const api = fakeApi();
     const tx = txFixture({ id: 42, description: "545708****4563", type: "own_transfer", amount: -1_560_000, amountUah: -1_560_000, cashOut: 1_560_000 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, api);
-    expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
+    expect(await screen.findByText("Снято наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
     await press("Изменить сумму");
-    await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "10000");
+    await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "10000");
     await press("Сохранить");
     await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 1_000_000));
     // The open card shows the new amount at once.
-    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
+    expect(await screen.findByText("Снято наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("not taken at all", async () => {
     const api = fakeApi();
     const tx = txFixture({ id: 42, description: "545708****4563", type: "own_transfer", cashOut: 1_560_000 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, api);
-    await press("Не снимал");
+    await press("Не снимались");
     await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 0));
   });
 
-  describe("says «Наличными не снимал» only when that was the answer (ЯВ2)", () => {
+  describe("says «Наличные не снимались» only when that was the answer (ЯВ2)", () => {
     const transfer = (over: Partial<TransactionDto>) =>
       txFixture({ id: 42, description: "545708****4563", type: "own_transfer", amount: -1_560_000, amountUah: -1_560_000, ...over });
 
@@ -289,29 +289,29 @@ describe("cash taken from the owner's card at another bank", () => {
       const api = fakeApi();
       await renderWith(<TxEditSheet tx={transfer({ cashOut: 0, cashOutAnswered: false })} onClose={noop} />, api);
       expect(await screen.findByRole("button", { name: "Изменить сумму" })).toBeTruthy();
-      expect(screen.queryByText("Наличными не снимал")).toBeNull();
+      expect(screen.queryByText("Наличные не снимались")).toBeNull();
       expect(screen.queryByText(/^Снял наличными/)).toBeNull();
       await press("Изменить сумму");
-      await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "5000");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "5000");
       await press("Сохранить");
       await waitFor(() => expect(api.setCardCash).toHaveBeenCalledWith(42, 500_000));
-      expect(await screen.findByText("Снял наличными: 5\u00A0000\u00A0₴")).toBeTruthy();
+      expect(await screen.findByText("Снято наличными: 5\u00A0000\u00A0₴")).toBeTruthy();
     });
 
     it("answered no", async () => {
       await renderWith(<TxEditSheet tx={transfer({ cashOut: 0, cashOutAnswered: true })} onClose={noop} />, fakeApi());
-      expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+      expect(await screen.findByText("Наличные не снимались")).toBeTruthy();
     });
 
     it("answered yes", async () => {
       await renderWith(<TxEditSheet tx={transfer({ cashOut: 1_560_000, cashOutAnswered: true })} onClose={noop} />, fakeApi());
-      expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
-      expect(screen.queryByText("Наличными не снимал")).toBeNull();
+      expect(await screen.findByText("Снято наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
+      expect(screen.queryByText("Наличные не снимались")).toBeNull();
     });
 
     it("an older server without the field: as before", async () => {
       await renderWith(<TxEditSheet tx={transfer({ cashOut: 0 })} onClose={noop} />, fakeApi());
-      expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+      expect(await screen.findByText("Наличные не снимались")).toBeTruthy();
     });
   });
 

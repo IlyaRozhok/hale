@@ -21,20 +21,20 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     expect(await screen.findByText("Добавить")).toBeTruthy();
     // The nearest unpaid payment is the hint, once «Сегодня» has come.
     expect(await screen.findByText("Квартплата · 6 дек")).toBeTruthy();
-    for (const name of ["Трата", "Получил", "Оплатил платёж", "Перевёл между своими"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    for (const name of ["Трата", "Поступление", "Отметить оплату", "Перевод между своими счетами"]) expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(screen.getByText("доход или вернули долг")).toBeTruthy();
-    // The subtitle names the kind as it is now called, «Перевёл в свои» (Я5).
-    expect(screen.getByText("перевёл в свои или обменял USDC · лимит не меняется")).toBeTruthy();
+    // The subtitle names the kind as it is now called, «На свой счёт» (Я5).
+    expect(screen.getByText("на свой счёт или обмен USDC · не тратит лимит")).toBeTruthy();
     expect(screen.queryByText(/отдал/i)).toBeNull();
     // No form yet: the action comes first.
     expect(screen.queryByLabelText("Сумма")).toBeNull();
   });
 
-  it("has no «Оплатил платёж» when nothing is due", async () => {
+  it("has no «Отметить оплату» when nothing is due", async () => {
     await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), ...withUpcoming([]) }));
     expect(await screen.findByRole("button", { name: "Трата" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Перевёл между своими" })).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Оплатил платёж" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Перевод между своими счетами" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Отметить оплату" })).toBeNull();
   });
 
   describe("«Трата»", () => {
@@ -49,7 +49,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(screen.queryByRole("radio", { name: "Наличные" })).toBeNull();
       expect(screen.queryByText("Сколько наличных сейчас?")).toBeNull();
       // The cash sheet's other kinds live elsewhere now.
-      expect(screen.queryByRole("button", { name: "Получил" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Поступление" })).toBeNull();
       expect(screen.getByText("Тратит лимит дня.")).toBeTruthy();
       await fireEvent.changeText(screen.getByLabelText("Сумма"), "240");
       await press("Кафе и рестораны");
@@ -78,7 +78,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(screen.getByText("С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.")).toBeTruthy();
       // The wallet starts today, so the purchase is today's.
       expect(screen.queryByRole("button", { name: /^Дата:/ })).toBeNull();
-      await fireEvent.changeText(screen.getByLabelText("Наличные после этой траты"), "3260");
+      await fireEvent.changeText(screen.getByLabelText("Сколько наличных осталось?"), "3260");
       await fireEvent.changeText(screen.getByLabelText("Сумма"), "240");
       await press("Кафе и рестораны");
       await press("Сохранить");
@@ -96,7 +96,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       });
       await renderWith(<AddSheet onClose={noop} />, api);
       await press("Трата");
-      await fireEvent.changeText(await screen.findByLabelText("Наличные после этой траты"), "3260");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько наличных осталось?"), "3260");
       await fireEvent.changeText(screen.getByLabelText("Сумма"), "240");
       await press("Кафе и рестораны");
       await press("Сохранить");
@@ -107,16 +107,16 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(api.startCash).toHaveBeenCalledTimes(1);
     });
 
-    for (const action of ["Получил", "Перевёл между своими"]) {
+    for (const action of ["Поступление", "Перевод между своими счетами"]) {
       it(`«${action}» without a wallet starts it as a step of its own, never with the operation`, async () => {
         const api = fakeApi(notStarted());
         await renderWith(<AddSheet onClose={noop} />, api);
         await press(action);
-        expect(await screen.findByText(/Сколько наличных у вас сейчас/)).toBeTruthy();
+        expect(await screen.findByText(/Сколько наличных сейчас/)).toBeTruthy();
         expect(screen.queryByText("Уже без этой траты. Спросим один раз.")).toBeNull();
-        expect(screen.queryByLabelText("Наличные после этой траты")).toBeNull();
+        expect(screen.queryByLabelText("Сколько наличных осталось?")).toBeNull();
         expect(screen.queryByLabelText("Сумма")).toBeNull();
-        await fireEvent.changeText(screen.getByLabelText("Наличные сейчас"), "5000");
+        await fireEvent.changeText(screen.getByLabelText("Наличных сейчас"), "5000");
         api.cash.mockResolvedValue({ started: true, start: kyivDate(), balance: 500_000 });
         await press("Начать учёт");
         await waitFor(() => expect(api.startCash).toHaveBeenCalledWith({ amount: 500_000 }));
@@ -146,7 +146,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       });
       await renderWith(<AddSheet onClose={noop} />, api);
       await press("Трата");
-      await fireEvent.changeText(await screen.findByLabelText("Наличные после этой траты"), "3260");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько наличных осталось?"), "3260");
       await fireEvent.changeText(screen.getByLabelText("Сумма"), "240");
       await press("Кафе и рестораны");
       await press("Сохранить");
@@ -158,11 +158,11 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     });
   });
 
-  it("«Получил»: cash in, no category, with a note", async () => {
+  it("«Поступление»: cash in, no category, with a note", async () => {
     const api = fakeApi(started());
     await renderWith(<AddSheet onClose={noop} />, api);
-    await press("Получил");
-    expect(await screen.findByText("Наличных больше, лимит не меняется.")).toBeTruthy();
+    await press("Поступление");
+    expect(await screen.findByText("Наличных больше, не тратит лимит.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Кафе и рестораны" })).toBeNull();
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "1000");
     await fireEvent.changeText(screen.getByLabelText("Заметка"), "Вернули долг");
@@ -170,30 +170,30 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "received", amount: 100_000, date: kyivDate(), note: "Вернули долг" }));
   });
 
-  it("«Перевёл между своими» holds «Перевёл в свои» and «Обменял USDC»", async () => {
+  it("«Перевод между своими счетами» holds «На свой счёт» and «Обмен USDC»", async () => {
     const api = fakeApi(started());
     await renderWith(<AddSheet onClose={noop} />, api);
-    await press("Перевёл между своими");
-    expect(await screen.findByRole("button", { name: "Перевёл в свои" })).toBeTruthy();
+    await press("Перевод между своими счетами");
+    expect(await screen.findByRole("button", { name: "На свой счёт" })).toBeTruthy();
     // Task Я5: its own hint, which also covers buying USDC for cash.
-    expect(screen.getByText("Наличные на карту или на Binance. Наличных меньше, лимит не меняется.")).toBeTruthy();
+    expect(screen.getByText("Наличные на карту или на Binance. Наличных меньше, не тратит лимит.")).toBeTruthy();
     expect(screen.queryByText(/Например, купил USDC/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Обменял USDC" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Обмен USDC" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Трата" })).toBeNull();
-    // The two kinds are the native switch, «Перевёл в свои» first and chosen.
+    // The two kinds are the native switch, «На свой счёт» first and chosen.
     const kinds = within(screen.getByTestId("cash-kind")).getAllByRole("button");
-    expect(kinds.map((k) => k.props.accessibilityLabel as string)).toEqual(["Перевёл в свои", "Обменял USDC"]);
+    expect(kinds.map((k) => k.props.accessibilityLabel as string)).toEqual(["На свой счёт", "Обмен USDC"]);
     expect(kinds[0]!.props.accessibilityState.selected).toBe(true);
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "500");
     await press("Сохранить");
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "own_out", amount: 50_000, date: kyivDate() }));
   });
 
-  describe("«Оплатил платёж»", () => {
+  describe("«Отметить оплату»", () => {
     it("with one payment due, opens its «Оплачено» window", async () => {
       const api = fakeApi({ ...started(), ...withUpcoming([rent]) });
       await renderWith(<AddSheet onClose={noop} />, api);
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       expect(await screen.findByText("Квартплата")).toBeTruthy();
       await press("Оплачено");
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(1));
@@ -202,7 +202,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     it("with several, lets you pick one, nearest first", async () => {
       const api = fakeApi({ ...started(), ...withUpcoming([rent, internet]) });
       await renderWith(<AddSheet onClose={noop} />, api);
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       const rows = await screen.findAllByRole("button", { name: /Квартплата|Интернет/ });
       expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(["Квартплата, 6 дек, 17\u00A0000\u00A0₴", "Интернет, 10 дек, 300\u00A0₴"]);
       await press(/^Интернет/);
@@ -225,7 +225,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
     });
 
-    for (const action of ["Трата", "Получил", "Перевёл между своими"]) {
+    for (const action of ["Трата", "Поступление", "Перевод между своими счетами"]) {
       it(`from the form of «${action}» goes back to the menu, without closing or saving`, async () => {
         const api = fakeApi(started());
         const onClose = jest.fn();
@@ -242,23 +242,23 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(api.addCashOperation).not.toHaveBeenCalled();
         // The way forward is open again.
-        await press("Получил");
-        expect(await screen.findByText("Наличных больше, лимит не меняется.")).toBeTruthy();
+        await press("Поступление");
+        expect(await screen.findByText("Наличных больше, не тратит лимит.")).toBeTruthy();
       });
     }
 
     it("from the start of the wallet goes back to the menu too", async () => {
       const api = fakeApi(notStarted());
       await renderWith(<AddSheet onClose={noop} />, api);
-      await press("Получил");
-      expect(await screen.findByText(/Сколько наличных у вас сейчас/)).toBeTruthy();
+      await press("Поступление");
+      expect(await screen.findByText(/Сколько наличных сейчас/)).toBeTruthy();
       await backToMenu();
       expect(api.startCash).not.toHaveBeenCalled();
     });
 
     it("from the list of payments goes back to the menu", async () => {
       await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), ...withUpcoming([rent, internet]) }));
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       expect(await screen.findByRole("button", { name: /^Интернет/ })).toBeTruthy();
       await backToMenu();
     });
@@ -266,7 +266,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     it("from «Оплачено» goes back to the list of payments when there were several", async () => {
       const api = fakeApi({ ...started(), ...withUpcoming([rent, internet]) });
       await renderWith(<AddSheet onClose={noop} />, api);
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       await press(/^Интернет/);
       expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
       await press("Назад");
@@ -281,7 +281,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     it("from «Оплачено» goes back to the menu when the one payment due opened it straight away", async () => {
       const api = fakeApi({ ...started(), ...withUpcoming([rent]) });
       await renderWith(<AddSheet onClose={noop} />, api);
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       expect(await screen.findByRole("button", { name: "Оплачено" })).toBeTruthy();
       await backToMenu();
       expect(api.markPaid).not.toHaveBeenCalled();
@@ -314,7 +314,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       if (action === "Трата") await press("Кафе и рестораны");
     };
 
-    for (const action of ["Трата", "Получил", "Перевёл между своими"]) {
+    for (const action of ["Трата", "Поступление", "Перевод между своими счетами"]) {
       it(`«${action}»: the form stays until the operation is saved, then closes`, async () => {
         const api = fakeApi(started());
         const saving = held<ReturnType<typeof txFixture>>();
@@ -340,8 +340,8 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       api.addCashOperation.mockReturnValueOnce(saving.promise);
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, api);
-      await press("Получил");
-      await fill("Получил");
+      await press("Поступление");
+      await fill("Поступление");
       await press("Сохранить");
       await tryToLeave();
       expect(screen.getByLabelText("Сумма")).toBeTruthy();
@@ -365,7 +365,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, api);
       await press("Трата");
-      await fireEvent.changeText(await screen.findByLabelText("Наличные после этой траты"), "3260");
+      await fireEvent.changeText(await screen.findByLabelText("Сколько наличных осталось?"), "3260");
       await fill("Трата");
       await press("Сохранить");
       await waitFor(() => expect(api.startCash).toHaveBeenCalledTimes(1));
@@ -386,13 +386,13 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       api.startCash.mockReturnValueOnce(starting.promise);
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, api);
-      await press("Получил");
-      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "5000");
+      await press("Поступление");
+      await fireEvent.changeText(await screen.findByLabelText("Наличных сейчас"), "5000");
       await press("Начать учёт");
       await waitFor(() => expect(api.startCash).toHaveBeenCalledTimes(1));
       await tryToLeave();
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      expect(screen.getByLabelText("Наличных сейчас")).toBeTruthy();
       api.cash.mockResolvedValue({ started: true, start: kyivDate(), balance: 500_000 });
       await act(async () => starting.answer({ started: true, start: kyivDate(), balance: 500_000 }));
       expect(await screen.findByLabelText("Сумма")).toBeTruthy();
@@ -408,7 +408,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       api.markPaid.mockReturnValueOnce(marking.promise);
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, api);
-      await press("Оплатил платёж");
+      await press("Отметить оплату");
       await press("Оплачено");
       await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(1));
       await tryToLeave();
@@ -466,7 +466,7 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       const api = fakeApi(started());
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, api);
-      await press("Получил");
+      await press("Поступление");
       await fireEvent.changeText(await screen.findByLabelText("Сумма"), "240");
       await press("Сохранить");
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -476,8 +476,8 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     it("the start of the wallet, untouched, closes at once", async () => {
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, fakeApi(notStarted()));
-      await press("Получил");
-      await screen.findByLabelText("Наличные сейчас");
+      await press("Поступление");
+      await screen.findByLabelText("Наличных сейчас");
       await press("Закрыть");
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(alert).not.toHaveBeenCalled();
@@ -486,14 +486,14 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     it("the start of the wallet, once an amount is typed, asks before closing", async () => {
       const onClose = jest.fn();
       await renderWith(<AddSheet onClose={onClose} />, fakeApi(notStarted()));
-      await press("Получил");
-      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "5000");
+      await press("Поступление");
+      await fireEvent.changeText(await screen.findByLabelText("Наличных сейчас"), "5000");
       await press("Закрыть");
       expect(alert).toHaveBeenCalledTimes(1);
       await answer(alert, "Остаться");
       await outlast();
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByLabelText("Наличные сейчас").props.value).toBe("5000");
+      expect(screen.getByLabelText("Наличных сейчас").props.value).toBe("5000");
     });
   });
 });

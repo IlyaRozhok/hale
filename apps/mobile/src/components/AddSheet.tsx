@@ -46,7 +46,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
 
   if (step.to === "payments") {
     return (
-      <Sheet title="Оплатил платёж" onClose={onClose} onBack={toMenu}>
+      <Sheet title="Отметить оплату" onClose={onClose} onBack={toMenu}>
         {upcoming.map((p) => {
           const { day, month } = dayMonth(p.dueOn);
           return (
@@ -72,11 +72,11 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
   const first = upcoming[0];
   const actions: { title: string; line: string; icon: IconName; tint: string; onPress: () => void }[] = [
     { title: "Трата", line: "наличными · тратит лимит", icon: "arrowDown", tint: color.fg.muted, onPress: () => setStep({ to: "cash", mode: "spend" }) },
-    { title: "Получил", line: "доход или вернули долг", icon: "arrowUp", tint: color.accent.signal, onPress: () => setStep({ to: "cash", mode: "received" }) },
+    { title: "Поступление", line: "доход или вернули долг", icon: "arrowUp", tint: color.accent.signal, onPress: () => setStep({ to: "cash", mode: "received" }) },
     ...(first
       ? [
           {
-            title: "Оплатил платёж",
+            title: "Отметить оплату",
             line: nearest(first),
             icon: "check" as const,
             tint: color.fg.muted,
@@ -85,8 +85,8 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
         ]
       : []),
     {
-      title: "Перевёл между своими",
-      line: "перевёл в свои или обменял USDC · лимит не меняется",
+      title: "Перевод между своими счетами",
+      line: "на свой счёт или обмен USDC · не тратит лимит",
       icon: "transfer",
       tint: color.fg.muted,
       onPress: () => setStep({ to: "cash", mode: "transfer" }),

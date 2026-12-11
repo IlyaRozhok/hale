@@ -44,10 +44,10 @@ describe("adding a cash operation from the menu", () => {
     await press("Трата");
     expect(await screen.findByLabelText("Сумма")).toBeTruthy();
     await press("Назад");
-    expect(await screen.findByRole("button", { name: "Перевёл между своими" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Перевод между своими счетами" })).toBeTruthy();
     expect(screen.queryByLabelText("Сумма")).toBeNull();
     await press("Закрыть");
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Перевёл между своими" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Перевод между своими счетами" })).toBeNull());
     expect(api.addCashOperation).not.toHaveBeenCalled();
   });
 
@@ -55,7 +55,7 @@ describe("adding a cash operation from the menu", () => {
     const api = fakeApi(started());
     await renderWith(menu, api);
     await openAdd();
-    await press("Получил");
+    await press("Поступление");
     expect(screen.queryByRole("button", { name: "Кафе и рестораны" })).toBeNull();
     await fireEvent.changeText(await screen.findByLabelText("Сумма"), "1000");
     await fireEvent.changeText(screen.getByLabelText("Заметка"), "Вернули долг");
@@ -78,7 +78,7 @@ describe("adding a cash operation from the menu", () => {
     await renderWith(menu, api);
     await openAdd();
     await press("Трата");
-    await fireEvent.changeText(await screen.findByLabelText("Наличные после этой траты"), "2500");
+    await fireEvent.changeText(await screen.findByLabelText("Сколько наличных осталось?"), "2500");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "300");
     await press("Кафе и рестораны");
     await press("Сохранить");
@@ -100,14 +100,14 @@ describe("USDC exchanged for cash (Б22)", () => {
     const { client } = await renderWith(menu, api);
     const refetched = jest.spyOn(client, "invalidateQueries");
     await openAdd();
-    await press("Перевёл между своими");
-    await press("Обменял USDC");
+    await press("Перевод между своими счетами");
+    await press("Обмен USDC");
     expect(screen.queryByLabelText("Сумма")).toBeNull();
-    expect(screen.getByText("Binance уменьшится на отданные USDC, наличных станет больше. Это перевод между своими, не доход.")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Отдал USDC, $"), "1400");
-    await fireEvent.changeText(screen.getByLabelText("Получил наличными, ₴"), "65430");
+    expect(screen.getByText("Binance уменьшится на отданные USDC, наличных станет больше. Это перевод между своими счетами, не доход.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Сколько USDC отдано, $"), "1400");
+    await fireEvent.changeText(screen.getByLabelText("Сколько получено, ₴"), "65430");
     expect(
-      screen.getByText("Курс обмена 46,74\u00A0₴ за 1\u00A0$. Binance уменьшится на 1\u00A0400\u00A0$, наличных станет больше на 65\u00A0430\u00A0₴. Это перевод между своими, не доход."),
+      screen.getByText("Курс обмена 46,74\u00A0₴ за 1\u00A0$. Binance уменьшится на 1\u00A0400\u00A0$, наличных станет больше на 65\u00A0430\u00A0₴. Это перевод между своими счетами, не доход."),
     ).toBeTruthy();
     await press("Сохранить");
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "exchange", usdc: 140_000, amount: 6_543_000, date: kyivDate() }));
@@ -119,30 +119,30 @@ describe("USDC exchanged for cash (Б22)", () => {
     const api = fakeApi(started());
     await renderWith(menu, api);
     await openAdd();
-    await press("Перевёл между своими");
-    await press("Обменял USDC");
-    await fireEvent.changeText(screen.getByLabelText("Получил наличными, ₴"), "65430");
+    await press("Перевод между своими счетами");
+    await press("Обмен USDC");
+    await fireEvent.changeText(screen.getByLabelText("Сколько получено, ₴"), "65430");
     await press("Сохранить");
     expect(await screen.findByText("Введите, сколько USDC отдали и сколько гривен получили.")).toBeTruthy();
     expect(api.addCashOperation).not.toHaveBeenCalled();
   });
 
-  it("shows one row in Activity: the dollars and the rate, the hryvnias, and «свои»", async () => {
+  it("shows one row in Activity: the dollars and the rate, the hryvnias, and «между своими счетами»", async () => {
     await renderWith(<Activity />, fakeApi(listed()));
     expect(await screen.findByText("Обмен USDC на наличные")).toBeTruthy();
     expect(screen.getByText("1\u00A0400\u00A0$ · курс 46,74\u00A0₴")).toBeTruthy();
     expect(screen.getByText("+65\u00A0430\u00A0₴")).toBeTruthy();
-    expect(screen.getByText("свои")).toBeTruthy();
-    expect(screen.queryByText("Между своими")).toBeNull();
+    expect(screen.getByText("между своими счетами")).toBeTruthy();
+    expect(screen.queryByText("Перевод между своими счетами")).toBeNull();
   });
 
   it("opens with its kind and both amounts, and saves them", async () => {
     const api = fakeApi(listed());
     await renderWith(<Activity />, api);
     await fireEvent.press(await screen.findByText("Обмен USDC на наличные"));
-    expect((await screen.findByRole("button", { name: "Обменял USDC" })).props.accessibilityState.selected).toBe(true);
-    expect(screen.getByLabelText("Отдал USDC, $").props.value).toBe("1400");
-    const uah = screen.getByLabelText("Получил наличными, ₴");
+    expect((await screen.findByRole("button", { name: "Обмен USDC" })).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByLabelText("Сколько USDC отдано, $").props.value).toBe("1400");
+    const uah = screen.getByLabelText("Сколько получено, ₴");
     expect(uah.props.value).toBe("65430");
     await fireEvent.changeText(uah, "65000");
     await press("Сохранить");
@@ -182,19 +182,19 @@ describe("the wallet in Plan", () => {
     const api = fakeApi(started());
     await renderWith(<Plan />, api);
     await press(/^Наличные/);
-    expect(await screen.findByText("По записям 2\u00A0500\u00A0₴, учёт с 1 ноя")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Сколько в кармане"), "2000");
+    expect(await screen.findByText("Наличных записано 2\u00A0500\u00A0₴, учёт с 1 ноя")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Наличных сейчас"), "2000");
     expect(screen.getByText("500\u00A0₴ запишется как «Не записано» за сегодня. Лимит дня не изменится.")).toBeTruthy();
     expect(screen.queryByText(/запишется тратой/)).toBeNull();
-    await press("Пересчитал");
+    await press("Сохранить");
     await waitFor(() => expect(api.countCash).toHaveBeenCalledWith(200_000));
   });
 
   it("counting more only corrects the balance", async () => {
     await renderWith(<Plan />, fakeApi(started()));
     await press(/^Наличные/);
-    await fireEvent.changeText(await screen.findByLabelText("Сколько в кармане"), "3000");
-    expect(screen.getByText("Остаток станет больше на 500\u00A0₴, лимит не изменится.")).toBeTruthy();
+    await fireEvent.changeText(await screen.findByLabelText("Наличных сейчас"), "3000");
+    expect(screen.getByText("Записанных наличных станет больше на 500\u00A0₴, лимит не изменится.")).toBeTruthy();
   });
 
   it("starts the wallet from the line when not started", async () => {
@@ -202,7 +202,7 @@ describe("the wallet in Plan", () => {
     await renderWith(<Plan />, api);
     expect(await screen.findByText("не начат")).toBeTruthy();
     await press(/^Наличные/);
-    await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "0");
+    await fireEvent.changeText(await screen.findByLabelText("Наличных сейчас"), "0");
     await press("Начать учёт");
     await waitFor(() => expect(api.startCash).toHaveBeenCalledWith({ amount: 0 }));
   });
@@ -219,7 +219,7 @@ describe("the wallet in Plan", () => {
       return api;
     };
     const tryToStart = async () => {
-      await fireEvent.changeText(await screen.findByLabelText("Наличные сейчас"), "500");
+      await fireEvent.changeText(await screen.findByLabelText("Наличных сейчас"), "500");
       await press("Начать учёт");
     };
 
@@ -228,9 +228,11 @@ describe("the wallet in Plan", () => {
       await renderWith(<Plan />, api);
       await press(/^Наличные/);
       await tryToStart();
-      expect(await screen.findByText("По записям 1\u00A0000\u00A0₴, учёт с 1 ноя")).toBeTruthy();
+      expect(await screen.findByText("Наличных записано 1\u00A0000\u00A0₴, учёт с 1 ноя")).toBeTruthy();
       expect(screen.queryByText(SAVE_FAILED)).toBeNull();
-      expect(screen.queryByLabelText("Наличные сейчас")).toBeNull();
+      // The start form is gone. Its field and the count's are both «Наличных сейчас» now (the vocabulary), so the
+      // form is told by its button.
+      expect(screen.queryByRole("button", { name: "Начать учёт" })).toBeNull();
       expect(api.startCash).toHaveBeenCalledTimes(1);
     });
 
@@ -238,11 +240,11 @@ describe("the wallet in Plan", () => {
       const api = startedElsewhere();
       await renderWith(menu, api);
       await openAdd();
-      await press("Получил");
+      await press("Поступление");
       await tryToStart();
       expect(await screen.findByLabelText("Сумма")).toBeTruthy();
       expect(screen.queryByText(SAVE_FAILED)).toBeNull();
-      expect(screen.queryByLabelText("Наличные сейчас")).toBeNull();
+      expect(screen.queryByLabelText("Наличных сейчас")).toBeNull();
       expect(api.startCash).toHaveBeenCalledTimes(1);
     });
 
@@ -250,11 +252,11 @@ describe("the wallet in Plan", () => {
       const api = fakeApi({ ...notStarted(), startCash: jest.fn(async () => { throw new ApiError(500); }) });
       await renderWith(<Plan />, api);
       await press(/^Наличные/);
-      await screen.findByLabelText("Наличные сейчас");
+      await screen.findByLabelText("Наличных сейчас");
       const reads = api.cash.mock.calls.length;
       await tryToStart();
       expect(await screen.findByText(SAVE_FAILED)).toBeTruthy();
-      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      expect(screen.getByLabelText("Наличных сейчас")).toBeTruthy();
       expect(api.cash.mock.calls.length).toBe(reads);
     });
 
@@ -271,10 +273,10 @@ describe("the wallet in Plan", () => {
       });
       await renderWith(menu, api);
       await openAdd();
-      await press("Получил");
+      await press("Поступление");
       await tryToStart();
       expect(await screen.findByText(SAVE_FAILED)).toBeTruthy();
-      expect(screen.getByLabelText("Наличные сейчас")).toBeTruthy();
+      expect(screen.getByLabelText("Наличных сейчас")).toBeTruthy();
       await press("Начать учёт");
       expect(await screen.findByLabelText("Сумма")).toBeTruthy();
       expect(screen.queryByText(SAVE_FAILED)).toBeNull();
@@ -315,7 +317,9 @@ describe("an operation entered by hand, in Activity", () => {
     await renderWith(<Activity />, api);
     await fireEvent.press(await screen.findByText("Рынок"));
     await press("Удалить");
-    const buttons = alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[];
+    const buttons = alert.mock.calls.at(-1)![2] as { text: string; style?: string; onPress?: () => void }[];
+    // The refusal keeps the operation: «Оставить», as in every delete window (the vocabulary, ЯВ18а).
+    expect(buttons.find((b) => b.style === "cancel")?.text).toBe("Оставить");
     buttons.find((b) => b.text === "Удалить")!.onPress!();
     await waitFor(() => expect(api.deleteCashOperation).toHaveBeenCalledWith(5));
   });
@@ -327,7 +331,7 @@ describe("an operation entered by hand, in Activity", () => {
     expect(screen.getByText("Категория")).toBeTruthy();
   });
 
-  const KIND_CHIPS = ["Трата", "Получил", "Перевёл в свои", "Обменял USDC"];
+  const KIND_CHIPS = ["Трата", "Поступление", "На свой счёт", "Обмен USDC"];
   const surplus = txFixture({
     id: 11, manual: true, accountKind: "cash", type: "own_transfer", category: "own", description: "Сверка: больше, чем записано",
     amount: 2_950_000, amountUah: 2_950_000, localDate: kyivDate(), exchange: null,
@@ -367,15 +371,15 @@ describe("an operation entered by hand, in Activity", () => {
 
   it("«Не записано» says it corrects the balance and leaves the day's limit alone (ЯВ1)", async () => {
     const alert = await openShortfall();
-    expect(screen.getByText("Поправка остатка после пересчёта, лимит дня не меняется.")).toBeTruthy();
+    expect(screen.getByText("Поправка остатка после пересчёта, не тратит лимит.")).toBeTruthy();
     expect(screen.queryByText("Тратит лимит дня.")).toBeNull();
-    expect(await deleteText(alert)).toBe("Остаток наличных пересчитается.");
+    expect(await deleteText(alert)).toBe("Записанные наличные пересчитаются.");
   });
 
   it("a cash purchase in the limit still spends it", async () => {
     const alert = await openShortfall({ ...shortfall, inLimit: true });
     expect(screen.getByText("Тратит лимит дня.")).toBeTruthy();
-    expect(await deleteText(alert)).toBe("Остаток наличных и лимит пересчитаются.");
+    expect(await deleteText(alert)).toBe("Записанные наличные и лимит пересчитаются.");
   });
 
   it("an older server, which sends no `inLimit`, keeps the old words", async () => {
@@ -383,15 +387,15 @@ describe("an operation entered by hand, in Activity", () => {
     delete old.inLimit;
     const alert = await openShortfall(old as typeof shortfall);
     expect(screen.getByText("Тратит лимит дня.")).toBeTruthy();
-    expect(await deleteText(alert)).toBe("Остаток наличных и лимит пересчитаются.");
+    expect(await deleteText(alert)).toBe("Записанные наличные и лимит пересчитаются.");
   });
 
-  it("«Перевёл в свои» still opens with its kinds", async () => {
+  it("«На свой счёт» still opens with its kinds", async () => {
     const own = txFixture({ id: 12, manual: true, accountKind: "cash", type: "own_transfer", category: "own", description: "Купил USDC", amount: -50_000, amountUah: -50_000, localDate: kyivDate(), exchange: null });
     const api = fakeApi({ transactions: jest.fn(async () => ({ items: [own], nextCursor: null, dayTotals: {} })), ...started() });
     await renderWith(<Activity />, api);
     await fireEvent.press(await screen.findByText("Купил USDC"));
-    expect((await screen.findByRole("button", { name: "Перевёл в свои" })).props.accessibilityState.selected).toBe(true);
+    expect((await screen.findByRole("button", { name: "На свой счёт" })).props.accessibilityState.selected).toBe(true);
     for (const label of KIND_CHIPS) expect(screen.getByRole("button", { name: label })).toBeTruthy();
     // Four kinds do not fit the native switch: they stay chips.
     expect(screen.queryByTestId("cash-kind")).toBeNull();
@@ -454,7 +458,7 @@ describe("a payment that is waiting, from the phrase of the day", () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => overdue()), ...wallet(1_000_000) }));
     await press(/^Квартплата/);
     expect((await screen.findByLabelText("Из моих наличных")).props.disabled).toBe(true);
-    expect(screen.getByText("Наличных по записям 10\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату.")).toBeTruthy();
+    expect(screen.getByText("Наличных записано 10\u00A0000\u00A0₴. Если их было больше — просто отметьте оплату.")).toBeTruthy();
   });
 });
 

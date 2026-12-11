@@ -12,7 +12,7 @@ import { Sheet } from "./Sheet";
 
 const { color, type } = tokens;
 
-/** The wallet: what is recorded, and "Пересчитал" to match it to the pocket. */
+/** The wallet: what is recorded, and a count («Сохранить») to match it to the pocket. */
 export function CashSheet({ onClose }: { onClose: () => void }) {
   const cash = useCash();
   const count = useCountCash();
@@ -27,7 +27,7 @@ export function CashSheet({ onClose }: { onClose: () => void }) {
       : counted < w.balance
         ? // The server writes it on today but outside the day's limit (Б47 (2)).
           `${formatMoney(w.balance - counted)} запишется как «Не записано» за сегодня. Лимит дня не изменится.`
-        : `Остаток станет больше на ${formatMoney(counted - w.balance)}, лимит не изменится.`;
+        : `Записанных наличных станет больше на ${formatMoney(counted - w.balance)}, лимит не изменится.`;
 
   const save = () => {
     if (counted === null) {
@@ -43,12 +43,12 @@ export function CashSheet({ onClose }: { onClose: () => void }) {
       {w && !w.started && <CashStartForm />}
       {w?.started && (
         <>
-          <Text style={styles.text}>{`По записям ${formatMoney(w.balance)}, учёт с ${shortDate(w.start!)}`}</Text>
+          <Text style={styles.text}>{`Наличных записано ${formatMoney(w.balance)}, учёт с ${shortDate(w.start!)}`}</Text>
           <Text style={styles.muted}>Пересчитайте наличные и введите, сколько на самом деле.</Text>
-          <Field label="Сколько в кармане" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+          <Field label="Наличных сейчас" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
           {effect && <Text style={styles.text}>{effect}</Text>}
           {message && <ErrorText>{message}</ErrorText>}
-          <PrimaryButton label="Пересчитал" disabled={count.isPending} onPress={save} />
+          <PrimaryButton label="Сохранить" disabled={count.isPending} onPress={save} />
         </>
       )}
       <LoadRetry text="Не получилось загрузить. Проверьте связь и попробуйте ещё раз." of={[cash]} />

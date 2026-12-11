@@ -17,7 +17,7 @@ type Props = {
   name?: string;
   /**
    * The one transfer the question was opened from (the operations list). With it «Обмен» is offered (task О1): an
-   * answer about this transfer alone. From «Осталось разобрать» the question is about the recipient and names no
+   * answer about this transfer alone. From «Вопросы» the question is about the recipient and names no
    * transfer, so there is none.
    */
   tx?: TransactionDto;
@@ -30,7 +30,7 @@ const EXCHANGE = { text: "Обмен", effect: "Не расход: получи�
 
 /**
  * "Что это за перевод?": one tap answers for every transfer to this recipient; it can be changed later.
- * Three frequent answers are in sight, the rare ones wait behind "Другое". «Обмен» stands after the frequent ones
+ * Three frequent answers are in sight, the rare ones wait behind "Ещё". «Обмен» stands after the frequent ones
  * when the transfer is known and the server takes an exchange for it; it opens «Что получили взамен?» on top.
  */
 export function RecipientLabelSheet({ counterKey, name, tx, onClose, onLabeled, onEditType }: Props) {
@@ -93,12 +93,12 @@ export function RecipientLabelSheet({ counterKey, name, tx, onClose, onLabeled, 
       {!all && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Другое"
+          accessibilityLabel="Ещё"
           accessibilityState={{ expanded: false }}
           style={styles.other}
           onPress={() => setAll(true)}
         >
-          <Text style={styles.text}>Другое</Text>
+          <Text style={styles.text}>Ещё</Text>
           <Text style={styles.arrow}>›</Text>
         </Pressable>
       )}

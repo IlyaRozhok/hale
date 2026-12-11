@@ -37,10 +37,10 @@ describe("TxRow, soft graphite (variant «Б»)", () => {
 });
 
 describe("TxRow, the type under the title (ЯВ4)", () => {
-  // As the server writes «Получил» from «+»: type person_in on the cash wallet, entered by hand.
+  // As the server stores «Поступление» from «+»: type person_in on the cash wallet, entered by hand.
   const received = { type: "person_in" as const, category: null, amount: 50_000, amountUah: 50_000 };
 
-  it("names cash received by hand as the «+» menu does, «Получил»", async () => {
+  it("names cash received by hand as the «+» menu does, «Поступление»", async () => {
     await render(
       <TxRow
         tx={txFixture({ ...received, accountKind: "cash", manual: true, description: "Получил наличные" })}
@@ -49,7 +49,7 @@ describe("TxRow, the type under the title (ЯВ4)", () => {
         last
       />,
     );
-    expect(screen.getByText("Получил")).toBeTruthy();
+    expect(screen.getByText("Поступление")).toBeTruthy();
     expect(screen.queryByText("От человека")).toBeNull();
   });
 
@@ -58,7 +58,7 @@ describe("TxRow, the type under the title (ЯВ4)", () => {
       <TxRow tx={txFixture({ ...received, counterName: "Олена К.", manual: false })} onPress={() => {}} first last />,
     );
     expect(screen.getByText("От человека")).toBeTruthy();
-    expect(screen.queryByText("Получил")).toBeNull();
+    expect(screen.queryByText("Поступление")).toBeNull();
   });
 });
 
@@ -74,8 +74,8 @@ describe("TxRow, an exchanged transfer (О1)", () => {
     expect(screen.getByText("4 000 ₴")).toBeTruthy();
     expect(screen.queryByText("−4 000 ₴")).toBeNull();
     expect(flat(screen.getByText("→ 100 $")).color).toBe(color.accent.signal);
-    // Not «Между своими», the type it is stored with.
-    expect(screen.queryByText("Между своими")).toBeNull();
+    // Not «Перевод между своими счетами», the type it is stored with.
+    expect(screen.queryByText("Перевод между своими счетами")).toBeNull();
   });
 
   it("cash is named as cash", async () => {
@@ -100,7 +100,7 @@ describe("TxRow, an exchanged transfer (О1)", () => {
       </>,
     );
     expect(screen.getAllByText("Олег К.")).toHaveLength(2);
-    expect(screen.getAllByText("Между своими")).toHaveLength(2);
+    expect(screen.getAllByText("Перевод между своими счетами")).toHaveLength(2);
     expect(screen.getAllByText("−4 000 ₴")).toHaveLength(2);
     expect(screen.queryByText(/Обмен/)).toBeNull();
     expect(screen.queryByText(/→/)).toBeNull();

@@ -58,7 +58,7 @@ const cash = (over: Partial<TransferExchangeDto> = {}): TransferExchangeDto => (
 });
 
 describe("canExchange: the rows the server takes an exchange for", () => {
-  it("an outgoing transfer to a person, or one answered «Это мой счёт», from a bank account", () => {
+  it("an outgoing transfer to a person, or one answered «Мой счёт», from a bank account", () => {
     expect(canExchange(transfer())).toBe(true);
     expect(canExchange(transfer({ type: "own_transfer", needsLabel: false, recipientLabel: "own_account" }))).toBe(true);
   });
@@ -79,7 +79,7 @@ describe("canExchange: the rows the server takes an exchange for", () => {
   });
 
   // The server refuses a transfer between the person's own accounts here (422): offering it would be a dead end.
-  it("not a transfer between own accounts that carries no «Это мой счёт» answer", () => {
+  it("not a transfer between own accounts that carries no «Мой счёт» answer", () => {
     expect(canExchange(transfer({ type: "own_transfer", category: "own", needsLabel: false }))).toBe(false);
     expect(canExchange(transfer({ type: "own_transfer", category: "own", needsLabel: false, recipientLabel: "skip" }))).toBe(false);
   });

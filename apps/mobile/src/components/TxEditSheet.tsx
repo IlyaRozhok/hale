@@ -310,16 +310,16 @@ function CardCash({
   return (
     <View style={styles.stack}>
       {cashOut > 0 ? (
-        <Text style={styles.text}>{`Снял наличными: ${formatMoney(cashOut)}`}</Text>
+        <Text style={styles.text}>{`Снято наличными: ${formatMoney(cashOut)}`}</Text>
       ) : (
-        answered && <Text style={styles.text}>Наличными не снимал</Text>
+        answered && <Text style={styles.text}>Наличные не снимались</Text>
       )}
       {editing ? (
-        <AmountForm label="Сколько снял" max={full} disabled={busy} onSave={save} />
+        <AmountForm label="Сколько снято наличными" max={full} disabled={busy} onSave={save} />
       ) : (
         <View style={styles.chips}>
           <Link label="Изменить сумму" onPress={() => setEditing(true)} />
-          {cashOut > 0 && <Link label="Не снимал" disabled={busy} onPress={() => save(0)} />}
+          {cashOut > 0 && <Link label="Не снимались" disabled={busy} onPress={() => save(0)} />}
         </View>
       )}
       {failed && <ErrorText>Не удалось сохранить. Попробуйте ещё раз.</ErrorText>}

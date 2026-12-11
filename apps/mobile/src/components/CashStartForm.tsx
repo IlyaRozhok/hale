@@ -65,9 +65,9 @@ export function CashStartForm({ onBusy, onDirty }: { onBusy?: (busy: boolean) =>
 
   return (
     <>
-      <Text style={styles.text}>Учёт наличных ещё не начат. Сколько наличных у вас сейчас?</Text>
+      <Text style={styles.text}>Учёт наличных ещё не начат. Сколько наличных сейчас?</Text>
       <Text style={styles.muted}>С сегодняшнего дня снятие в банкомате не тратит лимит: его тратят покупки за наличные.</Text>
-      <Field label="Наличные сейчас" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+      <Field label="Наличных сейчас" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       {message && <ErrorText>{message}</ErrorText>}
       <PrimaryButton label="Начать учёт" disabled={busy} onPress={save} />
     </>

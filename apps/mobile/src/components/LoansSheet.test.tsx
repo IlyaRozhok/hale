@@ -113,7 +113,9 @@ describe("the loans list in Plan", () => {
   it("repays a loan from the list: the form opens with what is owed, and Today is counted again", async () => {
     const api = oneLoan();
     await show(api);
-    await fireEvent.press(screen.getByRole("button", { name: "Погасил: Друг" }));
+    expect(screen.getByText("Отметить возврат")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Отметить возврат: Друг" }));
+    expect(await screen.findByText("Возврат займа")).toBeTruthy();
     expect(screen.getByLabelText("Сумма").props.value).toBe("5000");
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.repayLoan).toHaveBeenCalledWith(7, expect.objectContaining({ amount: 500_000 })));
@@ -199,7 +201,7 @@ describe("the loans list in Plan", () => {
 
     it("is not offered by an older server, which cannot keep it", async () => {
       await show(fakeApi({ loanHistory: jest.fn(async () => loanHistoryFixture({ open: [loanFixture()] })) }));
-      expect(screen.getByRole("button", { name: "Погасил: Друг" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Отметить возврат: Друг" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Вернуть до/ })).toBeNull();
     });
   });
@@ -311,7 +313,7 @@ describe("the loans list in Plan", () => {
       for (const t of ["Взято", "Возвращено", "На обслуживание"]) expect(screen.queryByText(t)).toBeNull();
       const texts = order();
       expect(texts.indexOf("Открыто сейчас")).toBeLessThan(texts.indexOf("Открытые"));
-      expect(screen.getByRole("button", { name: "Погасил: Друг" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Отметить возврат: Друг" })).toBeTruthy();
     });
 
     it("with old loans not yet marked repaid does not say nothing is open, and keeps them as they are", async () => {
@@ -320,7 +322,7 @@ describe("the loans list in Plan", () => {
       expect(await screen.findByText("Розстрочка на картку")).toBeTruthy();
       expect(screen.getByText("До начала учёта")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Все уже погашены" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Погасил: Розстрочка на картку" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Отметить возврат: Розстрочка на картку" })).toBeTruthy();
       expect(screen.queryByText("Открытых займов нет.")).toBeNull();
       gone();
     });

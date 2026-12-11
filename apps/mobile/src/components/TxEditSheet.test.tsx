@@ -21,11 +21,11 @@ const holdAlerts = () => jest.spyOn(Alert, "alert").mockImplementation(noop);
 const alertButtons = (alert: jest.SpyInstance) => alert.mock.calls.at(-1)![2] as AlertButton[];
 const pressAlert = (alert: jest.SpyInstance, label: string) => alertButtons(alert).find((b) => b.text === label)!.onPress?.();
 
-const OUT_FREQUENT = ["Трата", "Обязательный платёж", "Между своими", "Перевод человеку"];
-const IN_FREQUENT = ["Доход", "От человека", "Между своими"];
+const OUT_FREQUENT = ["Трата", "Обязательный платёж", "Перевод между своими счетами", "Перевод человеку"];
+const IN_FREQUENT = ["Доход", "От человека", "Перевод между своими счетами"];
 const ALL = [
-  "Доход", "Трата", "Обязательный платёж", "Налог", "Платёж по долгу", "Займ", "Между своими", "Перевод человеку", "От человека",
-  "Внесение наличных", "Снятие наличных", "Взнос в цель", "Дал в долг",
+  "Доход", "Трата", "Обязательный платёж", "Налог", "Платёж по долгу", "Займ", "Перевод между своими счетами", "Перевод человеку", "От человека",
+  "Внесение наличных", "Снятие наличных", "Взнос в цель", "Дано в долг",
 ];
 
 describe("TxEditSheet header: the operation itself", () => {
@@ -111,25 +111,25 @@ describe("TxEditSheet: facts first (ЯМ3)", () => {
 
   it("an operation the limit counts says so in one line with an icon", async () => {
     await renderWith(<TxEditSheet tx={txFixture({ inLimit: true })} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("Считается в лимите дня")).toBeTruthy();
+    expect(await screen.findByText("Тратит лимит дня")).toBeTruthy();
     expect(screen.getByTestId("fact-icon-check")).toBeTruthy();
   });
 
   it("an own transfer: outside the limit, between own money", async () => {
     const tx = txFixture({ type: "own_transfer", category: "own", inLimit: false, amount: -200_000, amountUah: -200_000 });
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi());
-    expect(await screen.findByText("Не в лимите — между своими")).toBeTruthy();
+    expect(await screen.findByText("Не тратит лимит — между своими счетами")).toBeTruthy();
     expect(screen.getByTestId("fact-icon-transfer")).toBeTruthy();
-    expect(screen.queryByText("Считается в лимите дня")).toBeNull();
+    expect(screen.queryByText("Тратит лимит дня")).toBeNull();
   });
 
   it("the limit line follows the saved row after a new type, both ways", async () => {
     // The server answers an edit with the row as it is now, its `inLimit` counted again.
     const cases: [TransactionDto, string, NonNullable<TransactionDto["type"]>, string, boolean, string][] = [
-      [txFixture({ id: 3, type: "spend", inLimit: true }), "Считается в лимите дня", "own_transfer", "Между своими", false, "Не в лимите — между своими"],
+      [txFixture({ id: 3, type: "spend", inLimit: true }), "Тратит лимит дня", "own_transfer", "Перевод между своими счетами", false, "Не тратит лимит — между своими счетами"],
       [
         txFixture({ id: 4, type: "obligation", category: "utilities", inLimit: false }),
-        "Не в лимите — обязательный платёж", "spend", "Трата", true, "Считается в лимите дня",
+        "Не тратит лимит — обязательный платёж", "spend", "Трата", true, "Тратит лимит дня",
       ],
     ];
     for (const [tx, before, type, chipName, inLimit, after] of cases) {
@@ -147,8 +147,8 @@ describe("TxEditSheet: facts first (ЯМ3)", () => {
   it("a held operation: the bank's line above the limit's, both above the category", async () => {
     await renderWith(<TxEditSheet tx={txFixture({ hold: true, inLimit: true })} onClose={noop} />, fakeApi());
     await screen.findByText(HELD);
-    const texts = screen.getAllByText(/^(В обработке у банка — сумма может немного измениться|Считается в лимите дня|Категория)$/);
-    expect(texts.map((t) => String(t.props.children))).toEqual([HELD, "Считается в лимите дня", "Категория"]);
+    const texts = screen.getAllByText(/^(В обработке у банка — сумма может немного измениться|Тратит лимит дня|Категория)$/);
+    expect(texts.map((t) => String(t.props.children))).toEqual([HELD, "Тратит лимит дня", "Категория"]);
   });
 
   it("a kind with no plain reason, or an older server without the fields, has no fact lines and no error", async () => {
@@ -448,9 +448,9 @@ describe("TxEditSheet: categories from the server and «Всегда так» (�
     const api = fakeApi({ editTransaction: editing(silpo), similarCount: jest.fn(async () => 4) });
     await renderWith(<TxEditSheet tx={silpo} onClose={noop} />, api);
     await openTypes();
-    await fireEvent.press(await screen.findByRole("button", { name: "Между своими" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Перевод между своими счетами" }));
     await waitFor(() => expect(api.editTransaction).toHaveBeenCalledWith(7, { type: "own_transfer", applyToSimilar: false }));
-    expect(await screen.findByText("Ещё 3 операции станут «Между своими»")).toBeTruthy();
+    expect(await screen.findByText("Ещё 3 операции станут «Перевод между своими счетами»")).toBeTruthy();
     expect(api.similarCount).toHaveBeenCalledWith(7, "own_transfer");
     await fireEvent.press(screen.getByRole("button", { name: "Да, всегда" }));
     await waitFor(() => expect(api.editTransaction).toHaveBeenLastCalledWith(7, { type: "own_transfer", applyToSimilar: true }));
@@ -751,14 +751,14 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
     await waitFor(() => expect(screen.queryByText("Откуда наличные")).toBeNull());
     expect(chip("Из моих наличных")).toBeNull();
     // The answer is gone: the type back is saved with no question.
-    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
-    await waitFor(() => expect(selected("Между своими")).toBe(true));
+    await fireEvent.press(screen.getByRole("button", { name: "Перевод между своими счетами" }));
+    await waitFor(() => expect(selected("Перевод между своими счетами")).toBe(true));
     expect(screen.queryByText("Откуда наличные")).toBeNull();
     expect(alert).toHaveBeenCalledTimes(1);
   });
 
   it("a new category alone keeps both blocks", async () => {
-    for (const [tx, text] of [[deposit, "Откуда наличные"], [transfer, "Снял наличными: 15\u00A0600\u00A0₴"]] as const) {
+    for (const [tx, text] of [[deposit, "Откуда наличные"], [transfer, "Снято наличными: 15\u00A0600\u00A0₴"]] as const) {
       const editTransaction = server(tx, () => ({}));
       const { unmount } = await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi({ editTransaction }));
       expect(await screen.findByText(text)).toBeTruthy();
@@ -773,18 +773,18 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
   it("«Снял наличными» goes with the type, and comes back with the amount saved in the card, not the one it was opened with", async () => {
     const api = fakeApi({ editTransaction: server(transfer, cashAs(1_000_000)) });
     await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, api);
-    expect(await screen.findByText("Снял наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
+    expect(await screen.findByText("Снято наличными: 15\u00A0600\u00A0₴")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Изменить сумму" }));
-    await fireEvent.changeText(await screen.findByLabelText("Сколько снял"), "10000");
+    await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "10000");
     await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
+    expect(await screen.findByText("Снято наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
     expect(api.setCardCash).toHaveBeenCalledWith(42, 1_000_000);
     await openTypes();
     await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
     await waitFor(() => expect(screen.queryByText(TAKEN)).toBeNull());
     expect(chip("Изменить сумму")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
-    expect(await screen.findByText("Снял наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Перевод между своими счетами" }));
+    expect(await screen.findByText("Снято наличными: 10\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("a transfer that becomes an own one gets the block, not answered yet", async () => {
@@ -793,9 +793,9 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
     await renderWith(<TxEditSheet tx={tx} onClose={noop} />, fakeApi({ editTransaction }));
     await openTypes();
     expect(chip("Изменить сумму")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Перевод между своими счетами" }));
     expect(await screen.findByRole("button", { name: "Изменить сумму" })).toBeTruthy();
-    expect(screen.queryByText("Наличными не снимал")).toBeNull();
+    expect(screen.queryByText("Наличные не снимались")).toBeNull();
   });
 
   it("while the amount is being saved nothing else is, so an older row cannot replace it", async () => {
@@ -805,13 +805,13 @@ describe("TxEditSheet: the cash blocks follow the saved row (ЯВ3)", () => {
     const editTransaction = server(transfer, cashAs(1_560_000));
     await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, fakeApi({ editTransaction, setCardCash }));
     await openTypes();
-    await fireEvent.press(screen.getByRole("button", { name: "Не снимал" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Не снимались" }));
     await waitFor(() => expect(setCardCash).toHaveBeenCalledWith(42, 0));
     await waitFor(() => expect(screen.getByRole("button", { name: "Трата" }).props.accessibilityState.disabled).toBe(true));
     await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
     expect(editTransaction).not.toHaveBeenCalled();
     await act(async () => finish());
-    expect(await screen.findByText("Наличными не снимал")).toBeTruthy();
+    expect(await screen.findByText("Наличные не снимались")).toBeTruthy();
   });
 
   it("while a type is being saved «Откуда наличные» waits: an answer given then would be lost with its block", async () => {
@@ -886,7 +886,7 @@ describe("TxEditSheet: a new type on a row with an answer to «Откуда на
     expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(["Сменить тип?", "Ответ «Откуда наличные» будет снят."]);
     expect(alertButtons(alert).map((b) => [b.text, b.style])).toEqual([["Оставить", "cancel"], ["Сменить", undefined]]);
     expect(api.editTransaction).not.toHaveBeenCalled();
-    expect(selected("Между своими")).toBe(true);
+    expect(selected("Перевод между своими счетами")).toBe(true);
     expect(selected("Доход")).toBe(false);
   });
 
@@ -903,7 +903,7 @@ describe("TxEditSheet: a new type on a row with an answer to «Откуда на
     expect(api.changeDepositAnswer).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(selected("Между своими")).toBe(true);
+    expect(selected("Перевод между своими счетами")).toBe(true);
     expect(selected("Доход")).toBe(false);
     expect(screen.getByText("Откуда наличные")).toBeTruthy();
     expect(selected("Из моих наличных")).toBe(true);
@@ -934,7 +934,7 @@ describe("TxEditSheet: a new type on a row with an answer to «Откуда на
     const api = fakeApi({ editTransaction: retyped() });
     await renderWith(<TxEditSheet tx={answered} onClose={noop} />, api);
     await openTypes();
-    await fireEvent.press(screen.getByRole("button", { name: "Между своими" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Перевод между своими счетами" }));
     expect(await screen.findByText(/^Всегда так для/)).toBeTruthy();
     expect(alert).not.toHaveBeenCalled();
     expect(api.editTransaction).not.toHaveBeenCalled();
@@ -1062,14 +1062,14 @@ describe("TxEditSheet: «Обмен» in a transfer's card (О1)", () => {
   });
 
   // The server refuses a transfer between the person's own accounts here (422), and nothing typed could change that.
-  it("is not offered for a transfer between own accounts with no «Это мой счёт» answer: it could never be saved", async () => {
+  it("is not offered for a transfer between own accounts with no «Мой счёт» answer: it could never be saved", async () => {
     await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own" }} onClose={noop} />, fakeApi());
     await screen.findByText(TYPE_ROW);
     expect(chip(MARK)).toBeNull();
     expect(screen.queryByText(/Обмен/)).toBeNull();
   });
 
-  it("is offered for a transfer answered «Это мой счёт»", async () => {
+  it("is offered for a transfer answered «Мой счёт»", async () => {
     await renderWith(<TxEditSheet tx={{ ...transfer, type: "own_transfer", category: "own", recipientLabel: "own_account" }} onClose={noop} />, fakeApi());
     expect(await screen.findByRole("button", { name: MARK })).toBeTruthy();
   });
