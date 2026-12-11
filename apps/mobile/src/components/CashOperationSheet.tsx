@@ -15,7 +15,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -91,6 +91,9 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   const busy = start.isPending || add.isPending || patch.isPending || remove.isPending;
   // The start form of its own, before an operation that is no first purchase: it says when it is saving.
   const [starting, setStarting] = useState(false);
+  // Something typed or chosen since the sheet opened (ЯВ15): closing by hand asks first. The start form says its own.
+  const edited = useEdited([kind, pocket, amount, usdc, category, date, note]);
+  const [startTyped, setStartTyped] = useState(false);
   // Asked once, in a purchase only, while the server says the wallet is not started.
   const notStarted = !tx && cash.data?.started === false;
   const firstTime = notStarted && mode === "spend";
@@ -170,14 +173,14 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
 
   if (notStarted && !firstTime) {
     return (
-      <Sheet title={MODES[mode!].title} onClose={onClose} onBack={onBack} busy={starting}>
-        <CashStartForm onBusy={setStarting} />
+      <Sheet title={MODES[mode!].title} onClose={onClose} onBack={onBack} busy={starting} dirty={startTyped}>
+        <CashStartForm onBusy={setStarting} onDirty={setStartTyped} />
       </Sheet>
     );
   }
 
   return (
-    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack} busy={busy}>
+    <Sheet title={tx ? "Наличные" : MODES[mode].title} subtitle={tx ? "Изменить или удалить" : undefined} onClose={onClose} onBack={onBack} busy={busy} dirty={edited}>
       {/* Two kinds («Перевёл между своими») fit the native switch; all four, when an operation is edited, do not:
           «Перевёл в свои» and «Обменял USDC» would be cut short in a quarter of the row, so they stay chips. */}
       {!correction && kinds.length === 2 && (

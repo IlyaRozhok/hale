@@ -14,7 +14,7 @@ import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 import { SummaryRow } from "./SummaryRow";
 
 const { color, radius, space, touchMin, type } = tokens;
@@ -141,6 +141,8 @@ function IncomeForm({ income, items, nextId, nextDate, onClose }: FormProps & { 
   const [date, setDateValue] = useState(nextDate ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, amount, currency, schedule, from, to, first, second, account, tax, crypto, date]);
   const twice = schedule === "twice";
   // An account the list no longer shows (an empty one is left out of «Сегодня») stays as it is.
   const accountName = account === null ? null : (places.find((p) => sameAccount(p.account, account))?.name ?? "Другой счёт");
@@ -185,7 +187,7 @@ function IncomeForm({ income, items, nextId, nextDate, onClose }: FormProps & { 
   };
 
   return (
-    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose}>
+    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={60} />
       <Text style={styles.label}>Сумма</Text>
@@ -277,6 +279,7 @@ function OldIncomeForm({ income, nextId, nextDate, onClose }: FormProps) {
   const [date, setDateValue] = useState(nextDate ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const edited = useEdited([source, amount, currency, from, to, date]);
 
   const save = async () => {
     const minor = parseHryvnias(amount);
@@ -301,7 +304,7 @@ function OldIncomeForm({ income, nextId, nextDate, onClose }: FormProps) {
   };
 
   return (
-    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose}>
+    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} dirty={edited}>
       {!income && (
         <Segmented
           testID="income-source"

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Alert, Animated, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { tokens } from "@hale/tokens";
 import { Sheet } from "./Sheet";
 import { fakeApi, renderWith } from "../testing";
@@ -148,5 +148,139 @@ describe("Sheet while saving (ЯВ24)", () => {
     );
     expect(screen.getByRole("button", { name: "Закрыть" }).props.accessibilityState).toMatchObject({ disabled: false });
     expect(screen.getByRole("button", { name: "Назад" }).props.accessibilityState).toMatchObject({ disabled: false });
+  });
+});
+
+describe("Sheet with an unsaved form (ЯВ15)", () => {
+  /** A sheet around one field: dirty once something is typed, as a form tells its sheet. */
+  /** «Сохранить» starts a save that does not end, standing for a server that has not answered yet. */
+  function Form({ onClose, onBack }: { onClose: () => void; onBack?: () => void }) {
+    const [text, setText] = useState("");
+    const [busy, setBusy] = useState(false);
+    return (
+      <Sheet title="Окно" onClose={onClose} onBack={onBack} busy={busy} dirty={text !== ""}>
+        <TextInput accessibilityLabel="Поле" value={text} onChangeText={setText} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Сохранить" onPress={() => setBusy(true)}>
+          <Text>Сохранить</Text>
+        </Pressable>
+      </Sheet>
+    );
+  }
+  const touch = (y: number, timestamp: number) => ({ nativeEvent: { pageX: 100, pageY: y, timestamp, touches: [{}] } });
+  const swipe = async () => {
+    const panel = screen.getByTestId("sheet-panel");
+    await fireEvent(panel, "touchStart", touch(400, 0));
+    await fireEvent(panel, "touchMove", touch(410, 200));
+    await fireEvent(panel, "touchMove", touch(600, 400));
+    await fireEvent(panel, "touchEnd", touch(600, 400));
+  };
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  const buttons = (alert: jest.SpyInstance) => alert.mock.calls.at(-1)![2] as { text: string; style?: string; onPress?: () => void }[];
+  const press = (alert: jest.SpyInstance, label: string) => act(async () => buttons(alert).find((b) => b.text === label)!.onPress?.());
+
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  });
+  afterEach(() => alert.mockRestore());
+
+  const ways: [string, () => Promise<unknown>][] = [
+    ["«Закрыть»", () => fireEvent.press(screen.getByRole("button", { name: "Закрыть" }))],
+    ["a tap outside", () => fireEvent.press(screen.getByTestId("sheet-scrim"))],
+    ["a swipe down", swipe],
+  ];
+
+  it.each(ways)("%s on an untouched form closes it without asking, as before", async (_, way) => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} />, fakeApi());
+    await way();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each(ways)("%s on a started form asks first; «Остаться» keeps the sheet and what was typed", async (_, way) => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} />, fakeApi());
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    await way();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0]![0]).toBe("Закрыть без сохранения?");
+    expect(buttons(alert).map((b) => [b.text, b.style])).toEqual([
+      ["Остаться", "cancel"],
+      ["Закрыть", "destructive"],
+    ]);
+    await press(alert, "Остаться");
+    await outlast();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Поле").props.value).toBe("120");
+  });
+
+  it.each(ways)("%s on a started form, then «Закрыть» in the question, closes it", async (_, way) => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} />, fakeApi());
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    await way();
+    expect(onClose).not.toHaveBeenCalled();
+    await press(alert, "Закрыть");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("the phone's back (Android) closes an untouched form at once", async () => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} />, fakeApi());
+    await fireEvent(screen.getByTestId("sheet-panel"), "requestClose");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("the phone's back (Android) asks on a started form", async () => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} />, fakeApi());
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    // The event rises from the panel to the sheet's Modal, which hears the phone's back.
+    await fireEvent(screen.getByTestId("sheet-panel"), "requestClose");
+    expect(alert).toHaveBeenCalledTimes(1);
+    await outlast();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a swipe released on a started form puts the panel back before asking", async () => {
+    await renderWith(<Form onClose={noop} />, fakeApi());
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    const spring = jest.spyOn(Animated, "spring");
+    await swipe();
+    expect(spring).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0 }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    spring.mockRestore();
+  });
+
+  it("«Назад» on a started form asks too, and steps back only after «Закрыть»", async () => {
+    const onBack = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} onBack={onBack} />, fakeApi());
+    await fireEvent.press(screen.getByRole("button", { name: "Назад" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(alert).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    await fireEvent.press(screen.getByRole("button", { name: "Назад" }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    await press(alert, "Остаться");
+    expect(onBack).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole("button", { name: "Назад" }));
+    await press(alert, "Закрыть");
+    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("while saving nothing asks and nothing closes, as before", async () => {
+    const onClose = jest.fn();
+    await renderWith(<Form onClose={onClose} onBack={noop} />, fakeApi());
+    await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
+    await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
+    await fireEvent.press(screen.getByTestId("sheet-scrim"));
+    await swipe();
+    await outlast();
+    expect(alert).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

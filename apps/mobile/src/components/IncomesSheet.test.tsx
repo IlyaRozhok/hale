@@ -203,3 +203,71 @@ describe("IncomesSheet with a server older than Д3а", () => {
     await waitFor(() => expect(fake.createExpectedIncome).toHaveBeenCalledWith({ source: "usdc", amount: 80_000, currency: "USD", window_start_day: 8, window_end_day: 12 }));
   });
 });
+
+describe("an income form is not lost silently (ЯВ15)", () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+  });
+  afterEach(() => alert.mockRestore());
+  const answer = (label: string) =>
+    act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === label)!.onPress?.());
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  // The form is a sheet over the list's sheet: its «Закрыть» is the last one.
+  const closeForm = () => fireEvent.press(screen.getAllByRole("button", { name: "Закрыть" }).at(-1)!);
+
+  it("an income opened and left as it was closes back to the list at once", async () => {
+    const onClose = jest.fn();
+    await renderWith(<IncomesSheet onClose={onClose} />, api());
+    await press("ФОП");
+    await closeForm();
+    await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+    expect(alert).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a changed amount asks first; «Остаться» keeps it, «Закрыть» drops it and shows the list", async () => {
+    const fake = api();
+    await renderWith(<IncomesSheet onClose={noop} />, fake);
+    await press("ФОП");
+    await fireEvent.changeText(screen.getByLabelText("Сумма"), "6000");
+    await closeForm();
+    expect(alert).toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+    await answer("Остаться");
+    await outlast();
+    expect(screen.getByLabelText("Сумма").props.value).toBe("6000");
+    await closeForm();
+    await answer("Закрыть");
+    await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+    expect(screen.getByRole("button", { name: "Новый доход" })).toBeTruthy();
+    expect(fake.patchExpectedIncome).not.toHaveBeenCalled();
+  });
+
+  it("a switch turned counts as a change too", async () => {
+    await renderWith(<IncomesSheet onClose={noop} />, api());
+    await press("ФОП");
+    await fireEvent(cryptoSwitch(), "valueChange", true);
+    await closeForm();
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("a saved income closes its form without asking", async () => {
+    const fake = api();
+    await renderWith(<IncomesSheet onClose={noop} />, fake);
+    await press("ФОП");
+    await fireEvent.changeText(screen.getByLabelText("Сумма"), "6000");
+    await press("Сохранить доход");
+    await waitFor(() => expect(fake.patchExpectedIncome).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("the old form asks too", async () => {
+    const old = { id: 1, source: "fop" as const, amount: 500_000, currency: "USD", window_start_day: 1, window_end_day: 5 };
+    await renderWith(<IncomesSheet onClose={noop} />, fakeApi({ expectedIncomes: jest.fn(async () => [old]) }));
+    await press("Новый доход");
+    await fireEvent.changeText(screen.getByLabelText("Сумма дохода"), "1000");
+    await closeForm();
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+});

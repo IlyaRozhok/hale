@@ -6,7 +6,7 @@ import { useCash, useMarkPaid, usePayFromWallet, usePaymentCandidates, usePayWit
 import { formatMoney, shortDate } from "../format";
 import { ErrorText } from "./ErrorText";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -45,6 +45,8 @@ export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
   const [inCash, setInCash] = useState(false);
   const [chosen, setChosen] = useState<number[]>([]);
   const [failed, setFailed] = useState(false);
+  // An operation ticked or «Из моих наличных» turned on (ЯВ15): closing by hand asks first.
+  const edited = useEdited([inCash, chosen]);
   const w = cash.data;
   const offered = candidates.data ?? [];
   const picked = offered.filter((t) => chosen.includes(t.id));
@@ -70,7 +72,7 @@ export function PaymentPaidSheet({ payment, today, onClose, onBack }: Props) {
   };
 
   return (
-    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose} onBack={onBack} busy={busy}>
+    <Sheet title={payment.name} subtitle={`${formatMoney(payment.amount)} · ${due}`} onClose={onClose} onBack={onBack} busy={busy} dirty={edited}>
       {alreadyPaid > 0 && <Text style={styles.muted}>{`Уже оплачено ${formatMoney(alreadyPaid)} из ${formatMoney(payment.amount)}`}</Text>}
       {offered.length > 0 && (
         <View style={styles.stack}>

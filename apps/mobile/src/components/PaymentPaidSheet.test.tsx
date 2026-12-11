@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { Alert } from "react-native";
 import { PaymentPaidSheet } from "./PaymentPaidSheet";
 import { fakeApi, renderWith, txFixture } from "../testing";
 
@@ -245,5 +246,55 @@ describe("while saving (ЯВ24)", () => {
     await press("Назад");
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("a started choice is not lost silently (ЯВ15)", () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+  });
+  afterEach(() => alert.mockRestore());
+  const answer = (label: string) =>
+    act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === label)!.onPress?.());
+  const open = async () => {
+    const onBack = jest.fn();
+    const onClose = jest.fn();
+    await renderWith(
+      <PaymentPaidSheet payment={payment} today="2026-11-09" onClose={onClose} onBack={onBack} />,
+      fakeApi({ paymentCandidates: jest.fn(async () => [silpo, card]) }),
+    );
+    return { onBack, onClose };
+  };
+
+  it("nothing chosen: «Закрыть» closes at once", async () => {
+    const { onClose } = await open();
+    await screen.findByRole("checkbox", { name: /^Видача/ });
+    await press("Закрыть");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("an operation ticked: «Назад» asks, «Остаться» keeps the tick, «Закрыть» steps back", async () => {
+    const { onBack, onClose } = await open();
+    await tick(/^Видача/);
+    await press("Назад");
+    expect(alert).toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+    await answer("Остаться");
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: /^Видача/ }).props.accessibilityState).toMatchObject({ checked: true });
+    await press("Назад");
+    await answer("Закрыть");
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("an operation ticked and unticked again closes at once", async () => {
+    const { onClose } = await open();
+    await tick(/^Видача/);
+    await tick(/^Видача/);
+    await press("Закрыть");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
   });
 });
