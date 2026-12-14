@@ -77,6 +77,17 @@ export function IncomesSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * The form «Новый доход» on its own, without the list (task ЯВ20: the first launch of «Сегодня» opens it). It is the
+ * named form: only a server since ЯВ20а asks for it, and every such server names incomes. The accounts it offers are
+ * those of «Сегодня».
+ */
+export function NewIncomeForm({ onClose }: { onClose: () => void }) {
+  const today = useToday();
+  const items: OwnMoneyItemDto[] = [...(today.data?.accounts.items ?? []), ...(today.data?.accounts.setAside ?? [])];
+  return <IncomeForm income={null} items={items} onClose={onClose} />;
+}
+
 type FormProps = { income: ExpectedIncomeDto | null; nextId?: number; nextDate?: string; onClose: () => void };
 
 /** «Удалить» under a form: the limit changes, so it asks first. */

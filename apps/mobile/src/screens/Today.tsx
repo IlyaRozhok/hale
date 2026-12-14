@@ -10,6 +10,7 @@ import { dayPhrase, type PhraseAction } from "../dayPhrase";
 import { CAPITAL_KEY, useCapital, useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
 import { BadCaseCard } from "../components/BadCaseCard";
+import { NewIncomeForm } from "../components/IncomesSheet";
 import { LAYOUT } from "../components/layout";
 import { LimitCalendar } from "../components/LimitCalendar";
 import { LoansSheet } from "../components/LoansSheet";
@@ -23,6 +24,7 @@ import { CapitalHead } from "../components/today/CapitalHead";
 import { CapitalPartsSheet } from "../components/today/CapitalPartsSheet";
 import { CapitalRows } from "../components/today/CapitalRows";
 import { DayPhraseRow } from "../components/today/DayPhraseRow";
+import { FirstLaunch } from "../components/today/FirstLaunch";
 import { Freshness } from "../components/today/Freshness";
 import { LimitCard } from "../components/today/LimitCard";
 import { LimitRow } from "../components/today/LimitRow";
@@ -97,6 +99,9 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  * - A screen that can be drawn is never replaced by the skeleton: that is only for «Сегодня» itself having nothing.
  * - Each row opens its section in a sheet; the payments' sheet lists the nearest ones, each one touch from «Оплачено»,
  *   and its «Ещё N» leads on to «Впереди». The capital screen plays no entrance.
+ *
+ * Before the first income (`notSetUp`, task ЯВ20) the screen is the header and `FirstLaunch` alone, whatever else the
+ * answer holds; its button opens the form «Новый доход».
  */
 export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
@@ -150,6 +155,8 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const [stale, setStale] = useState({ screen: 0, month: 0 });
   // Task ЯМ7 (the owner's «Все А»): settings open from the profile button in the header, not from «План».
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Task ЯВ20: the form «Новый доход», opened from the first launch.
+  const [addingIncome, setAddingIncome] = useState(false);
 
   const hide = (id: string, on: boolean) =>
     setAnswered((prev) => {
@@ -205,6 +212,39 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const nextLimit = state.shortageStart?.nextLimit;
   const offlineSince = today.isError ? today.dataUpdatedAt : null;
   const questions = openQuestions(data, answered);
+  const questionsSheet = (
+    <QuestionsSheet
+      open={sheet === "questions"}
+      questions={questions}
+      today={data.date}
+      onHide={hide}
+      onClose={closeSheet}
+      onLastAnswered={() => closeIfOpen("questions")}
+      onOpenActivity={() => onOpenActivity()}
+    />
+  );
+
+  // Task ЯВ20 (the owner's option А): no income was ever added. Instead of the limit, one phrase and one button; no
+  // sync line, chart, tabs, capital, line of the day or notes. An older server sends no `notSetUp`: the usual screen.
+  // Saving the income refreshes «Сегодня», and the server's answer ends this state.
+  if (data.notSetUp === true) {
+    return (
+      <View style={styles.root}>
+        <ScrollView
+          testID="today-scroll"
+          style={{ marginTop: insets.top }}
+          contentContainerStyle={[styles.content, { paddingTop: space.sm, paddingBottom: LAYOUT.tabBar + insets.bottom }]}
+          refreshControl={<RefreshControl {...pull} />}
+        >
+          <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
+          <FirstLaunch onAddIncome={() => setAddingIncome(true)} />
+        </ScrollView>
+        {questionsSheet}
+        {addingIncome && <NewIncomeForm onClose={() => setAddingIncome(false)} />}
+        {settings}
+      </View>
+    );
+  }
   // Loans live in Plan: the server still lists each open one here, and Today leaves them out.
   const notes = data.badCases.filter((b) => !b.id.startsWith("loan:"));
   // Task А24: the sand line about the pace. The note that the minus went over the bridge plan already names the day
@@ -388,15 +428,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
         />
       )}
       <BridgeSheet open={sheet === "bridge"} data={data} onClose={closeSheet} onDone={() => closeIfOpen("bridge")} />
-      <QuestionsSheet
-        open={sheet === "questions"}
-        questions={questions}
-        today={data.date}
-        onHide={hide}
-        onClose={closeSheet}
-        onLastAnswered={() => closeIfOpen("questions")}
-        onOpenActivity={() => onOpenActivity()}
-      />
+      {questionsSheet}
       {paying && <PaymentPaidSheet payment={paying} today={data.date} onClose={() => setPaying(null)} />}
       {settings}
     </View>
