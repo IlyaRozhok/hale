@@ -119,10 +119,6 @@ const KEPT: { file: string; word: string; why: string }[] = [
   { file: "dayPhrase.ts", word: "Он уже учтён в лимите.", why: "займ учтён в расчёте лимита" },
   // «Выйти из Hale?» deletes nothing: «Отмена» stays there.
   { file: "screens/Settings.tsx", word: '{ text: "Отмена", style: "cancel" }', why: "«Выйти из Hale?»" },
-  // «Платежи, налоги и платежи по долгам» does not fit the one-line title of an «Итоги» row: waits for the lead's word
-  // on the row's layout. «Операции» keeps the same words meanwhile, so the summary names what the row named.
-  { file: "screens/Insights.tsx", word: "Платежи вне лимита", why: "не помещается в строку, ждёт решения" },
-  { file: "screens/Activity.tsx", word: "Платежи вне лимита", why: "пара к строке «Итогов»" },
 ];
 
 /** The source without comments: block comments (JSX ones too) and line comments. */

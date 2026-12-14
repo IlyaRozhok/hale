@@ -38,4 +38,16 @@ describe("ListRow and InsetList, soft graphite (variant «Б»)", () => {
     expect(flat(second!)).toMatchObject({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.card.edge });
     expect(flat(screen.getByText("4\u00A0200\u00A0₴")).color).toBe(color.list.value);
   });
+
+  it("keeps the title on one line by default (ЯВ26: every row but one stays as it was)", async () => {
+    await render(rows());
+    expect(screen.getByText("Еда").props.numberOfLines).toBe(1);
+  });
+
+  it("lets a row wrap its title onto as many lines as asked (ЯВ26)", async () => {
+    await render(
+      <ListRow icon="calendar" title="Платежи, налоги и платежи по долгам" titleLines={2} amount={"18\u00A0705\u00A0₴"} accessibilityLabel="x" first />,
+    );
+    expect(screen.getByText("Платежи, налоги и платежи по долгам").props.numberOfLines).toBe(2);
+  });
 });

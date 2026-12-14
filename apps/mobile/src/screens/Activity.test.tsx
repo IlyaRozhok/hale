@@ -723,7 +723,7 @@ describe("Activity filters", () => {
     });
   });
 
-  describe("arriving from «Платежи вне лимита» or a subscription of «Итоги» (Я8)", () => {
+  describe("arriving from «Платежи, налоги и платежи по долгам» or a subscription of «Итоги» (Я8)", () => {
     type Params = { day?: string; other?: boolean; place?: string; placeName?: string; from?: string; to?: string; at: number };
     let arrive: (p: Omit<Params, "at">) => Promise<void>;
     function Arriving() {
@@ -744,7 +744,7 @@ describe("Activity filters", () => {
       await arrive({ other: true, from: "2026-11-01", to: "2026-11-16" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(other));
       expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
-      expect(await screen.findByText("Платежи вне лимита · 1–16 ноя: −18\u00A0705\u00A0₴ · 3 операции")).toBeTruthy();
+      expect(await screen.findByText("Платежи, налоги и платежи по долгам · 1–16 ноя: −18\u00A0705\u00A0₴ · 3 операции")).toBeTruthy();
     });
 
     it("the summary's «×» and «Сбросить» take it off", async () => {
@@ -756,7 +756,7 @@ describe("Activity filters", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "Сбросить фильтры" }));
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend" }));
       expect(await screen.findByRole("button", { name: "Фильтры" })).toBeTruthy();
-      expect(screen.queryByText(/Платежи вне лимита/)).toBeNull();
+      expect(screen.queryByText(/Платежи, налоги и платежи по долгам/)).toBeNull();
 
       await arrive({ other: true, from: "2026-11-01", to: "2026-11-16" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(other));
@@ -764,7 +764,7 @@ describe("Activity filters", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "Сбросить" }));
       await windowGone();
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend" }));
-      expect(screen.queryByText(/Платежи вне лимита/)).toBeNull();
+      expect(screen.queryByText(/Платежи, налоги и платежи по долгам/)).toBeNull();
     });
 
     it("«Показать» with another period keeps it; income is not narrowed by it", async () => {
@@ -777,7 +777,7 @@ describe("Activity filters", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Показать" }));
       await windowGone();
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ ...other, from: "2026-11-03", to: "2026-11-09" }));
-      expect(await screen.findByText("Платежи вне лимита · 3–9 ноя: −5\u00A0000\u00A0₴ · 1 операция")).toBeTruthy();
+      expect(await screen.findByText("Платежи, налоги и платежи по долгам · 3–9 ноя: −5\u00A0000\u00A0₴ · 1 операция")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Доходы" }));
       await waitFor(() =>
         expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income", from: "2026-11-03", to: "2026-11-09" }),
@@ -824,7 +824,7 @@ describe("Activity filters", () => {
       expect(screen.getByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
       await arrive({ place: "00000000000000b2", placeName: "Apple" });
       await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend" }));
-      expect(screen.queryByText(/Apple|Платежи вне лимита|Не получилось/)).toBeNull();
+      expect(screen.queryByText(/Apple|Платежи, налоги и платежи по долгам|Не получилось/)).toBeNull();
       for (const [filter] of transactions.mock.calls as unknown as [Record<string, unknown>][]) {
         expect(filter).not.toHaveProperty("other");
         expect(filter).not.toHaveProperty("place");
