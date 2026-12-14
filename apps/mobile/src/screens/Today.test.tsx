@@ -709,11 +709,11 @@ describe("Today, normal mode", () => {
   });
 
   describe("loans stay in Plan", () => {
-    const bankLoan = { id: "loan:1", text: "Займ 5\u00A0000\u00A0₴ от 01.11. При текущем темпе деньги закончатся 18.11.", repayLoan: { id: 1, remaining: 500_000, receivedOn: "2026-11-01" } };
+    const bankLoan = { id: "loan:1", text: "Займ 5\u00A0000\u00A0₴ от 1 ноя. В таком темпе хватит до 18 ноя.", repayLoan: { id: 1, remaining: 500_000, receivedOn: "2026-11-01" } };
     const handLoan = { id: "loan:7", text: "Займ 10\u00A0₴ от 03.11", removableLoanId: 7, repayLoan: { id: 7, remaining: 1000 } };
     // An older server named the loan without the fields for the actions.
     const plainLoan = { id: "loan:9", text: "Взят займ 5\u00A0000\u00A0₴ (02.11): столько не хватало." };
-    const overPlan = { id: "bridge_over_plan:1", text: "Минус вышел за план моста на 100\u00A0₴." };
+    const overPlan = { id: "bridge_over_plan:1", text: "Минус на картах больше, чем в плане до дохода, на 100\u00A0₴." };
 
     it("a loan the server still sends is not shown on Today, and nothing there repays or deletes it", async () => {
       const badCases = [bankLoan, handLoan, plainLoan];
@@ -1063,11 +1063,17 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
     });
 
     it("is not said twice: the note that the minus went over the bridge plan leaves the pace out, whatever its words", async () => {
-      for (const text of ["Минус вышел за план моста на 100\u00A0₴. При текущем темпе деньги закончатся 20.11.", "Минус вышел за план моста на 100\u00A0₴. Свободных денег уже нет."]) {
+      // The server's words since ЯВ19, and an older server's.
+      for (const text of [
+        "Минус на картах больше, чем в плане до дохода, на 100\u00A0₴. В таком темпе хватит до 20 ноя.",
+        "Минус на картах больше, чем в плане до дохода, на 100\u00A0₴.",
+        "Минус вышел за план моста на 100\u00A0₴. При текущем темпе деньги закончатся 20.11.",
+        "Минус вышел за план моста на 100\u00A0₴. Свободных денег уже нет.",
+      ]) {
         const overPlan = { id: "bridge_over_plan:1", text };
         const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fastDay({ badCases: [overPlan] })) }));
         expect(await screen.findByText(overPlan.text)).toBeTruthy();
-        expect(screen.queryByText(/В таком темпе/)).toBeNull();
+        expect(screen.queryByText(line)).toBeNull();
         expect(screen.queryByRole("button", { name: /До дохода/ })).toBeNull();
         await unmount();
       }
@@ -1080,10 +1086,14 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
     });
 
     it("a loan's run-out words are not on this screen, so the pace stays", async () => {
-      const bankLoan = { id: "loan:1", text: "Займ 5\u00A0000\u00A0₴ от 01.11. При текущем темпе деньги закончатся 20.11.", repayLoan: { id: 1, remaining: 500_000 } };
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fastDay({ badCases: [bankLoan] })) }));
-      expect(await screen.findByText(line)).toBeTruthy();
-      expect(screen.queryByText(/При текущем темпе/)).toBeNull();
+      // The server's words since ЯВ19, and an older server's.
+      for (const text of ["Займ 5\u00A0000\u00A0₴ от 1 ноя. В таком темпе хватит до 20 ноя.", "Займ 5\u00A0000\u00A0₴ от 01.11. При текущем темпе деньги закончатся 20.11."]) {
+        const bankLoan = { id: "loan:1", text, repayLoan: { id: 1, remaining: 500_000 } };
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fastDay({ badCases: [bankLoan] })) }));
+        expect(await screen.findByText(line)).toBeTruthy();
+        expect(screen.queryByText(/Займ|При текущем темпе|хватит до 20/)).toBeNull();
+        await unmount();
+      }
     });
   });
 

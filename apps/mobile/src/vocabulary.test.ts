@@ -123,8 +123,6 @@ const KEPT: { file: string; word: string; why: string }[] = [
   // on the row's layout. «Операции» keeps the same words meanwhile, so the summary names what the row named.
   { file: "screens/Insights.tsx", word: "Платежи вне лимита", why: "не помещается в строку, ждёт решения" },
   { file: "screens/Activity.tsx", word: "Платежи вне лимита", why: "пара к строке «Итогов»" },
-  // The label the server writes for a count that found less: it changes together with the server label, task ЯВ19.
-  { file: "components/CashSheet.tsx", word: "Не записано", why: "ЯВ19" },
 ];
 
 /** The source without comments: block comments (JSX ones too) and line comments. */

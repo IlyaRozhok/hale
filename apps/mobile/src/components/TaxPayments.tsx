@@ -10,7 +10,7 @@ import { DateField } from "./DateField";
 import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, space, type } = tokens;
 
@@ -53,6 +53,8 @@ function TaxForm({ onClose }: { onClose: () => void }) {
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, amount, due]);
 
   const add = () => {
     const kopecks = parseHryvnias(amount);
@@ -68,7 +70,7 @@ function TaxForm({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Новый налог" onClose={onClose}>
+    <Sheet title="Новый налог" onClose={onClose} dirty={edited}>
       <Field label="Название платежа" value={name} onChangeText={setName} />
       <Field label="Сумма платежа" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Срок оплаты" value={due} onChange={setDue} />

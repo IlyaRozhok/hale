@@ -8,6 +8,7 @@ import { PlanService } from "../src/plan/plan.service";
 import { Clock } from "../src/time/clock";
 import { TodayService } from "../src/today/today.service";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
+import { shortDate } from "../src/domain/text-format";
 
 let app: INestApplication;
 let ds: DataSource;
@@ -46,7 +47,7 @@ beforeEach(async () => {
      RESTART IDENTITY CASCADE`,
   );
   await ds.query(
-    `UPDATE settings SET lifestyle_cap=100000000, food_floor=45000, tax_rate_bp=600, esv_quarter=0, cash_start=NULL, cash_started_at=NULL, last_sync_at=NULL, last_contact_at=NULL, tracking_start='2026-01-01'`,
+    `UPDATE settings SET lifestyle_cap=100000000, food_floor=45000, tax_rate_bp=600, esv_quarter=0, cash_start=NULL, cash_started_at=NULL, last_sync_at=NULL, last_contact_at=NULL, tracking_start='2026-01-01', income_added_at=NULL`,
   );
   at("2026-11-02T10:00:00Z");
 });
@@ -426,6 +427,31 @@ describe("borrowed", () => {
     const r = await today();
     expect(r.badCases[0].repayLoan).toEqual({ id, remaining: 300_000, receivedOn: "2026-11-01" });
     expect(r.badCases[0].text).toMatch(/^Займ 5\u00A0000\u00A0₴ от 1 ноя, осталось 3\u00A0000\u00A0₴/);
+  });
+
+  it("says by the vocabulary how long the money lasts at this pace after a bank loan (ЯВ19)", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    for (let d = 26; d <= 31; d++) await tx(card, -10_000, "spend", { date: `2026-10-${d}` });
+    await tx(card, -10_000, "spend", { date: "2026-11-01" });
+    const bank = await tx(card, 200_000, "loan_in", { date: "2026-11-01" });
+    await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id) VALUES (500000, '2026-11-01', $1)`, [bank]);
+    const r = await today();
+    expect(r.runOutOn).not.toBeNull();
+    expect(r.badCases[0].text).toBe(`Займ 5\u00A0000\u00A0₴ от 1 ноя. В таком темпе хватит до ${shortDate(r.runOutOn, "2026-11-02")}.`);
+  });
+
+  it("adds nothing to a bank loan once the pace does not cover today: no «Свободных денег уже нет» (ЯВ19)", async () => {
+    const card = await account("black", 50_000);
+    await income("fop", "2026-11-12");
+    for (let d = 26; d <= 31; d++) await tx(card, -10_000, "spend", { date: `2026-10-${d}` });
+    await tx(card, -10_000, "spend", { date: "2026-11-01" });
+    await payment("Rent", 500_000, "2026-11-06");
+    const bank = await tx(card, 200_000, "loan_in", { date: "2026-11-01" });
+    await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id) VALUES (500000, '2026-11-01', $1)`, [bank]);
+    const r = await today();
+    expect(r.runOutOn).toBe("2026-11-02");
+    expect(r.badCases[0].text).toBe("Займ 5\u00A0000\u00A0₴ от 1 ноя");
   });
 });
 
@@ -1562,8 +1588,9 @@ describe("bridge mode", () => {
     const bad = r.badCases.find((b: { id: string }) => b.id.startsWith("bridge_over_plan:"));
     // the id carries the plan id, so a later plan that goes over alerts again
     expect(bad.id).toBe(`bridge_over_plan:${(await ds.query(`SELECT id FROM bridge_plans`))[0].id}`);
-    expect(bad.text).toMatch(/Минус вышел за план моста на \d[\d\u00A0]*\u00A0₴\./);
-    expect(bad.text).toMatch(/(закончатся \d{1,2} [а-я]{3}( \d{4})?|Свободных денег уже нет)\.$/);
+    // ЯВ19: by the vocabulary, «План до дохода»; the minus means the pace covers no day, so no tail follows.
+    expect(r.runOutOn).toBe("2026-11-02");
+    expect(bad.text).toMatch(/^Минус на картах больше, чем в плане до дохода, на \d[\d\u00A0]*\u00A0₴\.$/);
   });
 
   it("closes the plan once free is no longer negative", async () => {
@@ -3083,5 +3110,62 @@ describe("taxes are optional (Д4)", () => {
     at("2027-01-01T10:00:00Z");
     expect(await plan().ensureTaxEstimate()).toBe(true);
     expect(await taxRows()).toEqual([{ name: "Налог за 4 кв. 2026 (оценка)", amount: 60_000 + 570_702 }]);
+  });
+});
+
+describe("not set up yet (ЯВ20а)", () => {
+  const monthly = { name: "Доход", amount: 6_000_000, currency: "UAH", schedule: "monthly", window_start_day: 5, window_end_day: 5 };
+  const add = async (body: object = monthly): Promise<number> => (await api.post("/plan/expected-incomes", body).expect(201)).body.id;
+
+  it("a new person: no income ever added, though the bank already sent money and operations", async () => {
+    const card = await account("black", 1_000_000);
+    await tx(card, -20_000, "spend");
+    expect((await today()).notSetUp).toBe(true);
+  });
+
+  it("ends with the first income, which the day then runs to", async () => {
+    await account("black", 1_000_000);
+    await add();
+    const day = await today();
+    expect(day.notSetUp).toBe(false);
+    expect(day.runway.incomeOn).toBe("2026-11-05");
+  });
+
+  it("does not come back when the income's date has passed and nothing came", async () => {
+    await account("black", 1_000_000);
+    await add();
+    at("2026-11-20T10:00:00Z");
+    const day = await today();
+    expect(day.notSetUp).toBe(false);
+  });
+
+  it("does not come back when the only income is deleted", async () => {
+    await account("black", 1_000_000);
+    const id = await add();
+    await api.delete(`/plan/expected-incomes/${id}`).expect(200);
+    expect(await ds.query(`SELECT id FROM expected_incomes`)).toEqual([]);
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("an income without a schedule ends it too", async () => {
+    await account("black", 1_000_000);
+    await add({ name: "Подработка", amount: 1_000_000, currency: "UAH", schedule: "none" });
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("an income written straight into the database (a seed) ends it", async () => {
+    await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("changes nothing the day is computed from", async () => {
+    await account("black", 1_000_000);
+    const fresh = await today();
+    await ds.query(`UPDATE settings SET income_added_at='2026-11-01T10:00:00Z'`);
+    await ds.query(`DELETE FROM daily_snapshots`);
+    const marked = await today();
+    expect(marked.notSetUp).toBe(false);
+    expect({ ...marked, notSetUp: true }).toEqual(fresh);
   });
 });

@@ -10,7 +10,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, space, touchMin, type } = tokens;
 
@@ -57,6 +57,8 @@ function BankAccount({ item, amount, onClose }: { item: OwnMoneyItemDto; amount:
   const [name, setName] = useState(item.name);
   const [own, setOwn] = useState(item.countsAsOwn ?? true);
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, own]);
 
   const save = () => {
     const change = accountPatchOf(item, name, own);
@@ -69,7 +71,7 @@ function BankAccount({ item, amount, onClose }: { item: OwnMoneyItemDto; amount:
   };
 
   return (
-    <Sheet title={item.name} subtitle="monobank" onClose={onClose}>
+    <Sheet title={item.name} subtitle="monobank" onClose={onClose} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <View style={styles.balance}>
@@ -95,6 +97,7 @@ function ManualAccount({ item, onClose }: { item: OwnMoneyItemDto; onClose: () =
   const [balance, setBalance] = useState(item.amount === undefined ? "" : minorText(item.amount));
   const [own, setOwn] = useState(item.countsAsOwn ?? false);
   const [message, setMessage] = useState<string | null>(null);
+  const edited = useEdited([name, balance, own]);
   const id = item.id!;
 
   const save = () => {
@@ -120,7 +123,7 @@ function ManualAccount({ item, onClose }: { item: OwnMoneyItemDto; onClose: () =
     ]);
 
   return (
-    <Sheet title={item.name} onClose={onClose}>
+    <Sheet title={item.name} onClose={onClose} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Text style={styles.label}>{field}</Text>
@@ -155,6 +158,7 @@ export function NewAccountSheet({ ownSwitch = true, onClose }: { ownSwitch?: boo
   const [balance, setBalance] = useState("");
   const [own, setOwn] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const edited = useEdited([name, currency, balance, own]);
 
   const add = () => {
     const title = name.trim();
@@ -168,7 +172,7 @@ export function NewAccountSheet({ ownSwitch = true, onClose }: { ownSwitch?: boo
   };
 
   return (
-    <Sheet title="Новый счёт" onClose={onClose}>
+    <Sheet title="Новый счёт" onClose={onClose} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Text style={styles.label}>Валюта</Text>

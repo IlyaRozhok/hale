@@ -589,6 +589,12 @@ export interface TodayDto {
    * False hides «Налоги» on «План». Absent from an older server: taxes are shown, as before.
    */
   taxes?: boolean;
+  /**
+   * Task ЯВ20а: true while the person has never added an income — «ещё не настроено». It turns false with the first
+   * income and stays false: not when the income's date has passed, not when every income is deleted. Bank data does not
+   * end it. Nothing the day is computed from depends on it. Absent from an older server: «Сегодня» is shown as before.
+   */
+  notSetUp?: boolean;
 }
 
 /**

@@ -6,7 +6,7 @@ import { formatDollars, parseBalance } from "../format";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, type } = tokens;
 
@@ -32,6 +32,8 @@ export function UsdcArrivedSheet({ eventId, expectedAmount, onClose, onSaved }: 
   const confirm = useConfirmIncome();
   const [amount, setAmount] = useState(dollarsText(expectedAmount));
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([amount]);
 
   const save = () => {
     const cents = parseBalance(amount);
@@ -53,7 +55,7 @@ export function UsdcArrivedSheet({ eventId, expectedAmount, onClose, onSaved }: 
   };
 
   return (
-    <Sheet title="Сколько пришло на Binance?" onClose={onClose}>
+    <Sheet title="Сколько пришло на Binance?" onClose={onClose} dirty={edited}>
       <Field label="Пришло, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} autoFocus />
       <Text style={styles.hint}>{`Ожидали ${formatDollars(expectedAmount)}. Если пришло другое — поправьте.`}</Text>
       {message ? <ErrorText>{message}</ErrorText> : null}

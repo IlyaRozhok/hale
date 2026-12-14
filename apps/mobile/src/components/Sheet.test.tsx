@@ -152,8 +152,10 @@ describe("Sheet while saving (ЯВ24)", () => {
 });
 
 describe("Sheet with an unsaved form (ЯВ15)", () => {
-  /** A sheet around one field: dirty once something is typed, as a form tells its sheet. */
-  /** «Сохранить» starts a save that does not end, standing for a server that has not answered yet. */
+  /**
+   * A sheet around one field: dirty once something is typed, as a form tells its sheet. «Сохранить» starts a save
+   * that does not end, standing for a server that has not answered yet.
+   */
   function Form({ onClose, onBack }: { onClose: () => void; onBack?: () => void }) {
     const [text, setText] = useState("");
     const [busy, setBusy] = useState(false);
@@ -175,6 +177,12 @@ describe("Sheet with an unsaved form (ЯВ15)", () => {
     await fireEvent(panel, "touchEnd", touch(600, 400));
   };
   const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  // The phone's back (Android) reaches the sheet's Modal itself: the element above the panel that hears it.
+  const phoneBack = () => {
+    let node = screen.getByTestId("sheet-panel");
+    while (!node.props.onRequestClose) node = node.parent!;
+    return fireEvent(node, "requestClose");
+  };
   const buttons = (alert: jest.SpyInstance) => alert.mock.calls.at(-1)![2] as { text: string; style?: string; onPress?: () => void }[];
   const press = (alert: jest.SpyInstance, label: string) => act(async () => buttons(alert).find((b) => b.text === label)!.onPress?.());
 
@@ -228,7 +236,7 @@ describe("Sheet with an unsaved form (ЯВ15)", () => {
   it("the phone's back (Android) closes an untouched form at once", async () => {
     const onClose = jest.fn();
     await renderWith(<Form onClose={onClose} />, fakeApi());
-    await fireEvent(screen.getByTestId("sheet-panel"), "requestClose");
+    await phoneBack();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(alert).not.toHaveBeenCalled();
   });
@@ -237,8 +245,7 @@ describe("Sheet with an unsaved form (ЯВ15)", () => {
     const onClose = jest.fn();
     await renderWith(<Form onClose={onClose} />, fakeApi());
     await fireEvent.changeText(screen.getByLabelText("Поле"), "120");
-    // The event rises from the panel to the sheet's Modal, which hears the phone's back.
-    await fireEvent(screen.getByTestId("sheet-panel"), "requestClose");
+    await phoneBack();
     expect(alert).toHaveBeenCalledTimes(1);
     await outlast();
     expect(onClose).not.toHaveBeenCalled();
@@ -251,6 +258,9 @@ describe("Sheet with an unsaved form (ЯВ15)", () => {
     await swipe();
     expect(spring).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0 }));
     expect(alert).toHaveBeenCalledTimes(1);
+    // The panel is sent back first, and only then the question comes.
+    const back = spring.mock.calls.findIndex(([, config]) => (config as { toValue: number }).toValue === 0);
+    expect(spring.mock.invocationCallOrder[back]!).toBeLessThan(alert.mock.invocationCallOrder[0]!);
     spring.mockRestore();
   });
 

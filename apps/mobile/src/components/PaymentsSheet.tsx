@@ -12,7 +12,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, space, type } = tokens;
 
@@ -73,6 +73,8 @@ function PaymentForm({ editing, onClose }: { editing: Editing; onClose: () => vo
   const [due, setDue] = useState(dueOn);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, amount, currency, isMonthly, day, due]);
 
   const save = async () => {
     const title = name.trim();
@@ -115,7 +117,7 @@ function PaymentForm({ editing, onClose }: { editing: Editing; onClose: () => vo
   };
 
   return (
-    <Sheet title={row ? row.name : "Новый платёж"} onClose={onClose}>
+    <Sheet title={row ? row.name : "Новый платёж"} onClose={onClose} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} />
       <Field label="Сумма" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <CurrencyChoice value={currency} onChange={setCurrency} />
