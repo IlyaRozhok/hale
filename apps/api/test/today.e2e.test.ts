@@ -8,6 +8,7 @@ import { PlanService } from "../src/plan/plan.service";
 import { Clock } from "../src/time/clock";
 import { TodayService } from "../src/today/today.service";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
+import { shortDate } from "../src/domain/text-format";
 
 let app: INestApplication;
 let ds: DataSource;
@@ -426,6 +427,31 @@ describe("borrowed", () => {
     const r = await today();
     expect(r.badCases[0].repayLoan).toEqual({ id, remaining: 300_000, receivedOn: "2026-11-01" });
     expect(r.badCases[0].text).toMatch(/^Займ 5\u00A0000\u00A0₴ от 1 ноя, осталось 3\u00A0000\u00A0₴/);
+  });
+
+  it("says by the vocabulary how long the money lasts at this pace after a bank loan (ЯВ19)", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    for (let d = 26; d <= 31; d++) await tx(card, -10_000, "spend", { date: `2026-10-${d}` });
+    await tx(card, -10_000, "spend", { date: "2026-11-01" });
+    const bank = await tx(card, 200_000, "loan_in", { date: "2026-11-01" });
+    await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id) VALUES (500000, '2026-11-01', $1)`, [bank]);
+    const r = await today();
+    expect(r.runOutOn).not.toBeNull();
+    expect(r.badCases[0].text).toBe(`Займ 5\u00A0000\u00A0₴ от 1 ноя. В таком темпе хватит до ${shortDate(r.runOutOn, "2026-11-02")}.`);
+  });
+
+  it("adds nothing to a bank loan once the pace does not cover today: no «Свободных денег уже нет» (ЯВ19)", async () => {
+    const card = await account("black", 50_000);
+    await income("fop", "2026-11-12");
+    for (let d = 26; d <= 31; d++) await tx(card, -10_000, "spend", { date: `2026-10-${d}` });
+    await tx(card, -10_000, "spend", { date: "2026-11-01" });
+    await payment("Rent", 500_000, "2026-11-06");
+    const bank = await tx(card, 200_000, "loan_in", { date: "2026-11-01" });
+    await ds.query(`INSERT INTO loans (amount, received_on, source_transaction_id) VALUES (500000, '2026-11-01', $1)`, [bank]);
+    const r = await today();
+    expect(r.runOutOn).toBe("2026-11-02");
+    expect(r.badCases[0].text).toBe("Займ 5\u00A0000\u00A0₴ от 1 ноя");
   });
 });
 
@@ -1562,8 +1588,9 @@ describe("bridge mode", () => {
     const bad = r.badCases.find((b: { id: string }) => b.id.startsWith("bridge_over_plan:"));
     // the id carries the plan id, so a later plan that goes over alerts again
     expect(bad.id).toBe(`bridge_over_plan:${(await ds.query(`SELECT id FROM bridge_plans`))[0].id}`);
-    expect(bad.text).toMatch(/Минус вышел за план моста на \d[\d\u00A0]*\u00A0₴\./);
-    expect(bad.text).toMatch(/(закончатся \d{1,2} [а-я]{3}( \d{4})?|Свободных денег уже нет)\.$/);
+    // ЯВ19: by the vocabulary, «План до дохода»; the minus means the pace covers no day, so no tail follows.
+    expect(r.runOutOn).toBe("2026-11-02");
+    expect(bad.text).toMatch(/^Минус на картах больше, чем в плане до дохода, на \d[\d\u00A0]*\u00A0₴\.$/);
   });
 
   it("closes the plan once free is no longer negative", async () => {

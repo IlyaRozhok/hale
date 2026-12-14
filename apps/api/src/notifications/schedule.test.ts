@@ -151,7 +151,7 @@ describe("ordinary limit and priority", () => {
 
 describe("bad case", () => {
   it("comes once per key", () => {
-    const s = base({ badCases: [{ id: "bridge_over_plan", text: "Минус вышел за план моста на 300\u00A0₴." }] });
+    const s = base({ badCases: [{ id: "bridge_over_plan", text: "Минус на картах больше, чем в плане до дохода, на 300\u00A0₴." }] });
     expect(keys(s, "2026-11-05", "11:00")).toEqual(["bad:bridge_over_plan"]);
     expect(keys({ ...s, sentKeys: new Set(["bad:bridge_over_plan"]) }, "2026-11-05", "11:30")).toEqual([]);
   });

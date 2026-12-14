@@ -286,7 +286,7 @@ describe("counting the pocket", () => {
     await start(500_000).expect(201);
   });
 
-  it("less than recorded: the difference is written today as «Не записано», out of the day's limit (Б47 (2))", async () => {
+  it("less than recorded: the difference is written today as «Пересчёт наличных», out of the day's limit (Б47 (2))", async () => {
     // 10 000 ₴ on the card and 5 000 ₴ in the pocket: a day limit of about 500 ₴, less than the 600 ₴ found missing.
     await card(1_000_000);
     await op({ kind: "spend", amount: 5_000, category: "cafe" }).expect(201);
@@ -294,7 +294,7 @@ describe("counting the pocket", () => {
     expect(before.dailyLimit).toBeLessThan(60_000);
     expect((await api.post("/cash/count", { amount: 435_000 }).expect(201)).body.balance).toBe(435_000);
     expect(await row(`SELECT description, type, category, amount::int AS amount, local_date::text AS date FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.kind='cash' ORDER BY t.id DESC LIMIT 1`)).toEqual({
-      description: "Не записано", type: "spend", category: "uncategorized", amount: -60_000, date: "2026-11-10",
+      description: "Пересчёт наличных", type: "spend", category: "uncategorized", amount: -60_000, date: "2026-11-10",
     });
     // «Сегодня»: the limit, «потрачено» and what is left are as before the count; the wallet is 600 ₴ lower.
     const after = await today();
@@ -311,7 +311,7 @@ describe("counting the pocket", () => {
       dayTotals: Record<string, number>;
       summary: { total: number; count: number };
     };
-    expect(spend.items.find((i) => i.description === "Не записано")).toMatchObject({ inLimit: false });
+    expect(spend.items.find((i) => i.description === "Пересчёт наличных")).toMatchObject({ inLimit: false });
     expect(spend.dayTotals).toEqual({ "2026-11-10": -5_000 });
     // The nightly check finds the screens and the ledger in agreement.
     expect((await app.get(LedgerCheckService).run()).issues.filter((i) => i.kind === "day_spent" || i.kind === "categories")).toEqual([]);
@@ -319,7 +319,7 @@ describe("counting the pocket", () => {
     at("2026-11-11T10:00:00Z");
     const tomorrow = (await today()).state.dailyLimit as number;
     expect((await days()).find((d) => d.date === "2026-11-10")!.status).toBe("within");
-    await ds.query(`DELETE FROM transactions WHERE description='Не записано'`);
+    await ds.query(`DELETE FROM transactions WHERE description='Пересчёт наличных'`);
     await ds.query(`DELETE FROM daily_snapshots WHERE local_date='2026-11-11'`);
     expect((await today()).state.dailyLimit).toBeGreaterThan(tomorrow);
   });
@@ -343,7 +343,7 @@ describe("counting the pocket", () => {
     // The next day the money that is gone lowers the limit.
     at("2026-11-11T10:00:00Z");
     const tomorrow = (await today()).state.dailyLimit as number;
-    await ds.query(`DELETE FROM transactions WHERE description='Не записано'`);
+    await ds.query(`DELETE FROM transactions WHERE description='Пересчёт наличных'`);
     await ds.query(`DELETE FROM daily_snapshots WHERE local_date='2026-11-11'`);
     expect((await today()).state.dailyLimit).toBeGreaterThan(tomorrow);
   });
@@ -352,7 +352,33 @@ describe("counting the pocket", () => {
     const before = (await today()).state.leftToday;
     expect((await api.post("/cash/count", { amount: 530_000 }).expect(201)).body.balance).toBe(530_000);
     expect((await today()).state.leftToday).toBe(before);
-    expect((await row(`SELECT description, type FROM transactions ORDER BY id DESC LIMIT 1`))).toEqual({ description: "Сверка: больше, чем записано", type: "own_transfer" });
+    expect((await row(`SELECT description, type FROM transactions ORDER BY id DESC LIMIT 1`))).toEqual({ description: "Пересчёт наличных", type: "own_transfer" });
+  });
+
+  it("a row an earlier count wrote keeps its old name; a new count writes «Пересчёт наличных» both ways (ЯВ19)", async () => {
+    const cash = (await row(`SELECT id FROM accounts WHERE kind='cash'`)).id as number;
+    // Rows as counts wrote them before ЯВ19, with the marker of Б40/Б47 (2); together they leave the wallet as it was.
+    await ds.query(
+      `INSERT INTO transactions (external_id, account_id, occurred_at, local_date, description, amount, amount_uah, type, category, type_source, usdc_checked, needs_label, raw)
+       VALUES ('manual:old-short', $1, '2026-11-10T10:00:00Z', '2026-11-10', 'Не записано', -10000, -10000, 'spend', 'uncategorized', 'owner', true, false, '{"cash_count":"short"}'),
+              ('manual:old-more', $1, '2026-11-10T10:00:00Z', '2026-11-10', 'Сверка: больше, чем записано', 10000, 10000, 'own_transfer', 'own', 'owner', true, false, '{"cash_count":"more"}')`,
+      [cash],
+    );
+    await api.post("/cash/count", { amount: 400_000 }).expect(201);
+    await api.post("/cash/count", { amount: 450_000 }).expect(201);
+    expect(await ds.query(`SELECT description, type, amount::int AS amount FROM transactions WHERE account_id=$1 ORDER BY id`, [cash])).toEqual([
+      { description: "Начальный остаток", type: "own_transfer", amount: 500_000 },
+      { description: "Не записано", type: "spend", amount: -10_000 },
+      { description: "Сверка: больше, чем записано", type: "own_transfer", amount: 10_000 },
+      { description: "Пересчёт наличных", type: "spend", amount: -100_000 },
+      { description: "Пересчёт наличных", type: "own_transfer", amount: 50_000 },
+    ]);
+    // The old shortfall is still known by its marker, not by its name: out of the day's limit, as the new one.
+    const spend = (await api.get("/transactions?group=spend").expect(200)).body as { items: { description: string; inLimit: boolean }[] };
+    expect(spend.items.map((i) => [i.description, i.inLimit]).sort()).toEqual([
+      ["Не записано", false],
+      ["Пересчёт наличных", false],
+    ]);
   });
 
   it("the same amount adds nothing", async () => {
@@ -365,7 +391,7 @@ describe("a correction of the wallet keeps its sign when changed", () => {
   const startRow = async () => (await row(`SELECT id FROM transactions WHERE description='Начальный остаток'`)).id as number;
   const surplusRow = async () => {
     await api.post("/cash/count", { amount: 795_000 }).expect(201);
-    return (await row(`SELECT id FROM transactions WHERE description='Сверка: больше, чем записано'`)).id as number;
+    return (await row(`SELECT id FROM transactions WHERE description='Пересчёт наличных'`)).id as number;
   };
 
   beforeEach(async () => {
@@ -405,7 +431,7 @@ describe("a correction of the wallet keeps its sign when changed", () => {
     await api.patch(`/cash/operations/${id}`, { kind: "exchange", usdc: 100, amount: 100 }).expect(422);
     await api.patch(`/cash/operations/${id}`, { usdc: 100 }).expect(422);
     expect(await row(`SELECT type, amount::int AS amount, description FROM transactions WHERE id=$1`, [id])).toEqual({
-      type: "own_transfer", amount: 295_000, description: "Сверка: больше, чем записано",
+      type: "own_transfer", amount: 295_000, description: "Пересчёт наличных",
     });
     expect((await wallet()).balance).toBe(795_000);
     // It can still be deleted.
@@ -413,10 +439,15 @@ describe("a correction of the wallet keeps its sign when changed", () => {
     expect((await wallet()).balance).toBe(500_000);
   });
 
-  it("«Перевёл в свои» stays negative when its note changes, and can still change its kind", async () => {
+  it("cash received without a note is named «Поступление наличными» (ЯВ19)", async () => {
+    const { id } = (await op({ kind: "received", amount: 20_000 }).expect(201)).body as { id: number };
+    expect(await row(`SELECT description FROM transactions WHERE id=$1`, [id])).toEqual({ description: "Поступление наличными" });
+  });
+
+  it("«Перевод на свой счёт» stays negative when its note changes, and can still change its kind", async () => {
     const { id } = (await op({ kind: "own_out", amount: 50_000 }).expect(201)).body as { id: number };
-    // Task Я5: without a note it is named as the app names the kind.
-    expect(await row(`SELECT description FROM transactions WHERE id=$1`, [id])).toEqual({ description: "Перевёл в свои" });
+    // Without a note it is named by the vocabulary (ЯВ19), as the record of «На свой счёт».
+    expect(await row(`SELECT description FROM transactions WHERE id=$1`, [id])).toEqual({ description: "Перевод на свой счёт" });
     expect((await api.patch(`/cash/operations/${id}`, { note: "Купил USDC" }).expect(200)).body.amount).toBe(-50_000);
     expect((await api.patch(`/cash/operations/${id}`, { kind: "own_out", amount: 60_000, note: "Купил USDC" }).expect(200)).body.amount).toBe(-60_000);
     expect((await wallet()).balance).toBe(440_000);
@@ -966,7 +997,7 @@ describe("the owner's card at another bank", () => {
     await start(100_000, "2026-11-09").expect(201);
     const t = await send(c, 1_560_000, "2026-11-09");
     expect(await questions()).toEqual([
-      { id: `cash_card:${t}`, kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на карту ··4563 (9 ноя). Снял наличными?" },
+      { id: `cash_card:${t}`, kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на карту ··4563 (9 ноя). Это снятие наличных?" },
     ]);
     expect((await wallet()).balance).toBe(100_000);
   });
@@ -1052,7 +1083,7 @@ describe("the owner's card at another bank", () => {
     await send(c, 300_000, "2026-12-11");
     at("2026-12-11T12:00:00Z");
     expect(await questions()).toEqual([
-      { id: `cash_card:${due}`, kind: "cash_card", text: "Перевод 2\u00A0000\u00A0₴ на карту ··4563 (10 дек). Снял наличными?" },
+      { id: `cash_card:${due}`, kind: "cash_card", text: "Перевод 2\u00A0000\u00A0₴ на карту ··4563 (10 дек). Это снятие наличных?" },
     ]);
     expect((await wallet()).balance).toBe(1_560_000 + 100_000 + 200_000 + 300_000);
 
@@ -1422,7 +1453,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
   const terminal = { description: "Термінал City24", mcc: 4829 };
   const answer = (id: number, a: string) => api.post(`/cash/deposits/${id}/answer`, { answer: a });
   const count = (amount: number) => api.post("/cash/count", { amount }).expect(201);
-  /** The wallet's spending rows («Не записано» and the like), as the owner sees them. */
+  /** The wallet's spending rows («Пересчёт наличных» and the like), as the owner sees them. */
   const shortfalls = () =>
     ds.query(
       `SELECT t.id, t.description, t.category, t.amount::int AS amount, t.amount_uah::int AS amount_uah, t.local_date::text AS local_date, t.occurred_at
@@ -1448,7 +1479,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     at("2026-11-10T12:00:00Z");
     expect((await count(450_000)).body.balance).toBe(450_000);
     // The shortfall is out of the day's limit (Б47 (2)): «потрачено» is zero before the answer and after it.
-    expect(await shortfalls()).toMatchObject([{ description: "Не записано", amount: -50_000 }]);
+    expect(await shortfalls()).toMatchObject([{ description: "Пересчёт наличных", amount: -50_000 }]);
     expect(await spentOn("2026-11-10")).toBe(0);
     await api.post(`/cash/deposits/${deposit}/from-wallet`).expect(201);
     expect((await wallet()).balance).toBe(450_000);
@@ -1457,12 +1488,12 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     expect(await issues()).toEqual([]);
   });
 
-  it("from the card, then «Другое» brings the «Не записано» row back exactly, then «Из кошелька» absorbs it again", async () => {
+  it("from the card, then «Другое» brings the «Пересчёт наличных» row back exactly, then «Из кошелька» absorbs it again", async () => {
     const { deposit } = await setup();
     at("2026-11-10T12:00:00Z");
     await count(450_000);
     const was = await shortfalls();
-    expect(was).toMatchObject([{ description: "Не записано", category: "uncategorized", amount: -50_000, amount_uah: -50_000 }]);
+    expect(was).toMatchObject([{ description: "Пересчёт наличных", category: "uncategorized", amount: -50_000, amount_uah: -50_000 }]);
     await answer(deposit, "wallet").expect(201);
     expect((await wallet()).balance).toBe(450_000);
     expect(await shortfalls()).toEqual([]);
@@ -1482,7 +1513,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     at("2026-11-10T12:00:00Z");
     await count(420_000);
     await api.post(`/cash/deposits/${deposit}/from-wallet`).expect(201);
-    expect(await shortfalls()).toMatchObject([{ description: "Не записано", amount: -30_000, amount_uah: -30_000 }]);
+    expect(await shortfalls()).toMatchObject([{ description: "Пересчёт наличных", amount: -30_000, amount_uah: -30_000 }]);
     expect((await wallet()).balance).toBe(420_000);
     expect(await spentOn("2026-11-10")).toBe(0);
     await answer(deposit, "other").expect(201);
@@ -1582,7 +1613,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     expect((await wallet()).balance).toBe(450_000);
   });
 
-  it("a «Не записано» row linked to a planned payment is left alone", async () => {
+  it("a «Пересчёт наличных» row linked to a planned payment is left alone", async () => {
     const { deposit } = await setup();
     at("2026-11-10T12:00:00Z");
     await count(450_000);
@@ -1595,7 +1626,7 @@ describe("a count before the answer «Из кошелька» (Б40)", () => {
     expect(await shortfalls()).toMatchObject([{ id: r.id, amount: -50_000 }]);
   });
 
-  it("a «Не записано» row the owner deleted is not brought back by a changed answer", async () => {
+  it("a «Пересчёт наличных» row the owner deleted is not brought back by a changed answer", async () => {
     const { deposit } = await setup();
     at("2026-11-10T12:00:00Z");
     await count(420_000);

@@ -1370,7 +1370,7 @@ describe("cash and the wallet's start", () => {
 });
 
 describe("what an exchanged transfer is not offered for", () => {
-  it("no «Снял наличными?» question, no payment candidate, and no lone leg for the ledger check", async () => {
+  it("no «Это снятие наличных?» question, no payment candidate, and no lone leg for the ledger check", async () => {
     const card = await account("white", 1_000_000);
     const solana = await balance("Solana", 50_000);
     await startWallet(0);
