@@ -29,6 +29,15 @@ export const INCOME_NAMES = { fop: "ФОП", usdc: "USDC" } as const;
 /** Without a schedule the income may come any day: its window is the whole month. */
 const ANY_DAY = { window_start_day: 1, window_end_day: 31 };
 
+/**
+ * «Ещё не настроено» (ЯВ20а, the owner's option А of 2 December 2026): the person has never added an income. It ends with
+ * the first one and does not come back — not when its date has passed, not when every income is deleted. An income
+ * written without the mark (a seed, a database from before it) ends it too.
+ */
+export function notSetUp(f: { incomes: number; incomeAddedAt: Date | null }): boolean {
+  return f.incomes === 0 && f.incomeAddedAt === null;
+}
+
 /** The old kind an older app shows: the fop tax first, as it was the main income. */
 export function sourceOf(f: { pays_fop_tax: boolean; crypto: boolean }): "fop" | "usdc" | null {
   return f.pays_fop_tax ? "fop" : f.crypto ? "usdc" : null;

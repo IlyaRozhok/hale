@@ -25,6 +25,7 @@ import { CapitalSnapshots1797206400000 } from "../src/db/migrations/0043-capital
 import { CapitalRestored1797292800000 } from "../src/db/migrations/0044-capital-restored";
 import { TransferExchanges1797379200000 } from "../src/db/migrations/0045-transfer-exchanges";
 import { ExchangeAlreadyCounted1797465600000 } from "../src/db/migrations/0046-exchange-already-counted";
+import { IncomeAddedAt1797552000000 } from "../src/db/migrations/0047-income-added-at";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -62,6 +63,20 @@ async function listTables(url: string): Promise<string[]> {
  */
 const LATER_TABLES = ["transfer_exchanges"];
 const withoutLater = (tables: string[]): string[] => tables.filter((t) => !LATER_TABLES.includes(t));
+
+/**
+ * Columns of migrations later than the one a test is about, as LATER_TABLES: a test that compares whole rows after
+ * running every migration leaves them out. 0047 (ЯВ20а) fills `settings.income_added_at` where an income is there.
+ */
+const LATER_COLUMNS: Record<string, string[]> = { settings: ["income_added_at"] };
+const withoutLaterColumns = (dump: Record<string, string[]>): Record<string, string[]> =>
+  Object.fromEntries(
+    Object.entries(dump).map(([t, rows]) => {
+      const later = LATER_COLUMNS[t];
+      if (!later) return [t, rows];
+      return [t, rows.map((r) => JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(r) as object).filter(([c]) => !later.includes(c)))))];
+    }),
+  );
 
 describe("migrations", () => {
   it("runs up on a clean database and reverts down to empty", async () => {
@@ -334,7 +349,7 @@ describe("migrations", () => {
     await ds.initialize();
     await ds.runMigrations();
     const after: Record<string, unknown>[] = await ds.query(`SELECT * FROM settings`);
-    expect(after).toEqual([{ ...was[0], classifier_version: 0 }]);
+    expect(after).toEqual([{ ...was[0], classifier_version: 0, income_added_at: null }]);
     for (let i = migrations.indexOf(SettingsClassifierVersion1796169600000); i < migrations.length; i++) await ds.undoLastMigration();
     expect(await ds.query(`SELECT 1 FROM information_schema.columns WHERE column_name='classifier_version'`)).toEqual([]);
     expect(await ds.query(`SELECT * FROM settings`)).toEqual(was);
@@ -949,7 +964,7 @@ describe("migrations", () => {
     await ds.runMigrations();
     expect(await listTables(url)).toEqual([...tables, "transfer_exchanges"].sort());
     expect(await ds.query(`SELECT * FROM transfer_exchanges`)).toEqual([]);
-    expect(await dump(ds)).toEqual(was);
+    expect(withoutLaterColumns(await dump(ds))).toEqual(withoutLaterColumns(was));
 
     const tx = (await ds.query(`SELECT id FROM transactions WHERE external_id='p2p'`))[0].id as number;
     const sol = (await ds.query(`SELECT id FROM manual_balances WHERE name='SOL'`))[0].id as number;
@@ -1045,7 +1060,7 @@ describe("migrations", () => {
     // Every column a row had is as it was; the new one says «the exchange raised its target», which is what happened.
     const now = await dump(ds);
     expect(now.transfer_exchanges!.map((r) => JSON.parse(r))).toEqual(was.transfer_exchanges!.map((r) => ({ ...JSON.parse(r), already_counted: false })));
-    expect({ ...now, transfer_exchanges: [] }).toEqual({ ...was, transfer_exchanges: [] });
+    expect(withoutLaterColumns({ ...now, transfer_exchanges: [] })).toEqual(withoutLaterColumns({ ...was, transfer_exchanges: [] }));
 
     // A row written without naming the column is an ordinary exchange; the flag is never unknown.
     const third = await transfer(ds, "p2p-3");
@@ -1069,5 +1084,44 @@ describe("migrations", () => {
     expect(await listTables(url)).toEqual(tables);
     expect(await dump(ds)).toEqual(was);
     await ds.destroy();
+  });
+  it("0047 marks an income as once added where one is there, leaves a database without one unmarked and changes nothing else (ЯВ20а)", async () => {
+    const at = async (fill: (q: DataSource) => Promise<void>) => {
+      const url = await createTestDatabase();
+      const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(IncomeAddedAt1797552000000)) });
+      await before.initialize();
+      await before.runMigrations();
+      await fill(before);
+      const tables = await listTables(url);
+      const dump = async (q: DataSource): Promise<Record<string, string[]>> => {
+        const out: Record<string, string[]> = {};
+        for (const t of tables) out[t] = ((await q.query(`SELECT row_to_json(x)::text AS r FROM ${t} x ORDER BY 1`)) as { r: string }[]).map((x) => x.r);
+        return out;
+      };
+      const was = await dump(before);
+      await before.destroy();
+      const ds = createDataSource(url);
+      await ds.initialize();
+      await ds.runMigrations();
+      return { ds, url, tables, was, dump };
+    };
+    const settingsRow = (rows: string[]) => JSON.parse(rows[0]!) as Record<string, unknown>;
+
+    // The owner's database: his incomes are there, so he is set up and the first launch never shows for him.
+    const owner = await at((q) => fillOwnerAccounts((sql, args) => q.query(sql, args)));
+    const now = await owner.dump(owner.ds);
+    expect(settingsRow(now.settings!).income_added_at).not.toBeNull();
+    expect(withoutLaterColumns(now)).toEqual(withoutLaterColumns(owner.was));
+    expect(await listTables(owner.url)).toEqual(owner.tables);
+    // Down: the column goes; every row is as it was.
+    for (let i = migrations.indexOf(IncomeAddedAt1797552000000); i < migrations.length; i++) await owner.ds.undoLastMigration();
+    expect(await owner.ds.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'settings' AND column_name = 'income_added_at'`)).toEqual([]);
+    expect(await owner.dump(owner.ds)).toEqual(owner.was);
+    await owner.ds.destroy();
+
+    // A database with no income: nobody ever added one, so the mark stays empty.
+    const empty = await at(async () => {});
+    expect(settingsRow((await empty.dump(empty.ds)).settings!).income_added_at).toBeNull();
+    await empty.ds.destroy();
   });
 });

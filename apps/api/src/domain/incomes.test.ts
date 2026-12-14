@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedIncome, incomeDto, incomeProblem, newIncome, paymentsPerMonth, sourceOf, type IncomeRow } from "./incomes";
+import { changedIncome, incomeDto, incomeProblem, newIncome, notSetUp, paymentsPerMonth, sourceOf, type IncomeRow } from "./incomes";
 
 const fop: IncomeRow = {
   source: "fop", name: "ФОП", amount: 500_000, currency: "USD", window_start_day: 1, window_end_day: 5, schedule: "monthly", second_day: null,
@@ -77,5 +77,20 @@ describe("incomes (Д3а)", () => {
     expect(incomeDto({ id: 2, ...fop, account_id: null, manual_balance_id: 9 }).account).toEqual({ source: "manual", id: 9 });
     expect(incomeDto({ id: 3, ...fop, account_id: null, to_cash: true }).account).toEqual({ source: "cash" });
     expect(incomeDto({ id: 4, ...fop, account_id: null }).account).toBeNull();
+  });
+});
+
+describe("not set up yet (ЯВ20а)", () => {
+  it("is so only while no income is there and none was ever added", () => {
+    expect(notSetUp({ incomes: 0, incomeAddedAt: null })).toBe(true);
+    expect(notSetUp({ incomes: 1, incomeAddedAt: new Date("2026-12-01T10:00:00Z") })).toBe(false);
+  });
+
+  it("does not come back when the only income is deleted", () => {
+    expect(notSetUp({ incomes: 0, incomeAddedAt: new Date("2026-12-01T10:00:00Z") })).toBe(false);
+  });
+
+  it("an income written without the mark (a seed, a row from before the mark) still ends it", () => {
+    expect(notSetUp({ incomes: 2, incomeAddedAt: null })).toBe(false);
   });
 });

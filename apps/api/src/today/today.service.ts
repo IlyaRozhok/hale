@@ -5,7 +5,7 @@ import { DataSource, type EntityManager } from "typeorm";
 import { currentStreak, dayStatus } from "../domain/calendar";
 import { type CapitalParts, capitalItems, capitalParts } from "../domain/capital";
 import { leftForGoalsMonthly } from "../domain/goals";
-import { paymentsPerMonth } from "../domain/incomes";
+import { notSetUp, paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
 import { type DailyInput, type DailyState, type DayMark, type LimitParts, computeDaily, dayMark, dueWindowEnd, sumDue } from "../domain/daily";
 import { cashCountShortfallSql, countsAsOwnSql, ownPart, SET_ASIDE_BY_DEFAULT_KIND, spentByDaySql, spentSql } from "../domain/ledger";
@@ -93,6 +93,8 @@ interface Facts {
   cashStart: string | null;
   syncedAt: Date | null;
   limitVisual: "mercury" | "ring";
+  /** ЯВ20а: no income was ever added (domain/incomes notSetUp). */
+  notSetUp: boolean;
   goals: TodayDto["goals"];
   /** Whether the person has taxes (task Д4): an income pays the fop tax, or a tax payment is still unpaid. */
   taxes: boolean;
@@ -565,11 +567,12 @@ export class TodayService {
       await m.query(
         `SELECT lifestyle_cap::float8 AS lifestyle_cap, food_floor::float8 AS food_floor, tax_rate_bp,
                 esv_quarter::float8 AS esv_quarter, limit_visual, GREATEST(last_sync_at, last_contact_at) AS last_contact,
-                tracking_start::text AS tracking_start FROM settings WHERE id=1`,
+                tracking_start::text AS tracking_start, income_added_at,
+                (SELECT COUNT(*)::int FROM expected_incomes) AS incomes FROM settings WHERE id=1`,
       )
     )[0] as {
       lifestyle_cap: number; food_floor: number; tax_rate_bp: number; esv_quarter: number;
-      limit_visual: "mercury" | "ring"; last_contact: Date | null; tracking_start: string;
+      limit_visual: "mercury" | "ring"; last_contact: Date | null; tracking_start: string; income_added_at: Date | null; incomes: number;
     };
 
     const rates = await this.rates(m);
@@ -796,6 +799,7 @@ export class TodayService {
       trackingStart: settings.tracking_start,
       syncedAt: settings.last_contact,
       limitVisual: settings.limit_visual,
+      notSetUp: notSetUp({ incomes: settings.incomes, incomeAddedAt: settings.income_added_at }),
       taxes: taxesOn({ paysFopTax: paysTax, unpaidTaxRows: unpaid.filter((p) => p.kind === "tax").length }),
       goals: await m.query(
         `SELECT id, name, saved_cents::float8 AS saved, target_cents::float8 AS target FROM goals ORDER BY sort, id`,
@@ -1104,6 +1108,7 @@ export class TodayService {
       goals: f.goals,
       streak: await this.streak(m, f.date),
       taxes: f.taxes,
+      notSetUp: f.notSetUp,
     };
   }
 }
