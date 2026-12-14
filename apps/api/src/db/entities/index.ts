@@ -175,6 +175,8 @@ export class Settings {
   @Column({ type: "timestamptz", nullable: true }) cash_counted_at!: Date | null;
   /** The CLASSIFIER_VERSION the rows were last reclassified with (Б49): an older one queues a reclassify at start. */
   @Column({ type: "integer", default: 0 }) classifier_version!: number;
+  /** The moment the first income was added (ЯВ20а); kept when incomes are deleted. NULL: none ever was. */
+  @Column({ type: "timestamptz", nullable: true }) income_added_at!: Date | null;
 }
 
 @Entity("bridge_plans")

@@ -47,7 +47,7 @@ beforeEach(async () => {
      RESTART IDENTITY CASCADE`,
   );
   await ds.query(
-    `UPDATE settings SET lifestyle_cap=100000000, food_floor=45000, tax_rate_bp=600, esv_quarter=0, cash_start=NULL, cash_started_at=NULL, last_sync_at=NULL, last_contact_at=NULL, tracking_start='2026-01-01'`,
+    `UPDATE settings SET lifestyle_cap=100000000, food_floor=45000, tax_rate_bp=600, esv_quarter=0, cash_start=NULL, cash_started_at=NULL, last_sync_at=NULL, last_contact_at=NULL, tracking_start='2026-01-01', income_added_at=NULL`,
   );
   at("2026-11-02T10:00:00Z");
 });
@@ -3110,5 +3110,62 @@ describe("taxes are optional (Д4)", () => {
     at("2027-01-01T10:00:00Z");
     expect(await plan().ensureTaxEstimate()).toBe(true);
     expect(await taxRows()).toEqual([{ name: "Налог за 4 кв. 2026 (оценка)", amount: 60_000 + 570_702 }]);
+  });
+});
+
+describe("not set up yet (ЯВ20а)", () => {
+  const monthly = { name: "Доход", amount: 6_000_000, currency: "UAH", schedule: "monthly", window_start_day: 5, window_end_day: 5 };
+  const add = async (body: object = monthly): Promise<number> => (await api.post("/plan/expected-incomes", body).expect(201)).body.id;
+
+  it("a new person: no income ever added, though the bank already sent money and operations", async () => {
+    const card = await account("black", 1_000_000);
+    await tx(card, -20_000, "spend");
+    expect((await today()).notSetUp).toBe(true);
+  });
+
+  it("ends with the first income, which the day then runs to", async () => {
+    await account("black", 1_000_000);
+    await add();
+    const day = await today();
+    expect(day.notSetUp).toBe(false);
+    expect(day.runway.incomeOn).toBe("2026-11-05");
+  });
+
+  it("does not come back when the income's date has passed and nothing came", async () => {
+    await account("black", 1_000_000);
+    await add();
+    at("2026-11-20T10:00:00Z");
+    const day = await today();
+    expect(day.notSetUp).toBe(false);
+  });
+
+  it("does not come back when the only income is deleted", async () => {
+    await account("black", 1_000_000);
+    const id = await add();
+    await api.delete(`/plan/expected-incomes/${id}`).expect(200);
+    expect(await ds.query(`SELECT id FROM expected_incomes`)).toEqual([]);
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("an income without a schedule ends it too", async () => {
+    await account("black", 1_000_000);
+    await add({ name: "Подработка", amount: 1_000_000, currency: "UAH", schedule: "none" });
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("an income written straight into the database (a seed) ends it", async () => {
+    await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    expect((await today()).notSetUp).toBe(false);
+  });
+
+  it("changes nothing the day is computed from", async () => {
+    await account("black", 1_000_000);
+    const fresh = await today();
+    await ds.query(`UPDATE settings SET income_added_at='2026-11-01T10:00:00Z'`);
+    await ds.query(`DELETE FROM daily_snapshots`);
+    const marked = await today();
+    expect(marked.notSetUp).toBe(false);
+    expect({ ...marked, notSetUp: true }).toEqual(fresh);
   });
 });

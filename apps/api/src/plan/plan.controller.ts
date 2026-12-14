@@ -94,8 +94,13 @@ export class PlanController {
   async createExpected(@Body() body: unknown): Promise<ExpectedIncomeDto> {
     const income = newIncome(parse(expectedIncomeInput, body));
     await this.checkIncome(income);
-    const repo = this.ds.getRepository(ExpectedIncome);
-    const row = await repo.save(repo.create(income));
+    const row = await this.ds.transaction(async (m) => {
+      const repo = m.getRepository(ExpectedIncome);
+      const saved = await repo.save(repo.create(income));
+      // ЯВ20а: the first income ends «ещё не настроено» for good; deleting it later does not bring it back.
+      await m.query(`UPDATE settings SET income_added_at = now() WHERE id=1 AND income_added_at IS NULL`);
+      return saved;
+    });
     await this.entries.generated();
     return incomeDto(row);
   }
