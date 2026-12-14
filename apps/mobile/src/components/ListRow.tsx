@@ -11,6 +11,8 @@ type Props = {
   iconTestID?: string;
   icon: IconName;
   title: string;
+  /** How many lines the title may take before it is cut; one unless a row's words cannot be shortened (ЯВ26). */
+  titleLines?: number;
   /** Next to the title, e.g. the tag «новое». */
   tag?: ReactNode;
   /** Under the title: a bar or a quiet second line. */
@@ -26,7 +28,7 @@ type Props = {
  * One row of an inset list in the iOS manner («Итоги»): the icon as a bare glyph, the name with what goes under it,
  * the amount on the right, and a chevron when the row leads somewhere. The hairline above it starts at the text.
  */
-export function ListRow({ testID, iconTestID, icon, title, tag, below, amount, accessibilityLabel, first, onPress }: Props) {
+export function ListRow({ testID, iconTestID, icon, title, titleLines = 1, tag, below, amount, accessibilityLabel, first, onPress }: Props) {
   const body = (
     <>
       <View testID={iconTestID} style={styles.icon}>
@@ -35,7 +37,7 @@ export function ListRow({ testID, iconTestID, icon, title, tag, below, amount, a
       <View testID="row-line" style={[styles.line, !first && styles.divided]}>
         <View style={styles.middle}>
           <View style={styles.titleLine}>
-            <Text style={styles.title} numberOfLines={1}>{title}</Text>
+            <Text style={styles.title} numberOfLines={titleLines}>{title}</Text>
             {tag}
           </View>
           {below}

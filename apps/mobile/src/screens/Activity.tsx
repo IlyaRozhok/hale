@@ -52,7 +52,7 @@ const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientL
  * they came from the observation's line in «Итоги» (tasks В7, Н1д), which is said again above the list; `want` with
  * `from`..`to` for the purchases of «желаемое» over those days (the row «Желаемое» of «Итоги», task В6); `other` with
  * `from`..`to` for the payments outside the limit over those days, `place` (with its name, `placeName`) for every
- * operation of one place (the row «Платежи вне лимита» and a subscription of «Итоги», task Я8); `all` for every
+ * operation of one place (the row «Платежи, налоги и платежи по долгам» and a subscription of «Итоги», task Я8); `all` for every
  * operation, with nothing left of last time (a question the app cannot ask names neither a row nor a day, task ЯВ6).
  * `at` differs on every arrival, so the same one twice in a row is applied twice.
  */
@@ -268,7 +268,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
     chosenPlace ? chosenPlace.name : null,
     chosenCategory ? categoryName(chosenCategory, categories) : null,
     chosenWant ? wantLabel(true) : null,
-    chosenOther ? "Платежи вне лимита" : null,
+    chosenOther ? "Платежи, налоги и платежи по долгам" : null,
     period ? periodLabel(period.from, period.to) : null,
   ]
     .filter(Boolean)

@@ -175,18 +175,20 @@ describe("Insights", () => {
   });
 
   describe("payments outside the limit (В2а)", () => {
-    it("a row «Платежи вне лимита» in a second list under the categories; not a button while the server has no such filter", async () => {
+    it("a row «Платежи, налоги и платежи по долгам» in a second list under the categories; not a button while the server has no such filter", async () => {
       await renderWith(<Insights now={now} onOpenOther={jest.fn()} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 1_870_500 })) }));
       const row = await screen.findByTestId("other-payments-row");
-      expect(screen.getByText("Платежи вне лимита")).toBeTruthy();
+      // The vocabulary's words, whole (ЯВ26): the title wraps onto a second line rather than being cut.
+      expect(screen.getByText("Платежи, налоги и платежи по долгам").props.numberOfLines).toBe(2);
+      expect(screen.queryByText(/вне лимита/)).toBeNull();
       expect(screen.getByText("18\u00A0705\u00A0₴")).toBeTruthy();
-      expect(row.props.accessibilityLabel).toBe("Платежи вне лимита: 18\u00A0705\u00A0₴");
+      expect(row.props.accessibilityLabel).toBe("Платежи, налоги и платежи по долгам: 18\u00A0705\u00A0₴");
       expect(row.props.accessibilityRole).toBeUndefined();
       expect(row.props.onPress).toBeUndefined();
       expect(screen.queryByRole("button", { name: /Платежи/ })).toBeNull();
       // «Потрачено» stays the limit's.
       expect(screen.getByText("18\u00A0220\u00A0₴")).toBeTruthy();
-      expect(texts().indexOf("Платежи вне лимита")).toBeGreaterThan(texts().indexOf("Связь"));
+      expect(texts().indexOf("Платежи, налоги и платежи по долгам")).toBeGreaterThan(texts().indexOf("Связь"));
       // Still one chevron per category, none on this row.
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(9);
       expect(screen.queryByText(/Ещё платежи/)).toBeNull();
@@ -199,7 +201,7 @@ describe("Insights", () => {
         fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 1_870_500 })) }),
         knowing(),
       );
-      const row = await screen.findByRole("button", { name: "Платежи вне лимита: 18\u00A0705\u00A0₴" });
+      const row = await screen.findByRole("button", { name: "Платежи, налоги и платежи по долгам: 18\u00A0705\u00A0₴" });
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(10);
       await fireEvent.press(row);
       expect(onOpenOther).toHaveBeenCalledWith("2026-11-01", "2026-11-16");
@@ -218,13 +220,13 @@ describe("Insights", () => {
     it("no row when there were no such payments", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ otherPayments: 0 })) }));
       await screen.findByText("18\u00A0220\u00A0₴");
-      expect(screen.queryByText("Платежи вне лимита")).toBeNull();
+      expect(screen.queryByText("Платежи, налоги и платежи по долгам")).toBeNull();
     });
 
     it("no row from an older server's answer without the field", async () => {
       await renderWith(<Insights now={now} />, fakeApi({ insights: jest.fn(async () => insightsFixture()) }));
       await screen.findByText("18\u00A0220\u00A0₴");
-      expect(screen.queryByText("Платежи вне лимита")).toBeNull();
+      expect(screen.queryByText("Платежи, налоги и платежи по долгам")).toBeNull();
     });
 
     it("the row shows in a month with no spending from the limit too", async () => {
@@ -233,7 +235,7 @@ describe("Insights", () => {
         fakeApi({ insights: jest.fn(async () => insightsFixture({ spent: 0, previousSpent: 0, categories: [], otherPayments: 795_000 })) }),
       );
       expect(await screen.findByText("Трат пока нет.")).toBeTruthy();
-      expect(screen.getByTestId("other-payments-row").props.accessibilityLabel).toBe("Платежи вне лимита: 7\u00A0950\u00A0₴");
+      expect(screen.getByTestId("other-payments-row").props.accessibilityLabel).toBe("Платежи, налоги и платежи по долгам: 7\u00A0950\u00A0₴");
     });
   });
 
@@ -359,16 +361,16 @@ describe("Insights", () => {
       expect(screen.queryAllByTestId("insights-row")).toHaveLength(0);
       expect(placeRows()).toHaveLength(5);
       expect(screen.queryByText("Для себя")).toBeNull();
-      expect(screen.queryByText("Платежи вне лимита")).toBeNull();
+      expect(screen.queryByText("Платежи, налоги и платежи по долгам")).toBeNull();
 
       await fireEvent.press(tab("Подписки"));
       expect(screen.queryAllByTestId("place-row")).toHaveLength(0);
       expect(screen.getByText("ChatGPT")).toBeTruthy();
-      expect(screen.queryByText("Платежи вне лимита")).toBeNull();
+      expect(screen.queryByText("Платежи, налоги и платежи по долгам")).toBeNull();
 
       await fireEvent.press(tab("Категории"));
       expect(rows()).toHaveLength(9);
-      expect(screen.getByText("Платежи вне лимита")).toBeTruthy();
+      expect(screen.getByText("Платежи, налоги и платежи по долгам")).toBeTruthy();
       expect(screen.getByText("Для себя")).toBeTruthy();
     });
 
@@ -948,7 +950,7 @@ describe("Insights", () => {
       expect(screen.queryByText(/Из них на желаемое/)).toBeNull();
       const t = texts();
       expect(t.indexOf("Для себя")).toBeGreaterThan(t.indexOf("Связь"));
-      expect(t.indexOf("Для себя")).toBeLessThan(t.indexOf("Платежи вне лимита"));
+      expect(t.indexOf("Для себя")).toBeLessThan(t.indexOf("Платежи, налоги и платежи по долгам"));
       // Nine categories and this row carry a chevron.
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(10);
       expect((StyleSheet.flatten(row.props.style) as { minHeight?: number }).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
