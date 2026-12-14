@@ -26,7 +26,7 @@ export function CashSheet({ onClose }: { onClose: () => void }) {
       ? null
       : counted < w.balance
         ? // The server writes it on today but outside the day's limit (Б47 (2)).
-          `${formatMoney(w.balance - counted)} запишется как «Не записано» за сегодня. Лимит дня не изменится.`
+          `${formatMoney(w.balance - counted)} запишется тратой «Пересчёт наличных» за сегодня. Лимит дня не изменится.`
         : `Записанных наличных станет больше на ${formatMoney(counted - w.balance)}, лимит не изменится.`;
 
   const save = () => {

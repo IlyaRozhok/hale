@@ -131,10 +131,14 @@ function paidDetail(description: string, day: string, due: string): string {
   return who ? `${who} · ${day} · срок платежа ${due}` : `${day} · срок платежа ${due}`;
 }
 
-/** Calm tail for a bad case: when the money runs out at the current pace, if that is known. */
+/**
+ * Calm tail for a bad case: how long the money lasts at the current pace, in the words of the pace sheet (ЯВ19).
+ * Nothing when that is not known, or when the pace covers no day past today: then neither «нет» nor «0 ₴» is
+ * always true (the vocabulary drops the old «Свободных денег уже нет.»).
+ */
 function runOutText(runOutOn: string | null, today: string): string {
-  if (runOutOn === null) return "";
-  return runOutOn <= today ? " Свободных денег уже нет." : ` При текущем темпе деньги закончатся ${shortDate(runOutOn, today)}.`;
+  if (runOutOn === null || runOutOn <= today) return "";
+  return ` В таком темпе хватит до ${shortDate(runOutOn, today)}.`;
 }
 
 /** Assembles the main screen from the database and the pure money engine; computes nothing itself. */
@@ -925,8 +929,8 @@ export class TodayService {
         id: `cash_card:${r.id}`,
         kind: "cash_card" as const,
         text: card
-          ? `Перевод ${fmt(-r.amount_uah)} на карту ${card} (${day}). Снял наличными?`
-          : `Перевод ${fmt(-r.amount_uah)} на ${r.target} (${day}). Снял наличными?`,
+          ? `Перевод ${fmt(-r.amount_uah)} на карту ${card} (${day}). Это снятие наличных?`
+          : `Перевод ${fmt(-r.amount_uah)} на ${r.target} (${day}). Это снятие наличных?`,
       };
     });
   }
@@ -1041,20 +1045,21 @@ export class TodayService {
     const runOutOn = runOutDate({ free: state.free, avgDailySpend: f.avgDailySpend, today: f.date });
     // Task А24: the pace line, from the same free money and pace as `runOutOn`; the limit is only read.
     const paceNow = pace({ today: f.date, free: state.free, avgDailySpend: f.avgDailySpend, dailyLimit: state.dailyLimit, spentToday: f.spentToday, nextIncomeOn: f.input.nextIncomeOn });
+    const tail = runOutText(runOutOn, f.date);
     for (const l of f.loans) {
       const fact = `Займ ${fmt(l.amount)} от ${shortDate(l.received_on, f.date)}${l.remaining < l.amount ? `, осталось ${fmt(l.remaining)}` : ""}`;
       const repayLoan = { id: l.id, remaining: l.remaining, receivedOn: l.received_on };
       badCases.push(
         l.manual
           ? { id: `loan:${l.id}`, text: fact, removableLoanId: l.id, repayLoan }
-          : { id: `loan:${l.id}`, text: `${fact}${runOutOn ? `.${runOutText(runOutOn, f.date)}` : ""}`, repayLoan },
+          : { id: `loan:${l.id}`, text: tail ? `${fact}.${tail}` : fact, repayLoan },
       );
     }
     if (state.bridge?.overPlan && plan) {
       const over = -(f.input.cardsMoney + f.input.fopMoney + f.input.binanceMoney) - plan.creditPlan;
       badCases.push({
         id: `bridge_over_plan:${plan.id}`,
-        text: `Минус вышел за план моста на ${fmt(over)}.${runOutText(runOutOn, f.date)}`,
+        text: `Минус на картах больше, чем в плане до дохода, на ${fmt(over)}.${tail}`,
       });
     }
 

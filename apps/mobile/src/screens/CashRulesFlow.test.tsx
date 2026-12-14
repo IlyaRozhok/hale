@@ -171,7 +171,7 @@ describe("paid with chosen operations", () => {
 
 describe("cash taken from the owner's card at another bank", () => {
   const question = todayFixture({
-    questions: [{ id: "cash_card:42", kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на 545708****4563 (09.11). Снял наличными?" }],
+    questions: [{ id: "cash_card:42", kind: "cash_card", text: "Перевод 15\u00A0600\u00A0₴ на карту ··4563 (9 ноя). Это снятие наличных?" }],
   });
   const open = async (api: ReturnType<typeof fakeApi>) => {
     await renderWith(<Today onOpenActivity={noop} />, api);
@@ -226,7 +226,7 @@ describe("cash taken from the owner's card at another bank", () => {
       await press("Сохранить");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
       expect(answerCashCard).toHaveBeenLastCalledWith(42, { answer: "part", amount: 1_500_000 });
-      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
       expect(screen.getByText("Ещё вопрос")).toBeTruthy();
       expect(screen.queryByText(FAILED)).toBeNull();
     });
@@ -237,7 +237,7 @@ describe("cash taken from the owner's card at another bank", () => {
       await press("Да, часть");
       await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
       await press("Закрыть");
-      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
       await press(/^Вопросы: /);
       expect(await screen.findByRole("button", { name: "Да, часть" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Нет" })).toBeTruthy();
@@ -254,10 +254,10 @@ describe("cash taken from the owner's card at another bank", () => {
       await open(api);
       await press("Нет");
       expect(await screen.findByText(FAILED)).toBeTruthy();
-      expect(screen.getByText(/Снял наличными\?/)).toBeTruthy();
+      expect(screen.getByText(/Это снятие наличных\?/)).toBeTruthy();
       await press("Нет");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText(/Снял наличными\?/)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
       expect(screen.queryByText(FAILED)).toBeNull();
     });
   });

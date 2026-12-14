@@ -30,11 +30,14 @@ import { CASH_ACCOUNT_ID, cardTransferSql, walletBalance } from "./wallet";
 
 const DEFAULT_NOTE: Record<CashOperationKind, string> = {
   spend: "Покупка наличными",
-  received: "Получил наличные",
-  // Task Я5: the app's name for the kind. Rows saved earlier keep «Отдал в свои»; nothing matches on this text.
-  own_out: "Перевёл в свои",
+  // ЯВ19: by the vocabulary (docs/superpowers/vocabulary.md). Rows saved earlier keep their old names («Получил
+  // наличные», «Перевёл в свои», «Отдал в свои»); nothing matches on these texts.
+  received: "Поступление наличными",
+  own_out: "Перевод на свой счёт",
   exchange: "Обмен USDC на наличные",
 };
+/** What a count of the pocket names the row it writes, whichever way the wallet was off. */
+const COUNT_NOTE = "Пересчёт наличных";
 /** An exchange is an own transfer like own_out; cash_exchanges tells them apart (task Б22). */
 const TYPE: Record<CashOperationKind, string> = { spend: "spend", received: "person_in", own_out: "own_transfer", exchange: "own_transfer" };
 const KIND_OF_TYPE: Record<string, CashOperationKind> = { spend: "spend", person_in: "received", own_transfer: "own_out" };
@@ -53,7 +56,7 @@ interface Row {
 const signed = (kind: CashOperationKind, amount: number) => (kind === "received" || kind === "exchange" ? amount : -amount);
 
 /**
- * The opening balance and a count that found more («Сверка: больше, чем записано»): an own transfer into the
+ * The opening balance and a count that found more («Пересчёт наличных»): an own transfer into the
  * wallet that is no exchange. It corrects the balance and is no operation of any kind, so it keeps its kind and
  * its plus sign when changed.
  */
@@ -222,10 +225,10 @@ export class CashService {
         )
       )[0] as { ids: number[] };
       const raw = (kind: "short" | "more") => ({ cash_count: kind, at: now.toISOString(), after: prev.at?.toISOString() ?? null, open: open.ids });
-      if (diff < 0) await this.insert(m, account, { type: "spend", amount: diff, category: "uncategorized", date, note: "Не записано" }, raw("short"));
-      if (diff > 0) {
-        await this.insert(m, account, { type: "own_transfer", amount: diff, category: "own", date, note: "Сверка: больше, чем записано" }, raw("more"));
-      }
+      // ЯВ19: one name for both directions, by the vocabulary. Rows written earlier keep «Не записано» and «Сверка:
+      // больше, чем записано»; a count row is known by its `raw` marker, never by its note.
+      if (diff < 0) await this.insert(m, account, { type: "spend", amount: diff, category: "uncategorized", date, note: COUNT_NOTE }, raw("short"));
+      if (diff > 0) await this.insert(m, account, { type: "own_transfer", amount: diff, category: "own", date, note: COUNT_NOTE }, raw("more"));
       await m.query(`UPDATE settings SET cash_counted_at=$1 WHERE id=1`, [now.toISOString()]);
       return this.wallet(m);
     });

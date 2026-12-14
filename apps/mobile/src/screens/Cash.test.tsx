@@ -178,14 +178,14 @@ describe("the cash question", () => {
 });
 
 describe("the wallet in Plan", () => {
-  it("shows the balance, and counting less records the gap as «Не записано», out of the day's limit (Б47 (2))", async () => {
+  it("shows the balance, and counting less records the gap as «Пересчёт наличных», out of the day's limit (Б47 (2), ЯВ19)", async () => {
     const api = fakeApi(started());
     await renderWith(<Plan />, api);
     await press(/^Наличные/);
     expect(await screen.findByText("Наличных записано 2\u00A0500\u00A0₴, учёт с 1 ноя")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Наличных сейчас"), "2000");
-    expect(screen.getByText("500\u00A0₴ запишется как «Не записано» за сегодня. Лимит дня не изменится.")).toBeTruthy();
-    expect(screen.queryByText(/запишется тратой/)).toBeNull();
+    expect(screen.getByText("500\u00A0₴ запишется тратой «Пересчёт наличных» за сегодня. Лимит дня не изменится.")).toBeTruthy();
+    expect(screen.queryByText(/Не записано/)).toBeNull();
     await press("Сохранить");
     await waitFor(() => expect(api.countCash).toHaveBeenCalledWith(200_000));
   });
@@ -332,6 +332,7 @@ describe("an operation entered by hand, in Activity", () => {
   });
 
   const KIND_CHIPS = ["Трата", "Поступление", "На свой счёт", "Обмен USDC"];
+  // A count surplus as the server wrote it before ЯВ19: an old row keeps its name, and the app tells it by its type.
   const surplus = txFixture({
     id: 11, manual: true, accountKind: "cash", type: "own_transfer", category: "own", description: "Сверка: больше, чем записано",
     amount: 2_950_000, amountUah: 2_950_000, localDate: kyivDate(), exchange: null,
@@ -352,15 +353,16 @@ describe("an operation entered by hand, in Activity", () => {
     await waitFor(() => expect(api.patchCashOperation).toHaveBeenCalledWith(11, { amount: 2_950_000, date: surplus.localDate, note: "Нашёл в куртке" }));
   });
 
-  // A count that found less writes «Не записано»: a purchase on the server, but out of the day's limit (ЯВ1).
+  // A count that found less writes «Пересчёт наличных» (ЯВ19; «Не записано» before): a purchase on the server, but out
+  // of the day's limit (ЯВ1).
   const shortfall = txFixture({
-    id: 13, manual: true, accountKind: "cash", type: "spend", category: "uncategorized", description: "Не записано",
+    id: 13, manual: true, accountKind: "cash", type: "spend", category: "uncategorized", description: "Пересчёт наличных",
     amount: -50_000, amountUah: -50_000, localDate: kyivDate(), inLimit: false,
   });
   const openShortfall = async (tx = shortfall) => {
     const alert = jest.spyOn(Alert, "alert");
     await renderWith(<Activity />, fakeApi({ transactions: jest.fn(async () => ({ items: [tx], nextCursor: null, dayTotals: {} })), ...started() }));
-    await fireEvent.press(await screen.findByText("Не записано"));
+    await fireEvent.press(await screen.findByText(tx.description));
     await screen.findByLabelText("Сумма");
     return alert;
   };
@@ -369,7 +371,7 @@ describe("an operation entered by hand, in Activity", () => {
     return alert.mock.calls.at(-1)![1];
   };
 
-  it("«Не записано» says it corrects the balance and leaves the day's limit alone (ЯВ1)", async () => {
+  it("«Пересчёт наличных» says it corrects the balance and leaves the day's limit alone (ЯВ1)", async () => {
     const alert = await openShortfall();
     expect(screen.getByText("Поправка наличных после пересчёта, не тратит лимит.")).toBeTruthy();
     expect(screen.queryByText("Тратит лимит дня.")).toBeNull();
