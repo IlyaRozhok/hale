@@ -187,7 +187,7 @@ function IncomeForm({ income, items, nextId, nextDate, onClose }: FormProps & { 
   };
 
   return (
-    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} dirty={edited}>
+    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} busy={busy} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={60} />
       <Text style={styles.label}>Сумма</Text>
@@ -304,7 +304,7 @@ function OldIncomeForm({ income, nextId, nextDate, onClose }: FormProps) {
   };
 
   return (
-    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} dirty={edited}>
+    <Sheet title={income ? incomeTitle(income) : "Новый доход"} onClose={onClose} busy={busy} dirty={edited}>
       {!income && (
         <Segmented
           testID="income-source"

@@ -9,7 +9,7 @@ import { Chip } from "./Chip";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, space, touchMin, type } = tokens;
 
@@ -63,6 +63,8 @@ export function ExchangeSheet({ tx, onClose, onSaved }: Props) {
   const [already, setAlready] = useState(kept?.alreadyCounted === true);
   const [failed, setFailed] = useState(false);
   const [showOther, setShowOther] = useState(false);
+  // Where it came, how much, or the mark changed since the sheet opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([choice, text, already]);
 
   const accounts = balances.data ?? [];
   const cashOffered = wallet.data?.started === true || kept?.target === "cash";
@@ -101,7 +103,7 @@ export function ExchangeSheet({ tx, onClose, onSaved }: Props) {
 
   const name = tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
   return (
-    <Sheet title="Что получили взамен?" subtitle={GIVEN.replace("{amount}", exchangeGiven(tx)).replace("{name}", name)} onClose={onClose}>
+    <Sheet title="Что получили взамен?" subtitle={GIVEN.replace("{amount}", exchangeGiven(tx)).replace("{name}", name)} onClose={onClose} dirty={edited}>
       {deleted && <Text style={styles.note}>{DELETED.replace("{name}", kept.name)}</Text>}
       {nowhere && <Text style={styles.text}>{NOWHERE}</Text>}
       {anywhere && (

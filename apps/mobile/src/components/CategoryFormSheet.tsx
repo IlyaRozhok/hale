@@ -11,7 +11,7 @@ import { Field } from "./Field";
 import { Icon } from "./Icon";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -78,6 +78,8 @@ export function CategoryFormSheet({ category, onClose, onCreated }: Props) {
   const countOf = useCategoryCount();
   const [counting, setCounting] = useState(false);
   const busy = create.isPending || patch.isPending || remove.isPending || counting;
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, icon, want]);
 
   const failed = (e: unknown) =>
     setMessage(e instanceof ApiError && e.status === 409 ? "Такая категория уже есть." : "Не удалось сохранить. Попробуйте ещё раз.");
@@ -137,6 +139,7 @@ export function CategoryFormSheet({ category, onClose, onCreated }: Props) {
       subtitle={system ? "Служебная категория: можно сменить только значок" : undefined}
       onClose={onClose}
       onOpened={category ? undefined : () => nameField.current?.focus()}
+      dirty={edited}
     >
       {!system && (
         <>

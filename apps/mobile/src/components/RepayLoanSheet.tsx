@@ -8,7 +8,7 @@ import { DateField } from "./DateField";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, type } = tokens;
 
@@ -20,6 +20,8 @@ export function RepayLoanSheet({ loanId, remaining, receivedOn, name, onClose }:
   const [amount, setAmount] = useState(String(remaining / 100));
   const [date, setDate] = useState(() => kyivDate());
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([amount, date]);
 
   const kopecks = parseHryvnias(amount);
   const effect =
@@ -46,7 +48,7 @@ export function RepayLoanSheet({ loanId, remaining, receivedOn, name, onClose }:
   };
 
   return (
-    <Sheet title="Возврат займа" subtitle={name} onClose={onClose}>
+    <Sheet title="Возврат займа" subtitle={name} onClose={onClose} dirty={edited}>
       <Field label="Сумма" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Дата" value={date} onChange={setDate} min={receivedOn} max={kyivDate()} />
       {effect && <Text style={styles.text}>{effect}</Text>}
