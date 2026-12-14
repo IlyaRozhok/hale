@@ -5,7 +5,7 @@ import { DateField } from "./DateField";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 
 /** A loan the bank did not show (a friend, a lender). Today then counts it as a bad case. */
@@ -15,6 +15,8 @@ export function ManualLoanSheet({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState(() => kyivDate());
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([amount, date, note]);
 
   const add = () => {
     const kopecks = parseHryvnias(amount);
@@ -31,7 +33,7 @@ export function ManualLoanSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Новый займ" onClose={onClose}>
+    <Sheet title="Новый займ" onClose={onClose} dirty={edited}>
       <Field label="Сумма займа" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Дата займа" value={date} onChange={setDate} max={kyivDate()} />
       <Field label="Заметка к займу" value={note} onChangeText={setNote} />

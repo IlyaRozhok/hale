@@ -271,3 +271,82 @@ describe("an income form is not lost silently (ЯВ15)", () => {
     expect(alert).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("an income form while saving (ЯВ15а)", () => {
+  /** The server's answer, held until the test gives it: a mock that answers at once never shows the saving. */
+  const held = () => {
+    let answer!: () => void;
+    let fail!: (error: Error) => void;
+    const promise = new Promise<undefined>((resolve, reject) => {
+      answer = () => resolve(undefined);
+      fail = reject;
+    });
+    return { promise, answer, fail };
+  };
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  // The form is a sheet over the list's sheet: its own «Закрыть» and scrim are the last ones.
+  const closeButton = () => screen.getAllByRole("button", { name: "Закрыть" }).at(-1)!;
+  const tryToLeave = async () => {
+    await waitFor(() => expect(closeButton().props.accessibilityState).toMatchObject({ disabled: true }));
+    await fireEvent.press(closeButton());
+    await fireEvent.press(screen.getAllByTestId("sheet-scrim").at(-1)!);
+    await outlast();
+  };
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+  });
+  afterEach(() => alert.mockRestore());
+
+  it("a changed income neither closes nor asks until the server answers; then it closes", async () => {
+    const fake = api();
+    const saving = held();
+    fake.patchExpectedIncome.mockReturnValueOnce(saving.promise);
+    await renderWith(<IncomesSheet onClose={noop} />, fake);
+    await press("ФОП");
+    await fireEvent.changeText(screen.getByLabelText("Сумма"), "6000");
+    await press("Сохранить доход");
+    await waitFor(() => expect(fake.patchExpectedIncome).toHaveBeenCalled());
+    await tryToLeave();
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Сумма").props.value).toBe("6000");
+    await act(async () => saving.answer());
+    await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("a failed save keeps the form with its error, and closing it asks again", async () => {
+    const fake = api();
+    const saving = held();
+    fake.patchExpectedIncome.mockReturnValueOnce(saving.promise);
+    await renderWith(<IncomesSheet onClose={noop} />, fake);
+    await press("ФОП");
+    await fireEvent.changeText(screen.getByLabelText("Сумма"), "6000");
+    await press("Сохранить доход");
+    await tryToLeave();
+    await act(async () => saving.fail(new Error("offline")));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(closeButton().props.accessibilityState).toMatchObject({ disabled: false });
+    await fireEvent.press(closeButton());
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("the old form does not close while it saves either", async () => {
+    const old = { id: 1, source: "fop" as const, amount: 500_000, currency: "USD", window_start_day: 1, window_end_day: 5 };
+    const fake = fakeApi({ expectedIncomes: jest.fn(async () => [old]) });
+    const saving = held();
+    fake.createExpectedIncome.mockReturnValueOnce(saving.promise);
+    await renderWith(<IncomesSheet onClose={noop} />, fake);
+    await press("Новый доход");
+    await fireEvent.changeText(screen.getByLabelText("Сумма дохода"), "1000");
+    await fireEvent.changeText(screen.getByLabelText("С какого числа"), "1");
+    await fireEvent.changeText(screen.getByLabelText("По какое число"), "5");
+    await press("Сохранить доход");
+    await waitFor(() => expect(fake.createExpectedIncome).toHaveBeenCalled());
+    await tryToLeave();
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Сумма дохода")).toBeTruthy();
+    await act(async () => saving.answer());
+    await waitFor(() => expect(screen.queryByLabelText("Сумма дохода")).toBeNull());
+  });
+});

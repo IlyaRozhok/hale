@@ -7,7 +7,7 @@ import { parseBalance } from "../format";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, touchMin, type } = tokens;
 
@@ -27,6 +27,8 @@ export function SetAsideSheet({ balance, onClose }: { balance?: ManualBalanceDto
   const [name, setName] = useState(balance?.name ?? "");
   const [amount, setAmount] = useState(balance ? dollarsText(balance.amount) : "");
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, amount]);
 
   const save = () => {
     const title = name.trim();
@@ -53,7 +55,7 @@ export function SetAsideSheet({ balance, onClose }: { balance?: ManualBalanceDto
     ]);
 
   return (
-    <Sheet title={balance?.name ?? "Отложено"} onClose={onClose}>
+    <Sheet title={balance?.name ?? "Отложено"} onClose={onClose} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Field label="Сколько стоит сейчас, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       <Text style={styles.hint}>Цену обновляете сами, когда захотите. В лимит не входит.</Text>

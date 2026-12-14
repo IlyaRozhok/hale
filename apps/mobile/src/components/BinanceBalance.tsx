@@ -9,7 +9,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, type } = tokens;
 
@@ -22,6 +22,8 @@ export function BinanceSheet({ onClose }: { onClose: () => void }) {
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A new balance typed and not saved yet (ЯВ15): closing by hand asks first. A saved one empties the field.
+  const edited = useEdited([amount]);
   const current = balances.data?.find((b) => b.name === "Binance");
 
   const submit = () => {
@@ -45,7 +47,7 @@ export function BinanceSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Баланс Binance" onClose={onClose}>
+    <Sheet title="Баланс Binance" onClose={onClose} dirty={edited}>
       <LoadRetry text="Не получилось загрузить баланс." of={[balances]} />
       {balances.data && (
         <Text style={styles.text}>

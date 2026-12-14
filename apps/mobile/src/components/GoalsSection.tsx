@@ -13,7 +13,7 @@ import { Icon } from "./Icon";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { ProgressBar } from "./ProgressBar";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, space, touchMin, type } = tokens;
 
@@ -103,6 +103,8 @@ function OlderGoalForm({ goal, onClose }: { goal: GoalDto; onClose: () => void }
   const patch = usePatchGoal();
   const [amount, setAmount] = useState(String(goal.saved_cents / 100));
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([amount]);
   const remove = useRemoveGoal(goal, onClose, () => setMessage(SAVE_FAILED));
 
   const save = () => {
@@ -116,7 +118,7 @@ function OlderGoalForm({ goal, onClose }: { goal: GoalDto; onClose: () => void }
   };
 
   return (
-    <Sheet title={goal.name} onClose={onClose}>
+    <Sheet title={goal.name} onClose={onClose} dirty={edited}>
       <Field label="Накоплено, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       {message ? <ErrorText>{message}</ErrorText> : null}
       <PrimaryButton label="Сохранить цель" onPress={save} disabled={patch.isPending} />
@@ -146,6 +148,7 @@ function GoalEditForm({ goal, onClose }: { goal: GoalDto; onClose: () => void })
   // With a place the server knows nothing typed by hand, so the field starts empty when the place is taken off.
   const [saved, setSaved] = useState(goal.place ? "" : String(goal.saved_cents / 100));
   const [message, setMessage] = useState<string | null>(null);
+  const edited = useEdited([name, place, currency, target, saved]);
   const remove = useRemoveGoal(goal, onClose, () => setMessage(SAVE_FAILED));
 
   const choose = (p: GoalPlaceOption | null) => {
@@ -187,7 +190,7 @@ function GoalEditForm({ goal, onClose }: { goal: GoalDto; onClose: () => void })
   };
 
   return (
-    <Sheet title={goal.name} onClose={onClose}>
+    <Sheet title={goal.name} onClose={onClose} dirty={edited}>
       <Field label="Название цели" value={name} onChangeText={setName} maxLength={100} />
       <PlacePicker options={options} value={place} onChange={choose} />
       <Field label={`Сумма цели, ${mark(currency)}`} keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
@@ -241,6 +244,7 @@ function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () =>
   const [target, setTarget] = useState("");
   const [addingPlace, setAddingPlace] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const edited = useEdited([name, place, target]);
 
   const add = () => {
     const cents = parseBalance(target);
@@ -261,7 +265,7 @@ function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () =>
   };
 
   return (
-    <Sheet title="Новая цель" onClose={onClose}>
+    <Sheet title="Новая цель" onClose={onClose} dirty={edited}>
       <Field label="Название цели" value={name} onChangeText={setName} />
       {withPlaces ? <PlacePicker options={listed} value={place} onChange={choose} onOther={() => setAddingPlace(true)} /> : null}
       <Field label={`Сумма цели, ${mark(place?.currency ?? "USD")}`} keyboardType="decimal-pad" value={target} onChangeText={setTarget} />

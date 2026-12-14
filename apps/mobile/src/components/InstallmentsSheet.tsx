@@ -11,7 +11,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, type } = tokens;
 
@@ -49,6 +49,8 @@ function InstallmentForm({ group, onClose }: { group: InstallmentGroup | null; o
   const [remaining, setRemaining] = useState("");
   const [first, setFirst] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  // Anything changed since the form opened (ЯВ15): closing by hand asks first.
+  const edited = useEdited([name, amount, currency, remaining, first]);
   const failed = () => setMessage("Не удалось сохранить. Попробуйте ещё раз.");
 
   const save = () => {
@@ -66,7 +68,7 @@ function InstallmentForm({ group, onClose }: { group: InstallmentGroup | null; o
   };
 
   return (
-    <Sheet title={group ? group.name : "Новая рассрочка"} onClose={onClose}>
+    <Sheet title={group ? group.name : "Новая рассрочка"} onClose={onClose} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} />
       <Field label="Платёж в месяц" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <CurrencyChoice value={currency} onChange={setCurrency} />
