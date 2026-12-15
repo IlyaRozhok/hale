@@ -10,7 +10,7 @@ import { dayPhrase, type PhraseAction } from "../dayPhrase";
 import { CAPITAL_KEY, useCapital, useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
 import { BadCaseCard } from "../components/BadCaseCard";
-import { NewIncomeForm } from "../components/IncomesSheet";
+import { IncomeDateForm, NewIncomeForm } from "../components/IncomesSheet";
 import { LAYOUT } from "../components/layout";
 import { LimitCalendar } from "../components/LimitCalendar";
 import { LoansSheet } from "../components/LoansSheet";
@@ -102,6 +102,10 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  *
  * Before the first income (`notSetUp`, task ЯВ20) the screen is the header and `FirstLaunch` alone, whatever else the
  * answer holds; its button opens the form «Новый доход».
+ *
+ * With no income date (task ЯВ20б) «До дохода» — the tab, and the sheet of the capital screen's first row — holds a
+ * line about the date instead of the head and the chart; the line opens the income's form (`IncomeDateForm`), and in
+ * the sheet that form takes the sheet's place.
  */
 export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => new Date() }: Props) {
   const insets = useSafeAreaInsets();
@@ -157,6 +161,8 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Task ЯВ20: the form «Новый доход», opened from the first launch.
   const [addingIncome, setAddingIncome] = useState(false);
+  // Task ЯВ20б: the form of the income with no date, opened from the line in «До дохода».
+  const [datingIncome, setDatingIncome] = useState(false);
 
   const hide = (id: string, on: boolean) =>
     setAnswered((prev) => {
@@ -346,6 +352,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
             plan={plan}
             onOpenPace={() => setSheet("pace")}
             onPay={pay}
+            onAddIncomeDate={() => setDatingIncome(true)}
             entrance={panelEntrance}
           />
         )}
@@ -364,7 +371,20 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
       {sheet === "until" && capitalDay && (
         <Sheet title={UNTIL_TITLE} onClose={closeSheet}>
           {runway && (
-            <UntilIncomeCard runway={runway} pace={pace} daysLeft={state.daysLeft} today={data.date} plan={plan} onOpenPace={() => setSheet("pace")} onPay={payFromSheet} />
+            <UntilIncomeCard
+              runway={runway}
+              pace={pace}
+              daysLeft={state.daysLeft}
+              today={data.date}
+              plan={plan}
+              onOpenPace={() => setSheet("pace")}
+              onPay={payFromSheet}
+              // The income's form takes this sheet's place: two sheets are never open at once.
+              onAddIncomeDate={() => {
+                closeSheet();
+                setDatingIncome(true);
+              }}
+            />
           )}
           {/* The day's limit is here, not the screen's main figure: the row says what the arc said and opens what it opened. */}
           <LimitRow state={state} streak={data.streak ?? 0} onOpenCalendar={() => setSheet("calendar")} onOpenParts={limitParts ? () => setSheet("limit") : undefined} />
@@ -430,6 +450,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
       <BridgeSheet open={sheet === "bridge"} data={data} onClose={closeSheet} onDone={() => closeIfOpen("bridge")} />
       {questionsSheet}
       {paying && <PaymentPaidSheet payment={paying} today={data.date} onClose={() => setPaying(null)} />}
+      {datingIncome && <IncomeDateForm onClose={() => setDatingIncome(false)} />}
       {settings}
     </View>
   );

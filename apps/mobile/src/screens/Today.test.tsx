@@ -317,14 +317,12 @@ describe("Today, normal mode", () => {
       expect(screen.queryByTestId("payments-section")).toBeNull();
     });
 
-    it("no income date: no «Платежи» tab; the payment is still reached through its day on the graph", async () => {
+    it("no income date: no «Платежи» tab, and since ЯВ20б no chart either: the «До дохода» tab holds the line about the date", async () => {
       const runway = { ...todayFixture().runway!, incomeOn: null };
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
-      const chart = await screen.findByTestId("runway-chart");
+      expect(await screen.findByTestId("income-date-line")).toBeTruthy();
       expect(screen.queryByText("Платежи")).toBeNull();
-      await fireEvent(chart, "layout", { nativeEvent: { layout: { width: 400, height: 112 } } });
-      await fireEvent(chart, "responderGrant", { nativeEvent: { locationX: 320 } });
-      expect(screen.getByRole("button", { name: "Квартплата, 17\u00A0000\u00A0₴: отметить оплату" })).toBeTruthy();
+      expect(screen.queryByTestId("runway-chart", HIDDEN)).toBeNull();
     });
 
     it("the notes stand right under the panel, whatever tab is chosen (Н1б)", async () => {
@@ -1228,16 +1226,86 @@ describe("Today, «До дохода»: the reserve and the pace in one tab (А2
       expect(StyleSheet.flatten(screen.getByTestId("today-tabs").props.style).marginTop).toBe(26 - tokens.space.md);
     });
 
-    it("with no income date, the reserve for 30 days as before: the chart's own head, no figure line of ours", async () => {
-      const runway = { ...todayFixture().runway!, incomeOn: null };
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ runway })) }));
-      expect(await screen.findByText("Останется через 30 дней")).toBeTruthy();
-      expect(screen.getByText("13\u00A0280\u00A0₴")).toBeTruthy();
-      expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
-      expect(screen.queryByTestId("panel-figure")).toBeNull();
-      expect(screen.queryByText(/к доходу|не хват/)).toBeNull();
-      // Nothing under the chart either.
-      expect(screen.queryByText("7 ноя")).toBeNull();
+    describe("with no income date (ЯВ20б, the owner's Б1)", () => {
+      const LINE = "Добавьте, когда обычно приходит доход, — появится, сколько останется к доходу.";
+      /** An income «Без расписания»: the server knows no date for it. */
+      const undated = (over: Record<string, unknown> = {}) => ({
+        id: 3,
+        source: null,
+        amount: 4_000_000,
+        currency: "UAH",
+        window_start_day: 1,
+        window_end_day: 1,
+        name: "Основная работа",
+        schedule: "none" as const,
+        second_day: null,
+        pays_fop_tax: false,
+        crypto: false,
+        account: null,
+        ...over,
+      });
+      const noDate = () => todayFixture({ runway: { ...todayFixture().runway!, incomeOn: null } });
+
+      it("the tab stays, and the line takes the place of the head and the chart: no «на 30 дней», no figure, no chart", async () => {
+        await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => noDate()) }));
+        expect(await screen.findByRole("button", { name: LINE })).toBeTruthy();
+        expect(screen.getByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+        expect(screen.queryByText(/30 дней/, HIDDEN)).toBeNull();
+        expect(screen.queryByText("13\u00A0280\u00A0₴", HIDDEN)).toBeNull();
+        expect(screen.queryByTestId("panel-figure")).toBeNull();
+        expect(screen.queryByTestId("runway-chart", HIDDEN)).toBeNull();
+        expect(screen.queryByText(/к доходу,|не хват/)).toBeNull();
+        // The day's limit in the arc is as it was.
+        expect(screen.getByText("720\u00A0₴")).toBeTruthy();
+      });
+
+      it("with no income at all, the line opens the form «Новый доход»", async () => {
+        const api = fakeApi({ today: jest.fn(async () => noDate()), expectedIncomes: jest.fn(async () => []) });
+        await renderWith(<Today onOpenActivity={noop} />, api);
+        await fireEvent.press(await screen.findByRole("button", { name: LINE }));
+        expect(await screen.findByText("Новый доход")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Сохранить доход" })).toBeTruthy();
+      });
+
+      it("the line opens the form of the income with no schedule; once it is saved with a date, the usual figure and chart come back", async () => {
+        let dated = false;
+        const today = jest.fn(async () => (dated ? todayFixture() : noDate()));
+        const patchExpectedIncome = jest.fn(async () => {
+          dated = true;
+        });
+        const api = fakeApi({ today, patchExpectedIncome, expectedIncomes: jest.fn(async () => [undated()]) });
+        await renderWith(<Today onOpenActivity={noop} />, api);
+        await fireEvent.press(await screen.findByRole("button", { name: LINE }));
+        // The same form as in «План», named after the income, with «Без расписания» chosen.
+        expect(await screen.findByText("Основная работа")).toBeTruthy();
+        expect(screen.getByRole("radio", { name: "Без расписания", selected: true })).toBeTruthy();
+        await fireEvent.press(screen.getByRole("radio", { name: "Раз в месяц" }));
+        await fireEvent.changeText(screen.getByLabelText("С какого числа"), "5");
+        await fireEvent.changeText(screen.getByLabelText("По какое число"), "7");
+        await fireEvent.press(screen.getByRole("button", { name: "Сохранить доход" }));
+        await waitFor(() =>
+          expect(patchExpectedIncome).toHaveBeenCalledWith(3, expect.objectContaining({ schedule: "monthly", window_start_day: 5, window_end_day: 7 })),
+        );
+        expect(await screen.findByText("останется к доходу, 7 ноя")).toBeTruthy();
+        expect(screen.getByTestId("runway-chart")).toBeTruthy();
+        expect(screen.queryByText(LINE)).toBeNull();
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Сохранить доход" })).toBeNull());
+      });
+
+      it("of several incomes with no date, the first one with no schedule is opened", async () => {
+        const incomes = [undated({ id: 1, name: "Подработка", schedule: "monthly", window_start_day: 10, window_end_day: 12 }), undated({ id: 2, name: "Фриланс" }), undated({ id: 4, name: "Аренда" })];
+        await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => noDate()), expectedIncomes: jest.fn(async () => incomes) }));
+        await fireEvent.press(await screen.findByRole("button", { name: LINE }));
+        expect(await screen.findByText("Фриланс")).toBeTruthy();
+        expect(screen.queryByText("Подработка")).toBeNull();
+        expect(screen.queryByText("Аренда")).toBeNull();
+      });
+
+      it("with an income date the line is not there", async () => {
+        await renderWith(<Today onOpenActivity={noop} />, fakeApi());
+        expect(await screen.findByText("останется к доходу, 7 ноя")).toBeTruthy();
+        expect(screen.queryByText(LINE)).toBeNull();
+      });
     });
   });
 

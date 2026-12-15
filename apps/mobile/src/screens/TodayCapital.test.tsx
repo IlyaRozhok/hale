@@ -474,6 +474,65 @@ describe("«Обзор»: Today with the capital (К3)", () => {
     });
   });
 
+  describe("no income date (ЯВ20б, the owner's Б1)", () => {
+    const LINE = "Добавьте, когда обычно приходит доход, — появится, сколько останется к доходу.";
+    /** An income «Без расписания»: 5 000 ₴ on the card, the limit spread over 30 days, under zero on the 25th. */
+    const noDate = () =>
+      todayFixture({
+        state: { ...todayFixture().state, needsIncomeDate: true, free: 500_000, dailyLimit: 45_000, leftToday: 45_000 },
+        runway: { ...todayFixture().runway!, incomeOn: null, endOn: "2026-12-02", reserve: -850_000, zeroOn: "2026-11-25" },
+      });
+    const undated = {
+      id: 3,
+      source: null,
+      amount: 4_000_000,
+      currency: "UAH",
+      window_start_day: 1,
+      window_end_day: 1,
+      name: "Основная работа",
+      schedule: "none" as const,
+      second_day: null,
+      pays_fop_tax: false,
+      crypto: false,
+      account: null,
+    };
+
+    it("the screen is as it was; the row's sheet holds the line instead of the head and the chart, and the day's limit under it", async () => {
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => noDate()), capital: capitalOf(history()) }));
+      const row = await screen.findByTestId("capital-row-until");
+      const label = row.props.accessibilityLabel as string;
+      expect(screen.queryByText(LINE)).toBeNull();
+      await fireEvent.press(row);
+      const sheet = within(await screen.findByTestId("sheet-panel"));
+      expect(sheet.getByText("До дохода")).toBeTruthy();
+      expect(sheet.getByRole("button", { name: LINE })).toBeTruthy();
+      expect(sheet.queryByTestId("runway-chart", HIDDEN)).toBeNull();
+      expect(sheet.queryByTestId("panel-figure")).toBeNull();
+      expect(sheet.queryByText(/30 дней|Не хватит|Останется/, HIDDEN)).toBeNull();
+      expect(sheet.queryByText("8\u00A0500\u00A0₴", HIDDEN)).toBeNull();
+      expect(sheet.getByTestId("limit-row")).toHaveTextContent("Сегодня можно 450\u00A0₴, из 450\u00A0₴ на день");
+      // The line stands above the limit's row.
+      const order = drawnOrder();
+      expect(order.indexOf(LINE)).toBeLessThan(order.indexOf("limit-row"));
+      // The row on the screen itself did not change.
+      expect(screen.getByTestId("capital-row-until").props.accessibilityLabel).toBe(label);
+    });
+
+    it("the line closes the sheet and opens the income with no schedule; with no income at all, «Новый доход»", async () => {
+      for (const [incomes, title] of [[[undated], "Основная работа"], [[], "Новый доход"]] as const) {
+        const api = fakeApi({ today: jest.fn(async () => noDate()), capital: capitalOf(history()), expectedIncomes: jest.fn(async () => [...incomes]) });
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, api);
+        await fireEvent.press(await screen.findByTestId("capital-row-until"));
+        await fireEvent.press(await screen.findByRole("button", { name: LINE }));
+        expect(await screen.findByText(title)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Сохранить доход" })).toBeTruthy();
+        await waitFor(() => expect(screen.queryByTestId("limit-row")).toBeNull());
+        expect(screen.queryByText(LINE)).toBeNull();
+        await unmount();
+      }
+    });
+  });
+
   describe("the other rows' sheets", () => {
     it("«Свободно до дохода»: the figure with its caption, the chart, and the day's limit in the arc's own words, which leads to how it is counted", async () => {
       const parts: NonNullable<DailyStateDto["parts"]> = { own: 2_370_000, taxReserve: 170_000, obligationsDue: 1_700_000, goalDue: 0, borrowed: 0, free: 500_000, daysLeft: 5, share: 100_000, rule: "share", dailyLimit: 100_000 };
