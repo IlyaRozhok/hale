@@ -287,6 +287,9 @@ const NOTICE_MS = 5_000;
 /** What the floating line says when «Не показывать такое» did not reach the server (task ЯВ11). */
 const DISMISS_FAILED = "Не получилось скрыть. Попробуйте ещё раз.";
 
+/** The row of the payments that do not spend the limit, named by what is in its sum (the vocabulary, ЯВ26). */
+const OTHER_PAYMENTS = "Платежи, налоги и платежи по долгам";
+
 type MonthProps = {
   data: InsightsMonthDto;
   past: boolean;
@@ -376,9 +379,11 @@ function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onO
                 <ListRow
                   testID="other-payments-row"
                   icon="calendar"
-                  title="Платежи вне лимита"
+                  title={OTHER_PAYMENTS}
+                  // The vocabulary's words do not fit one line next to the amount: the title wraps (ЯВ26).
+                  titleLines={2}
                   amount={formatMoney(other)}
-                  accessibilityLabel={`Платежи вне лимита: ${formatMoney(other)}`}
+                  accessibilityLabel={`${OTHER_PAYMENTS}: ${formatMoney(other)}`}
                   first={wanted === null}
                   onPress={onOpenOther ? () => onOpenOther(from, data.through) : undefined}
                 />

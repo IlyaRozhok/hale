@@ -186,6 +186,11 @@ describe("sync_broken", () => {
     const [n] = dueNotifications(base({ syncedAt: "2026-11-10T07:00:00Z" }), kyiv("2026-11-11", "10:00"));
     expect(n!.body).toBe("Данные из monobank не обновлялись больше суток, последний раз 10 ноя. Цифры на экране могут отставать.");
   });
+  it("is titled by the vocabulary word, not «синхронизация»", () => {
+    const [n] = dueNotifications(base({ syncedAt: "2026-11-10T07:00:00Z" }), kyiv("2026-11-11", "10:00"));
+    expect(n!.title).toBe("Обновление из monobank");
+    expect(`${n!.title} ${n!.body}`.toLowerCase()).not.toContain("синхрониз");
+  });
   it("is silent within 24 hours or when never synced", () => {
     expect(keys(base({ syncedAt: "2026-11-10T09:00:00Z" }), "2026-11-11", "10:00")).toEqual([]);
     expect(keys(base({ syncedAt: null }), "2026-11-11", "10:00")).toEqual([]);
