@@ -3,7 +3,7 @@ import { Alert, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { BridgeStateDto, DailyStateDto } from "@hale/contracts";
 import { Today } from "./Today";
-import { allowMotion, passTime, watchMotion, calendarFixture, fakeApi, insightsFixture, loanFixture, loanHistoryFixture, makeClient, renderWith, todayFixture } from "../testing";
+import { allowMotion, passTime, watchMotion, calendarFixture, capitalDayFixture,fakeApi, insightsFixture, loanFixture, loanHistoryFixture, makeClient, renderWith, todayFixture } from "../testing";
 import { ApiError, NetworkError } from "../api/client";
 
 jest.mock("../metal", () => {
@@ -2824,5 +2824,86 @@ describe("Today, the tabs under the sum (Н1б)", () => {
     expect(screen.getByTestId("skeleton-periods")).toBeTruthy();
     expect(screen.queryByTestId("skeleton-tabs")).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
+  });
+});
+
+describe("Today, the first launch (ЯВ20)", () => {
+  const TITLE = "Сумма на день появится, когда вы добавите доход";
+  const NOTE = "Название, примерная сумма и когда он обычно приходит. Изменить можно в любой момент.";
+  /** A person who has never added an income: the bank has not been read, a payment is due today, a note is there. */
+  const fresh = () =>
+    todayFixture({
+      notSetUp: true,
+      syncStale: true,
+      syncedAt: null,
+      upcoming: [{ id: "1", name: "Квартплата", amount: 1700000, dueOn: "2026-11-02", kind: "obligation", currency: "UAH" }],
+      badCases: [{ id: "bridge_over_plan:1", text: "Минус на картах больше, чем в плане до дохода, на 100 ₴." }],
+    });
+  /** The capital is known: without the first launch the capital screen would stand here. */
+  const knownCapital = () => jest.fn(async () => ({ days: [capitalDayFixture("2026-11-02", 500_000)] }));
+
+  it("instead of the limit says the sum comes with an income, and shows nothing else: no sync line, chart, tabs, capital or notes", async () => {
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => fresh()), capital: knownCapital() }));
+    expect(await screen.findByText(TITLE)).toBeTruthy();
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Добавить доход" })).toBeTruthy();
+    await act(async () => undefined);
+    // The empty arc with its heading, as on the mockup, and no figure in it; VoiceOver hears the phrase instead.
+    expect(screen.getByText("Сегодня можно", HIDDEN)).toBeTruthy();
+    expect(screen.queryByText("Сегодня можно")).toBeNull();
+    expect(levelOf()).toBe("arc:none:0");
+    expect(screen.queryByText(/₴/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Сегодня можно/ })).toBeNull();
+    expect(screen.queryByText(/Банк ещё не обновлялся|Банк обновлялся/)).toBeNull();
+    expect(screen.queryByTestId("runway-chart")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByTestId("today-tabs")).toBeNull();
+    expect(screen.queryByTestId("day-phrase")).toBeNull();
+    expect(screen.queryByText(/Мои деньги/)).toBeNull();
+    expect(screen.queryByText(/Минус на картах/)).toBeNull();
+    // The header stays: settings are one touch away.
+    expect(screen.getByRole("button", { name: "Настройки" })).toBeTruthy();
+  });
+
+  it("«Добавить доход» opens the form «Новый доход»; once it is saved, «Сегодня» is the usual one", async () => {
+    let setUp = false;
+    const today = jest.fn(async () => (setUp ? todayFixture({ notSetUp: false }) : fresh()));
+    const createExpectedIncome = jest.fn(async () => {
+      setUp = true;
+    });
+    await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today, createExpectedIncome }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Добавить доход" }));
+    expect(await screen.findByText("Новый доход")).toBeTruthy();
+    // The form as it is in «План»: a name, an amount and how it comes.
+    expect(screen.getByLabelText("Название")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Без расписания" })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Название"), "Основная работа");
+    await fireEvent.changeText(screen.getByLabelText("Сумма"), "40000");
+    await fireEvent.changeText(screen.getByLabelText("С какого числа"), "5");
+    await fireEvent.changeText(screen.getByLabelText("По какое число"), "7");
+    await fireEvent.press(screen.getByRole("button", { name: "Сохранить доход" }));
+    await waitFor(() =>
+      expect(createExpectedIncome).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Основная работа", amount: 4_000_000, currency: "UAH", schedule: "monthly", window_start_day: 5, window_end_day: 7 }),
+      ),
+    );
+    expect(await screen.findByText("720 ₴")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Новый доход")).toBeNull());
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Добавить доход" })).toBeNull();
+    expect(await screen.findByRole("tab", { name: "До дохода", selected: true })).toBeTruthy();
+  });
+
+  it("a person who has added an income sees the usual «Сегодня», and so does a server that does not send the field", async () => {
+    const old = todayFixture();
+    delete old.notSetUp;
+    for (const day of [todayFixture({ notSetUp: false }), old]) {
+      const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => day) }));
+      expect(await screen.findByText("720 ₴")).toBeTruthy();
+      expect(screen.queryByText(TITLE)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Добавить доход" })).toBeNull();
+      expect(await screen.findByRole("tab", { name: "До дохода" })).toBeTruthy();
+      await unmount();
+    }
   });
 });
