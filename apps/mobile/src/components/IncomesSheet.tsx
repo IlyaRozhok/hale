@@ -11,7 +11,7 @@ import { DateField } from "./DateField";
 import { askDelete } from "./EntryRow";
 import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
-import { LoadRetry } from "./LoadRetry";
+import { LoadRetry, loadFailed } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
 import { Segmented } from "./Segmented";
 import { Sheet, useEdited } from "./Sheet";
@@ -86,6 +86,28 @@ export function NewIncomeForm({ onClose }: { onClose: () => void }) {
   const today = useToday();
   const items: OwnMoneyItemDto[] = [...(today.data?.accounts.items ?? []), ...(today.data?.accounts.setAside ?? [])];
   return <IncomeForm income={null} items={items} onClose={onClose} />;
+}
+
+/**
+ * The form of the income that has no date yet (task ЯВ20б: the line in «До дохода» of «Сегодня» opens it), the same
+ * form «План» opens for it. The income is the first one «Без расписания»; else the first one there is; with no income
+ * at all it is «Новый доход». Nothing is drawn while the list is on its way; a failed list says so in a sheet of its own.
+ */
+export function IncomeDateForm({ onClose }: { onClose: () => void }) {
+  const incomes = useExpectedIncomes();
+  const events = useIncomeEvents();
+  const today = useToday();
+  const items: OwnMoneyItemDto[] = [...(today.data?.accounts.items ?? []), ...(today.data?.accounts.setAside ?? [])];
+  if (!incomes.data) {
+    return loadFailed(incomes) ? (
+      <Sheet title="Доходы" onClose={onClose}>
+        <LoadRetry text="Не получилось загрузить доходы." of={[incomes]} />
+      </Sheet>
+    ) : null;
+  }
+  const income = incomes.data.find((i) => i.schedule === "none") ?? incomes.data[0] ?? null;
+  const next = income ? nextEvent(events.data ?? [], income.id) : undefined;
+  return <IncomeForm key={income?.id ?? "new"} income={income} items={items} nextId={next?.id} nextDate={next?.expected_on} onClose={onClose} />;
 }
 
 type FormProps = { income: ExpectedIncomeDto | null; nextId?: number; nextDate?: string; onClose: () => void };
