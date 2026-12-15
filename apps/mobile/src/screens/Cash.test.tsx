@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { Activity } from "./Activity";
 import { Plan } from "./Plan";
 import { Today } from "./Today";
 import { MainTabs } from "../MainTabs";
+import { CashSheet } from "../components/CashSheet";
 import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
 import { kyivDate } from "../format";
 import { ApiError } from "../api/client";
@@ -289,6 +290,83 @@ describe("the wallet in Plan", () => {
     expect(await screen.findByText("2\u00A0500\u00A0₴")).toBeTruthy();
     expect(screen.queryByText("в том числе наличные")).toBeNull();
   });
+});
+
+describe("the «Наличные» sheet is not closed silently (ЯВ15б)", () => {
+  type Wallet = { started: boolean; start: string | null; balance: number };
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+  });
+  afterEach(() => alert.mockRestore());
+  const answer = (label: string) =>
+    act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === label)!.onPress?.());
+  // Closing slides out for 200 ms before it calls onClose: wait past it before saying it did not close.
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  /** The server's answer, held until the test gives it: a mock that answers at once never shows the saving. */
+  const held = () => {
+    let give!: (w: Wallet) => void;
+    const promise = new Promise<Wallet>((resolve) => {
+      give = resolve;
+    });
+    return { promise, give };
+  };
+  const close = () => fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+  const open = async (api: ReturnType<typeof fakeApi>) => {
+    const onClose = jest.fn();
+    await renderWith(<CashSheet onClose={onClose} />, api);
+    await screen.findByLabelText("Наличных сейчас");
+    return onClose;
+  };
+
+  for (const [name, wallet, button] of [
+    ["the count", started, "Сохранить"],
+    ["the start", notStarted, "Начать учёт"],
+  ] as const) {
+    describe(name, () => {
+      it("untouched, closes at once", async () => {
+        const onClose = await open(fakeApi(wallet()));
+        await close();
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(alert).not.toHaveBeenCalled();
+      });
+
+      it("with an amount typed, asks first; «Остаться» keeps it, «Закрыть» drops it", async () => {
+        const onClose = await open(fakeApi(wallet()));
+        await fireEvent.changeText(screen.getByLabelText("Наличных сейчас"), "2000");
+        await close();
+        expect(alert).toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+        await answer("Остаться");
+        await outlast();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByLabelText("Наличных сейчас").props.value).toBe("2000");
+        await close();
+        expect(alert).toHaveBeenCalledTimes(2);
+        await answer("Закрыть");
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      });
+
+      it("while saving, does not close; saved, closes without asking", async () => {
+        const api = fakeApi(wallet());
+        const saving = held();
+        (name === "the count" ? api.countCash : api.startCash).mockReturnValueOnce(saving.promise);
+        const onClose = await open(api);
+        await fireEvent.changeText(screen.getByLabelText("Наличных сейчас"), "2000");
+        await fireEvent.press(screen.getByRole("button", { name: button }));
+        await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" }).props.accessibilityState).toMatchObject({ disabled: true }));
+        await close();
+        await outlast();
+        expect(onClose).not.toHaveBeenCalled();
+        api.cash.mockResolvedValue({ started: true, start: "2026-11-01", balance: 200_000 });
+        await act(async () => saving.give({ started: true, start: "2026-11-01", balance: 200_000 }));
+        expect(await screen.findByText("Наличных записано 2 000 ₴, учёт с 1 ноя")).toBeTruthy();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" }).props.accessibilityState).toMatchObject({ disabled: false }));
+        await close();
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(alert).not.toHaveBeenCalled();
+      });
+    });
+  }
 });
 
 describe("an operation entered by hand, in Activity", () => {

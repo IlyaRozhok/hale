@@ -8,16 +8,23 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { LoadRetry } from "./LoadRetry";
 import { PrimaryButton } from "./PrimaryButton";
-import { Sheet } from "./Sheet";
+import { Sheet, useEdited } from "./Sheet";
 
 const { color, type } = tokens;
 
-/** The wallet: what is recorded, and a count («Сохранить») to match it to the pocket. */
+/**
+ * The wallet: what is recorded, and a count («Сохранить») to match it to the pocket. An amount typed, for the count
+ * or for the start, is not dropped without a question, and the sheet waits while either is saving (ЯВ15б).
+ */
 export function CashSheet({ onClose }: { onClose: () => void }) {
   const cash = useCash();
   const count = useCountCash();
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startTyped, setStartTyped] = useState(false);
+  // A saved count empties the field, so the sheet closes without asking again.
+  const counting = useEdited([amount]);
   const w = cash.data;
 
   const counted = parseBalance(amount);
@@ -39,8 +46,8 @@ export function CashSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Наличные" onClose={onClose}>
-      {w && !w.started && <CashStartForm />}
+    <Sheet title="Наличные" onClose={onClose} busy={count.isPending || starting} dirty={counting || startTyped}>
+      {w && !w.started && <CashStartForm onBusy={setStarting} onDirty={setStartTyped} />}
       {w?.started && (
         <>
           <Text style={styles.text}>{`Наличных записано ${formatMoney(w.balance)}, учёт с ${shortDate(w.start!)}`}</Text>
