@@ -115,7 +115,7 @@ export function dueNotifications(state: NotifyState, now: Date): Notification[] 
         ordinary.push({
           key: `sync_broken:${kyivDate(at)}`,
           kind: "sync_broken",
-          title: "Синхронизация с monobank",
+          title: "Обновление из monobank",
           body: `Данные из monobank не обновлялись больше суток, последний раз ${shortDate(kyivDate(at), date)}. Цифры на экране могут отставать.`,
         });
       }
