@@ -152,7 +152,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       expect(screen.getByLabelText("Вопросов нет")).toBeTruthy();
       expect(screen.queryByText(/Демо/)).toBeNull();
       const order = drawnOrder();
-      expect(order.indexOf("wordmark")).toBeLessThan(order.indexOf("icon-user"));
+      expect(order.indexOf("wordmark")).toBeLessThan(order.indexOf("icon-settings"));
     });
 
     it("the line is drawn once the width is known: one stretch through the month's days, the dot on the last", async () => {
