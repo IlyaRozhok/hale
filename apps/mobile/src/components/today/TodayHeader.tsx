@@ -21,8 +21,8 @@ export function Wordmark() {
 }
 
 /**
- * The header of «Обзор»: the wordmark at the left; the bell with the open questions and the profile button at the
- * right. It shows no date (task Н1а: the phone shows it); the row stays as tall as its buttons.
+ * The header of «Обзор»: the wordmark at the left; the bell with the open questions and the settings button (a gear)
+ * at the right. It shows no date (task Н1а: the phone shows it); the row stays as tall as its buttons.
  *
  * Contract: `questions` is the number of questions still waiting (answers hidden while their call runs are already
  * left out by the screen). With none the bell keeps its place but is not a button (task Я9). The header owns no state:
@@ -54,27 +54,33 @@ export function TodayHeader({
             <Icon name="bell" color={color.fg.muted} size={20} />
           </View>
         )}
-        <ProfileButton onPress={onOpenSettings} />
+        <SettingsButton onPress={onOpenSettings} />
       </View>
     </View>
   );
 }
 
-/** The header when the data did not load: only the profile button, so settings and «Выйти» stay reachable. */
+/**
+ * The header when the data did not load: only the settings button, so settings and «Выйти» stay reachable. The export
+ * keeps its old «profile» name so the screen that uses it does not change.
+ */
 export function TodayHeaderProfileOnly({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <View style={styles.header}>
       <Wordmark />
-      <ProfileButton onPress={onOpenSettings} />
+      <SettingsButton onPress={onOpenSettings} />
     </View>
   );
 }
 
-/** Task ЯМ7 (the owner's «Все А»): settings open from the profile button in the header, not from «План». */
-function ProfileButton({ onPress }: { onPress: () => void }) {
+/**
+ * Task ЯМ7 (the owner's «Все А»): settings open from this button in the header, not from «План». Task ЯВ25 (the owner's
+ * variant А): it draws a gear, not a person, so it does not promise a profile; its VoiceOver name stays «Настройки».
+ */
+function SettingsButton({ onPress }: { onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Настройки" onPress={onPress} style={styles.profile}>
-      <Icon name="user" color={color.fg.muted} size={20} />
+      <Icon name="settings" color={color.fg.muted} size={20} />
     </Pressable>
   );
 }
