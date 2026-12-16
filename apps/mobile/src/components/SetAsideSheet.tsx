@@ -55,7 +55,7 @@ export function SetAsideSheet({ balance, onClose }: { balance?: ManualBalanceDto
     ]);
 
   return (
-    <Sheet title={balance?.name ?? "Отложено"} onClose={onClose} dirty={edited}>
+    <Sheet title={balance?.name ?? "Отложено"} onClose={onClose} busy={create.isPending || patch.isPending || remove.isPending} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Field label="Сколько стоит сейчас, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       <Text style={styles.hint}>Цену обновляете сами, когда захотите. В лимит не входит.</Text>

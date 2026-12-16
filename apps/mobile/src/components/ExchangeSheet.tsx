@@ -103,7 +103,7 @@ export function ExchangeSheet({ tx, onClose, onSaved }: Props) {
 
   const name = tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
   return (
-    <Sheet title="Что получили взамен?" subtitle={GIVEN.replace("{amount}", exchangeGiven(tx)).replace("{name}", name)} onClose={onClose} dirty={edited}>
+    <Sheet title="Что получили взамен?" subtitle={GIVEN.replace("{amount}", exchangeGiven(tx)).replace("{name}", name)} onClose={onClose} busy={busy} dirty={edited}>
       {deleted && <Text style={styles.note}>{DELETED.replace("{name}", kept.name)}</Text>}
       {nowhere && <Text style={styles.text}>{NOWHERE}</Text>}
       {anywhere && (

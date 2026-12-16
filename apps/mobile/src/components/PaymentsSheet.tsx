@@ -117,7 +117,7 @@ function PaymentForm({ editing, onClose }: { editing: Editing; onClose: () => vo
   };
 
   return (
-    <Sheet title={row ? row.name : "Новый платёж"} onClose={onClose} dirty={edited}>
+    <Sheet title={row ? row.name : "Новый платёж"} onClose={onClose} busy={busy || removeMonthly.isPending || removeOnce.isPending} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} />
       <Field label="Сумма" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <CurrencyChoice value={currency} onChange={setCurrency} />
