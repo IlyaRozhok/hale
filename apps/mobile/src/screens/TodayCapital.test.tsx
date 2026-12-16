@@ -560,7 +560,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       expect(row).toHaveTextContent("Сегодня можно 720\u00A0₴, из 1\u00A0000\u00A0₴ на день");
       expect(row.props.accessibilityHint).toBe("Открывает календарь. Серия: 3 дня в лимите");
       await fireEvent.press(row);
-      expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+      expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
       await view.unmount();
 
       // A day with no limit: why there is none and what was spent, as the arc said; the calendar is one touch away.
@@ -573,7 +573,7 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       expect(within(none).getByText("Потрачено 250\u00A0₴")).toBeTruthy();
       expect(none.props.accessibilityHint).toBe("Открывает календарь");
       await fireEvent.press(none);
-      expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+      expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
     });
 
     it("«Потрачено в этом месяце»: the month's section, which leads to «Итоги»", async () => {

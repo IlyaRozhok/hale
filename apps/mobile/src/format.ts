@@ -317,6 +317,25 @@ export function monthGrid(year: number, month: number): (string | null)[] {
   ];
 }
 
+/**
+ * Whole weeks of dates for a calendar, Monday first, the last week holding today (task Н4):
+ * at the start of a month the days just lived are in the month before.
+ */
+export function lastWeeks(today: string, weeks: number): string[] {
+  const monday = shiftDate(today, -((new Date(toUtc(today)).getUTCDay() + 6) % 7));
+  const first = shiftDate(monday, -7 * (weeks - 1));
+  return Array.from({ length: weeks * 7 }, (_, i) => shiftDate(first, i));
+}
+
+/** The months from one "2026-11" to another: «Ноябрь 2026», «Ноябрь – декабрь 2026», «Декабрь 2026 – январь 2027». */
+export function monthSpanTitle(from: string, to: string): string {
+  const [fy, fm] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
+  const [ty, tm] = [Number(to.slice(0, 4)), Number(to.slice(5, 7))];
+  if (from === to) return monthTitle(fy, fm);
+  const last = (MONTH_NAMES[tm - 1] ?? "").toLowerCase();
+  return fy === ty ? `${MONTH_NAMES[fm - 1]} – ${last} ${ty}` : `${MONTH_NAMES[fm - 1]} ${fy} – ${last} ${ty}`;
+}
+
 /** "дня" and so on, in the form that follows the number n. */
 function daysWord(n: number): string {
   const tens = n % 100;

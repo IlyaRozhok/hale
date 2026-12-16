@@ -651,7 +651,7 @@ describe("Today, normal mode", () => {
       await screen.findByText("Сегодня можно");
       expect(screen.queryAllByTestId(/^week-day-/)).toHaveLength(0);
       await openCalendar();
-      expect(await screen.findByText(/Ноябрь 2026/)).toBeTruthy();
+      expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
     });
   });
 
@@ -756,7 +756,8 @@ describe("Today, normal mode", () => {
       const api = fakeApi({ today: jest.fn(async () => todayFixture({ date: "2026-11-05", streak: 2 })), ...november(), ...over });
       await renderWith(<Today onOpenActivity={noop} />, api);
       await openCalendar();
-      await screen.findByText("Ноябрь 2026");
+      // Н4: it opens on the last five weeks, 5 October – 8 November.
+      await screen.findByText("Октябрь – ноябрь 2026");
       await screen.findByRole("button", { name: /^1 ноября/ });
       return api;
     };
@@ -906,17 +907,90 @@ describe("Today, normal mode", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Операции дня" }));
       expect(onOpenActivity).toHaveBeenCalledTimes(1);
       expect(onOpenActivity).toHaveBeenCalledWith("2026-11-02");
-      await waitFor(() => expect(screen.queryByText("Ноябрь 2026")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Октябрь – ноябрь 2026")).toBeNull());
     });
 
-    it("walks to the previous month and does not go past the current one", async () => {
+    it("walks back by whole months from the five weeks, and forward no further than the five weeks", async () => {
       const api = await openIt();
       expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
       expect(await screen.findByText("Октябрь 2026")).toBeTruthy();
       await waitFor(() => expect(api.calendar).toHaveBeenCalledWith("2026-10"));
+      await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+      expect(await screen.findByText("Сентябрь 2026")).toBeTruthy();
+      await waitFor(() => expect(api.calendar).toHaveBeenCalledWith("2026-09"));
       await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
-      expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+      expect(await screen.findByText("Октябрь 2026")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+      expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(true);
+    });
+
+    describe("at the start of a month (Н4)", () => {
+      // 2 December 2026, a Wednesday: the five weeks are 2 November – 6 December.
+      const days = (month: string) =>
+        month === "2026-11"
+          ? Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, limit: 100_000, spent: 50_000, status: "within" as const }))
+          : month === "2026-12"
+            ? [
+                { date: "2026-12-01", limit: 100_000, spent: 50_000, status: "within" as const },
+                { date: "2026-12-02", limit: 100_000, spent: 0, status: "today" as const },
+              ]
+            : [];
+      const december = () => jest.fn(async (month: string) => calendarFixture({ month, today: "2026-12-02", streak: 31, days: days(month) }));
+      const open = async (calendar = december()) => {
+        const api = fakeApi({ today: jest.fn(async () => todayFixture({ date: "2026-12-02", streak: 31 })), calendar });
+        await renderWith(<Today onOpenActivity={noop} />, api);
+        await openCalendar();
+        return api;
+      };
+
+      it("on the 2nd the calendar shows the days of the month before, not a month of empty days", async () => {
+        const api = await open();
+        expect(await screen.findByText("Ноябрь – декабрь 2026")).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "25 ноября: в лимите" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "2 ноября: в лимите" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "1 декабря: в лимите" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "2 декабря: сегодня" })).toBeTruthy();
+        expect(StyleSheet.flatten(dot("2026-11-25")!.props.style).backgroundColor).toBe(tokens.color.calendar.within);
+        // Before the five weeks nothing is drawn, after today the days are quiet numbers without a button.
+        expect(screen.queryByRole("button", { name: /^1 ноября/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /^3 декабря/ })).toBeNull();
+        expect(screen.getAllByRole("button", { name: /^\d+ (ноября|декабря):/ })).toHaveLength(31);
+        expect(api.calendar).toHaveBeenCalledWith("2026-11");
+        expect(api.calendar).toHaveBeenCalledWith("2026-12");
+        expect(screen.getByText("Серия: 31 день в лимите")).toBeTruthy();
+      });
+
+      it("a day of the month before is picked like any other", async () => {
+        await open();
+        await fireEvent.press(await screen.findByRole("button", { name: "25 ноября: в лимите" }));
+        expect(screen.getByText("25 ноя: потрачено 500\u00A0₴ из 1\u00A0000\u00A0₴")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Операции дня" })).toBeTruthy();
+      });
+
+      it("«‹» opens the whole month before, and «›» comes back to the five weeks", async () => {
+        await open();
+        await screen.findByRole("button", { name: "25 ноября: в лимите" });
+        await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+        expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "1 ноября: в лимите" })).toBeTruthy();
+        await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+        expect(await screen.findByText("Ноябрь – декабрь 2026")).toBeTruthy();
+      });
+
+      it("offers a retry when one of the two months does not load, and asks for it again", async () => {
+        const good = december();
+        const calendar = jest.fn(async (month: string) => {
+          if (month === "2026-11") throw new NetworkError();
+          return good(month);
+        });
+        await open(calendar);
+        expect(await screen.findByText("Не получилось загрузить месяц.", {}, { timeout: 4000 })).toBeTruthy();
+        calendar.mockImplementation(good);
+        await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+        expect(await screen.findByRole("button", { name: "25 ноября: в лимите" })).toBeTruthy();
+      });
     });
 
     it("offers a retry when the month does not load", async () => {
@@ -2139,7 +2213,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     return fakeApi({ today: jest.fn(async () => ({ ...fixture, state: { ...fixture.state, ...over } })) });
   };
   const calendarButton = () => screen.getByRole("button", { name: /^Сегодня можно/ });
-  const calendarOpen = () => screen.queryByText("Ноябрь 2026") !== null;
+  const calendarOpen = () => screen.queryByText("Октябрь – ноябрь 2026") !== null;
 
   it("stands on the screen itself: nothing around it has a fill, a corner or glass", async () => {
     await renderWith(<Today onOpenActivity={noop} />, fakeApi());
@@ -2169,7 +2243,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     expect(within(calendarButton()).getByText("Сегодня можно")).toBeTruthy();
     expect(calendarOpen()).toBe(false);
     await fireEvent.press(screen.getByText("720\u00A0₴"));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
   });
 
   it("the whole arc opens the calendar, and the arc itself is inside the button", async () => {
@@ -2177,7 +2251,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     await screen.findByText("Сегодня можно");
     expect(within(calendarButton()).getByTestId("limit-visual", HIDDEN)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("limit-dial", HIDDEN));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
   });
 
   it("the button is far larger than a touch target of 44 pt, and nothing is written under the amount", async () => {
@@ -2205,7 +2279,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     expect(within(calendarButton()).getByText(line)).toBeTruthy();
     expect(calendarOpen()).toBe(false);
     await fireEvent.press(screen.getByText(line));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
   });
 
   it("with no limit the note under the arc still opens the calendar; the arc is its track alone", async () => {
@@ -2219,7 +2293,7 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
     expect(within(calendarButton()).getByText("0\u00A0₴")).toBeTruthy();
     expect(calendarOpen()).toBe(false);
     await fireEvent.press(note);
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
   });
 
   describe("the order of the screen", () => {
@@ -2432,7 +2506,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
   /** The limit section: the arc with the sum in it, one button (Н1а). */
   const sum = () => screen.getByRole("button", { name: /^Сегодня можно/ });
   const sheetOpen = () => screen.queryByText("Как посчитан лимит") !== null;
-  const calendarOpen = () => screen.queryByText("Ноябрь 2026") !== null;
+  const calendarOpen = () => screen.queryByText("Октябрь – ноябрь 2026") !== null;
 
   it("touching the sum opens the sheet; neither «Как посчитано» nor what was spent is written on the screen (Н1а)", async () => {
     await renderWith(<Today onOpenActivity={noop} />, withState({ parts }));
@@ -2476,7 +2550,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     const link = screen.getByRole("button", { name: "Серия: 5 дней в лимите" });
     expect(link.props.accessibilityHint).toBe("Открывает календарь");
     await fireEvent.press(link);
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
     await waitFor(() => expect(sheetOpen()).toBe(false));
     // The calendar closes as before, back to the screen.
     await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
@@ -2489,7 +2563,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     await fireEvent.press(await screen.findByText("720\u00A0₴"));
     await screen.findByText("Как посчитан лимит");
     await fireEvent.press(screen.getByRole("button", { name: "Календарь лимитов" }));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
   });
 
   it("an older server sends no parts: no sheet, and the sum opens the calendar, so it stays reachable (Н1а)", async () => {
@@ -2498,7 +2572,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     expect(screen.queryByText("Как посчитано")).toBeNull();
     expect(sum().props.accessibilityHint).toBe("Открывает календарь");
     await fireEvent.press(screen.getByText("720\u00A0₴"));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
     expect(sheetOpen()).toBe(false);
   });
 
@@ -2508,7 +2582,7 @@ describe("Today, the sheet «Как посчитан лимит» (ЧЛ4)", () =
     expect(screen.queryByText("Как посчитано")).toBeNull();
     expect(sum().props.accessibilityHint).toBe("Открывает календарь");
     await fireEvent.press(screen.getByText("0\u00A0₴"));
-    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
     expect(sheetOpen()).toBe(false);
   });
 

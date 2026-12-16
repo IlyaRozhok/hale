@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CalendarDayDto } from "@hale/contracts";
 import { useCalendar } from "../api/queries";
-import { dayMonthLong, formatMoney, monthGrid, monthTitle, shortDate, streakLabel } from "../format";
+import { dayMonthLong, formatMoney, lastWeeks, monthGrid, monthSpanTitle, monthTitle, shortDate, streakLabel } from "../format";
 import { RetryBlock } from "./LoadRetry";
 import { Sheet } from "./Sheet";
 
@@ -48,6 +48,9 @@ const figures = (d: CalendarDayDto, name: string) =>
     ? `${name}: потрачено ${formatMoney(d.spent)}. В этот день изменился лимит, день без оценки.`
     : `${name}: потрачено ${formatMoney(d.spent)}${d.limit !== null && d.limit > 0 ? ` из ${formatMoney(d.limit)}` : ", лимита не было"}`;
 
+/** How many whole weeks the calendar opens on (task Н4). */
+const WEEKS = 5;
+
 /** "2026-11" and a number of months later. */
 function shiftMonth(month: string, by: number): string {
   const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1));
@@ -62,29 +65,52 @@ type Props = {
   onOpenDay: (date: string) => void;
 };
 
-/** A month of days, each with a dot for how it went against the limit, and the current streak. */
+/**
+ * Days, each with a dot for how it went against the limit, and the current streak.
+ * It opens on the last five weeks, today in the last row, so the start of a month is not a month of empty days (task Н4);
+ * «‹» goes back by whole months, and «›» from the month before the current one comes back to the five weeks.
+ */
 export function LimitCalendar({ today, streak, onClose, onOpenDay }: Props) {
   const thisMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(thisMonth);
+  /** The whole month looked at, or null for the last five weeks. */
+  const [month, setMonth] = useState<string | null>(null);
   const [picked, setPicked] = useState<CalendarDayDto | null>(null);
-  const calendar = useCalendar(month);
-  const byDate = new Map((calendar.data?.month === month ? calendar.data.days : []).map((d) => [d.date, d]));
-  const grid = monthGrid(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
-  const streakNow = calendar.data?.streak ?? streak;
-  const go = (by: number) => {
+  const weeks = lastWeeks(today, WEEKS);
+  // The server gives one month at a time: the five weeks need the month they start in and the current one.
+  // Days after today need nothing, so a month that starts after today is not asked for.
+  const start = weeks[0] ?? today;
+  const end = weeks[weeks.length - 1] ?? today;
+  const firstMonth = month ?? start.slice(0, 7);
+  const lastMonth = month ?? thisMonth;
+  const two = firstMonth !== lastMonth;
+  const first = useCalendar(firstMonth);
+  const second = useCalendar(lastMonth, two);
+  const calendars = two ? [{ query: first, month: firstMonth }, { query: second, month: lastMonth }] : [{ query: first, month: firstMonth }];
+  const byDate = new Map(calendars.flatMap(({ query, month: m }) => (query.data && query.data.month === m ? query.data.days : [])).map((d) => [d.date, d]));
+  const grid = month ? monthGrid(Number(month.slice(0, 4)), Number(month.slice(5, 7))) : weeks;
+  const title = month ? monthTitle(Number(month.slice(0, 4)), Number(month.slice(5, 7))) : monthSpanTitle(start.slice(0, 7), end.slice(0, 7));
+  const streakNow = (two ? second : first).data?.streak ?? streak;
+  const failed = calendars.some(({ query }) => query.isError && !query.data);
+  const back = () => {
     setPicked(null);
-    setMonth(shiftMonth(month, by));
+    setMonth(shiftMonth(month ?? thisMonth, -1));
+  };
+  const forward = () => {
+    if (!month) return;
+    setPicked(null);
+    const next = shiftMonth(month, 1);
+    setMonth(next >= thisMonth ? null : next);
   };
 
   return (
     <Sheet title="Календарь лимитов" subtitle={streakNow > 0 ? streakLabel(streakNow) : undefined} onClose={onClose}>
       <View style={styles.head}>
-        <Arrow label="Предыдущий месяц" text="‹" onPress={() => go(-1)} />
-        <Text style={styles.title}>{monthTitle(Number(month.slice(0, 4)), Number(month.slice(5, 7)))}</Text>
-        <Arrow label="Следующий месяц" text="›" disabled={month >= thisMonth} onPress={() => go(1)} />
+        <Arrow label="Предыдущий месяц" text="‹" onPress={back} />
+        <Text style={styles.title}>{title}</Text>
+        <Arrow label="Следующий месяц" text="›" disabled={!month} onPress={forward} />
       </View>
-      {calendar.isError && !calendar.data ? (
-        <RetryBlock main text="Не получилось загрузить месяц." onRetry={() => void calendar.refetch()} />
+      {failed ? (
+        <RetryBlock main text="Не получилось загрузить месяц." onRetry={() => calendars.forEach(({ query }) => void query.refetch())} />
       ) : (
         <>
           <View style={styles.row}>

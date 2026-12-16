@@ -437,6 +437,35 @@ describe("lastDays", () => {
   });
 });
 
+describe("lastWeeks, monthSpanTitle (Н4: the calendar opens on the last five weeks)", () => {
+  it("lays five whole weeks from Monday, the last one holding today", async () => {
+    const { lastWeeks } = await import("./format");
+    // 2 December 2026 is a Wednesday: the last row is 30 November – 6 December.
+    const grid = lastWeeks("2026-12-02", 5);
+    expect(grid).toHaveLength(35);
+    expect(grid[0]).toBe("2026-11-02");
+    expect(grid.slice(28)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
+    expect(new Set(grid).size).toBe(35);
+  });
+
+  it("on a Monday or a Sunday today is still in the last row", async () => {
+    const { lastWeeks } = await import("./format");
+    expect(lastWeeks("2026-11-02", 5).slice(28, 29)).toEqual(["2026-11-02"]);
+    expect(lastWeeks("2026-11-02", 5)[0]).toBe("2026-10-05");
+    expect(lastWeeks("2026-11-08", 5)[34]).toBe("2026-11-08");
+    // across a year end and a short February
+    expect(lastWeeks("2027-01-03", 5)[0]).toBe("2026-11-30");
+    expect(lastWeeks("2027-03-01", 5)[0]).toBe("2027-02-01");
+  });
+
+  it("names the months a stretch of days spans, with the year once when it is one", async () => {
+    const { monthSpanTitle } = await import("./format");
+    expect(monthSpanTitle("2026-11", "2026-11")).toBe("Ноябрь 2026");
+    expect(monthSpanTitle("2026-11", "2026-12")).toBe("Ноябрь – декабрь 2026");
+    expect(monthSpanTitle("2026-12", "2027-01")).toBe("Декабрь 2026 – январь 2027");
+  });
+});
+
 describe("periodLabel", () => {
   it("names a day, a span within a month, and a span across months", async () => {
     const { periodLabel } = await import("./format");
