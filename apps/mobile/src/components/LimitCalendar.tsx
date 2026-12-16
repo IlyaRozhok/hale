@@ -76,38 +76,50 @@ export function LimitCalendar({ today, streak, onClose, onOpenDay }: Props) {
   const [month, setMonth] = useState<string | null>(null);
   const [picked, setPicked] = useState<CalendarDayDto | null>(null);
   const weeks = lastWeeks(today, WEEKS);
-  // The server gives one month at a time: the five weeks need the month they start in and the current one.
-  // Days after today need nothing, so a month that starts after today is not asked for.
   const start = weeks[0] ?? today;
   const end = weeks[weeks.length - 1] ?? today;
+  // The server gives one month at a time: the five weeks need every month from the one they start in to the current one.
+  // That is two months, or three on the first days of a month (1 January: 30 November – 3 January).
+  // Days after today need nothing, so a month that starts after today is not asked for.
   const firstMonth = month ?? start.slice(0, 7);
   const lastMonth = month ?? thisMonth;
+  const middleMonth = shiftMonth(firstMonth, 1);
   const two = firstMonth !== lastMonth;
+  const three = two && middleMonth < lastMonth;
+  // Three calls always, so the hooks keep their order; the ones not needed are off.
   const first = useCalendar(firstMonth);
-  const second = useCalendar(lastMonth, two);
-  const calendars = two ? [{ query: first, month: firstMonth }, { query: second, month: lastMonth }] : [{ query: first, month: firstMonth }];
+  const middle = useCalendar(three ? middleMonth : firstMonth, three);
+  const last = useCalendar(lastMonth, two);
+  const calendars = [
+    { query: first, month: firstMonth },
+    ...(three ? [{ query: middle, month: middleMonth }] : []),
+    ...(two ? [{ query: last, month: lastMonth }] : []),
+  ];
   const byDate = new Map(calendars.flatMap(({ query, month: m }) => (query.data && query.data.month === m ? query.data.days : [])).map((d) => [d.date, d]));
   const grid = month ? monthGrid(Number(month.slice(0, 4)), Number(month.slice(5, 7))) : weeks;
   const title = month ? monthTitle(Number(month.slice(0, 4)), Number(month.slice(5, 7))) : monthSpanTitle(start.slice(0, 7), end.slice(0, 7));
-  const streakNow = (two ? second : first).data?.streak ?? streak;
+  const streakNow = (two ? last : first).data?.streak ?? streak;
   const failed = calendars.some(({ query }) => query.isError && !query.data);
   const back = () => {
     setPicked(null);
     setMonth(shiftMonth(month ?? thisMonth, -1));
   };
+  /** From the month before the current one «›» comes back to the five weeks, not to a month. */
+  const toWeeks = month !== null && shiftMonth(month, 1) >= thisMonth;
   const forward = () => {
     if (!month) return;
     setPicked(null);
-    const next = shiftMonth(month, 1);
-    setMonth(next >= thisMonth ? null : next);
+    setMonth(toWeeks ? null : shiftMonth(month, 1));
   };
 
   return (
     <Sheet title="Календарь лимитов" subtitle={streakNow > 0 ? streakLabel(streakNow) : undefined} onClose={onClose}>
       <View style={styles.head}>
         <Arrow label="Предыдущий месяц" text="‹" onPress={back} />
-        <Text style={styles.title}>{title}</Text>
-        <Arrow label="Следующий месяц" text="›" disabled={!month} onPress={forward} />
+        <Text style={[styles.title, styles.span]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          {title}
+        </Text>
+        <Arrow label={toWeeks ? "Последние пять недель" : "Следующий месяц"} text="›" disabled={!month} onPress={forward} />
       </View>
       {failed ? (
         <RetryBlock main text="Не получилось загрузить месяц." onRetry={() => calendars.forEach(({ query }) => void query.refetch())} />
@@ -182,6 +194,7 @@ function Arrow({ label, text, disabled = false, onPress }: { label: string; text
 const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { ...type.label, color: color.fg.default },
+  span: { flex: 1, textAlign: "center" },
   off: { opacity: 0.3 },
   arrow: { minWidth: touchMin, minHeight: touchMin, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", flexWrap: "wrap" },

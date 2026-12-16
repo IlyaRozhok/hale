@@ -921,7 +921,7 @@ describe("Today, normal mode", () => {
       await waitFor(() => expect(api.calendar).toHaveBeenCalledWith("2026-09"));
       await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
       expect(await screen.findByText("Октябрь 2026")).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Последние пять недель" }));
       expect(await screen.findByText("Октябрь – ноябрь 2026")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(true);
     });
@@ -975,8 +975,65 @@ describe("Today, normal mode", () => {
         await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
         expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
         expect(await screen.findByRole("button", { name: "1 ноября: в лимите" })).toBeTruthy();
-        await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+        await fireEvent.press(screen.getByRole("button", { name: "Последние пять недель" }));
         expect(await screen.findByText("Ноябрь – декабрь 2026")).toBeTruthy();
+      });
+
+      it("on 1 January the five weeks span three months, and the middle one is asked for and drawn too", async () => {
+        // 1 January 2027, a Friday: the five weeks are 30 November – 3 January.
+        const of = (month: string) =>
+          month === "2026-11"
+            ? [{ date: "2026-11-30", limit: 100_000, spent: 50_000, status: "within" as const }]
+            : month === "2026-12"
+              ? Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, "0")}`, limit: 100_000, spent: 50_000, status: "within" as const }))
+              : month === "2027-01"
+                ? [{ date: "2027-01-01", limit: 100_000, spent: 0, status: "today" as const }]
+                : [];
+        const calendar = jest.fn(async (month: string) => calendarFixture({ month, today: "2027-01-01", streak: 32, days: of(month) }));
+        const api = fakeApi({ today: jest.fn(async () => todayFixture({ date: "2027-01-01", streak: 32 })), calendar });
+        await renderWith(<Today onOpenActivity={noop} />, api);
+        await openCalendar();
+        expect(await screen.findByText("Ноябрь 2026 – январь 2027")).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "15 декабря: в лимите" })).toBeTruthy();
+        expect(StyleSheet.flatten(dot("2026-12-15")!.props.style).backgroundColor).toBe(tokens.color.calendar.within);
+        expect(screen.getByRole("button", { name: "30 ноября: в лимите" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "1 января: сегодня" })).toBeTruthy();
+        expect(screen.getAllByRole("button", { name: /^\d+ (ноября|декабря|января):/ })).toHaveLength(33);
+        for (const m of ["2026-11", "2026-12", "2027-01"]) expect(api.calendar).toHaveBeenCalledWith(m);
+      });
+
+      it("«›» says where it leads: to the next month, or back to the five weeks", async () => {
+        await open();
+        await screen.findByRole("button", { name: "25 ноября: в лимите" });
+        await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+        await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+        expect(await screen.findByText("Октябрь 2026")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Последние пять недель" })).toBeNull();
+        await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+        expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Следующий месяц" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Последние пять недель" })).toBeTruthy();
+      });
+
+      it("keeps the title of the months on one line between the arrows", async () => {
+        await open();
+        const title = await screen.findByText("Ноябрь – декабрь 2026");
+        expect(title.props.numberOfLines).toBe(1);
+        expect(title.props.adjustsFontSizeToFit).toBe(true);
+      });
+
+      it("offers a retry when the middle of three months does not load, and asks for it again", async () => {
+        const good = jest.fn(async (month: string) => calendarFixture({ month, today: "2027-01-01", days: month === "2026-12" ? [{ date: "2026-12-15", limit: 100_000, spent: 50_000, status: "within" as const }] : [] }));
+        const calendar = jest.fn(async (month: string) => {
+          if (month === "2026-12") throw new NetworkError();
+          return good(month);
+        });
+        await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ date: "2027-01-01" })), calendar }));
+        await openCalendar();
+        expect(await screen.findByText("Не получилось загрузить месяц.", {}, { timeout: 4000 })).toBeTruthy();
+        calendar.mockImplementation(good);
+        await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+        expect(await screen.findByRole("button", { name: "15 декабря: в лимите" })).toBeTruthy();
       });
 
       it("offers a retry when one of the two months does not load, and asks for it again", async () => {
