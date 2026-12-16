@@ -71,7 +71,7 @@ function BankAccount({ item, amount, onClose }: { item: OwnMoneyItemDto; amount:
   };
 
   return (
-    <Sheet title={item.name} subtitle="monobank" onClose={onClose} dirty={edited}>
+    <Sheet title={item.name} subtitle="monobank" onClose={onClose} busy={patch.isPending} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <View style={styles.balance}>
@@ -123,7 +123,7 @@ function ManualAccount({ item, onClose }: { item: OwnMoneyItemDto; onClose: () =
     ]);
 
   return (
-    <Sheet title={item.name} onClose={onClose} dirty={edited}>
+    <Sheet title={item.name} onClose={onClose} busy={patch.isPending || remove.isPending} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Text style={styles.label}>{field}</Text>
@@ -172,7 +172,7 @@ export function NewAccountSheet({ ownSwitch = true, onClose }: { ownSwitch?: boo
   };
 
   return (
-    <Sheet title="Новый счёт" onClose={onClose} dirty={edited}>
+    <Sheet title="Новый счёт" onClose={onClose} busy={create.isPending} dirty={edited}>
       <Text style={styles.label}>Название</Text>
       <Field label="Название" value={name} onChangeText={setName} maxLength={100} />
       <Text style={styles.label}>Валюта</Text>

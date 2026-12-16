@@ -70,7 +70,7 @@ function TaxForm({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Новый налог" onClose={onClose} dirty={edited}>
+    <Sheet title="Новый налог" onClose={onClose} busy={create.isPending} dirty={edited}>
       <Field label="Название платежа" value={name} onChangeText={setName} />
       <Field label="Сумма платежа" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Срок оплаты" value={due} onChange={setDue} />

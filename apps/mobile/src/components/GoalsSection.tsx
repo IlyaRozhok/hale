@@ -118,7 +118,7 @@ function OlderGoalForm({ goal, onClose }: { goal: GoalDto; onClose: () => void }
   };
 
   return (
-    <Sheet title={goal.name} onClose={onClose} dirty={edited}>
+    <Sheet title={goal.name} onClose={onClose} busy={patch.isPending || remove.pending} dirty={edited}>
       <Field label="Накоплено, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       {message ? <ErrorText>{message}</ErrorText> : null}
       <PrimaryButton label="Сохранить цель" onPress={save} disabled={patch.isPending} />
@@ -190,7 +190,7 @@ function GoalEditForm({ goal, onClose }: { goal: GoalDto; onClose: () => void })
   };
 
   return (
-    <Sheet title={goal.name} onClose={onClose} dirty={edited}>
+    <Sheet title={goal.name} onClose={onClose} busy={patch.isPending || remove.pending} dirty={edited}>
       <Field label="Название цели" value={name} onChangeText={setName} maxLength={100} />
       <PlacePicker options={options} value={place} onChange={choose} />
       <Field label={`Сумма цели, ${mark(currency)}`} keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
@@ -265,7 +265,7 @@ function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () =>
   };
 
   return (
-    <Sheet title="Новая цель" onClose={onClose} dirty={edited}>
+    <Sheet title="Новая цель" onClose={onClose} busy={create.isPending} dirty={edited}>
       <Field label="Название цели" value={name} onChangeText={setName} />
       {withPlaces ? <PlacePicker options={listed} value={place} onChange={choose} onOther={() => setAddingPlace(true)} /> : null}
       <Field label={`Сумма цели, ${mark(place?.currency ?? "USD")}`} keyboardType="decimal-pad" value={target} onChangeText={setTarget} />

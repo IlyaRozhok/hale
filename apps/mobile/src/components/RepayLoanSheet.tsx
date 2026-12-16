@@ -48,7 +48,7 @@ export function RepayLoanSheet({ loanId, remaining, receivedOn, name, onClose }:
   };
 
   return (
-    <Sheet title="Возврат займа" subtitle={name} onClose={onClose} dirty={edited}>
+    <Sheet title="Возврат займа" subtitle={name} onClose={onClose} busy={repay.isPending} dirty={edited}>
       <Field label="Сумма" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Дата" value={date} onChange={setDate} min={receivedOn} max={kyivDate()} />
       {effect && <Text style={styles.text}>{effect}</Text>}

@@ -33,7 +33,7 @@ export function ManualLoanSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Новый займ" onClose={onClose} dirty={edited}>
+    <Sheet title="Новый займ" onClose={onClose} busy={create.isPending} dirty={edited}>
       <Field label="Сумма займа" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <DateField label="Дата займа" value={date} onChange={setDate} max={kyivDate()} />
       <Field label="Заметка к займу" value={note} onChangeText={setNote} />

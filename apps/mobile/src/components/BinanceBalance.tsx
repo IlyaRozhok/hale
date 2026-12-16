@@ -47,7 +47,7 @@ export function BinanceSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title="Баланс Binance" onClose={onClose} dirty={edited}>
+    <Sheet title="Баланс Binance" onClose={onClose} busy={save.isPending} dirty={edited}>
       <LoadRetry text="Не получилось загрузить баланс." of={[balances]} />
       {balances.data && (
         <Text style={styles.text}>

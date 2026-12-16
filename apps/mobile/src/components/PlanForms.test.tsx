@@ -14,7 +14,7 @@ import { RepayLoanSheet } from "./RepayLoanSheet";
 import { SetAsideSheet } from "./SetAsideSheet";
 import { TaxSheet } from "./TaxPayments";
 import { UsdcArrivedSheet } from "./UsdcArrivedSheet";
-import { balanceFixture, fakeApi, goalFixture, renderWith, taxFixture, txFixture } from "../testing";
+import { balanceFixture, fakeApi, goalFixture, pickDate, renderWith, taxFixture, txFixture } from "../testing";
 
 const noop = () => undefined;
 const press = async (name: string | RegExp) => fireEvent.press(await screen.findByRole("button", { name }));
@@ -222,5 +222,177 @@ describe("a started form of «План» is not lost silently (ЯВ15а)", () =>
     await press("Добавить счёт");
     expect(await screen.findByText("Закрыто")).toBeTruthy();
     expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+type Saving = {
+  /** The form, by its name in `forms`. */
+  form: string;
+  /** Fills what the form needs and sends it. */
+  send: () => Promise<unknown>;
+  /** The request held open. */
+  call: keyof ReturnType<typeof fakeApi>;
+  /** The form stays open after a save (it shows the result, or its opener closes it). */
+  stays?: boolean;
+  /** Requests `fakeApi` has no answer for. */
+  api?: Parameters<typeof fakeApi>[0];
+};
+
+const confirmed = (alert: jest.SpyInstance) =>
+  act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === "Удалить")!.onPress?.());
+
+const savings = (alert: () => jest.SpyInstance): [string, Saving][] => [
+  ["a bank account", { form: "a bank account", call: "patchAccount", send: async () => (await type("Название", "Карта"), press("Сохранить")) }],
+  ["an account kept by hand", { form: "an account kept by hand", call: "patchManualBalance", send: async () => (await type("Остаток, ₴", "1"), press("Сохранить")) }],
+  [
+    "an account kept by hand, deleted",
+    { form: "an account kept by hand", call: "deleteManualBalance", send: async () => (await press("Удалить: Депозит Приват"), confirmed(alert())) },
+  ],
+  ["a new account", { form: "a new account", call: "createManualBalance", send: async () => (await type("Название", "Конверт"), await type("Остаток", "1000"), press("Добавить счёт")) }],
+  ["a new goal", { form: "a new goal", call: "createGoal", send: async () => (await type("Название цели", "Отпуск"), await type("Сумма цели, $", "3000"), press("Добавить цель")) }],
+  ["a goal", { form: "a goal", call: "patchGoal", send: async () => (await type("Сумма цели, $", "6000"), press("Сохранить цель")) }],
+  ["a goal, deleted", { form: "a goal", call: "deleteGoal", send: async () => (await press("Удалить цель"), confirmed(alert())) }],
+  ["a goal of an older server", { form: "a goal of an older server", call: "patchGoal", send: async () => (await type("Накоплено, $", "600"), press("Сохранить цель")) }],
+  [
+    "a new installment",
+    {
+      form: "a new installment",
+      call: "createInstallment",
+      send: async () => {
+        await type("Название", "Ноутбук");
+        await type("Платёж в месяц", "2000");
+        await type("Сколько платежей осталось", "6");
+        await pickDate("Первый платёж", "2027-02-20");
+        await press("Сохранить рассрочку");
+      },
+    },
+  ],
+  ["an installment", { form: "an installment", call: "patchInstallment", send: async () => (await type("Название", "Ноутбук"), press("Сохранить рассрочку")) }],
+  ["an installment, deleted", { form: "an installment", call: "deleteInstallment", send: async () => (await press("Удалить рассрочку"), confirmed(alert())) }],
+  [
+    "a new payment",
+    {
+      form: "a new payment",
+      call: "createRecurring",
+      send: async () => (await type("Название", "Садик"), await type("Сумма", "1500"), await type("Какого числа", "5"), press("Сохранить платёж")),
+    },
+  ],
+  ["a monthly payment", { form: "a monthly payment", call: "patchRecurring", send: async () => (await type("Какого числа", "27"), press("Сохранить платёж")) }],
+  ["a monthly payment, deleted", { form: "a monthly payment", call: "deleteRecurring", send: async () => (await press("Удалить платёж"), confirmed(alert())) }],
+  [
+    "a new tax",
+    {
+      form: "a new tax",
+      call: "createPayment",
+      send: async () => {
+        await type("Название платежа", "Единый налог");
+        await type("Сумма платежа", "1500");
+        await pickDate("Срок оплаты", "2027-02-20");
+        await press("Добавить налог");
+      },
+    },
+  ],
+  ["a new loan", { form: "a new loan", call: "createLoan", send: async () => (await type("Сумма займа", "1000"), press("Добавить займ")) }],
+  ["a loan's repayment", { form: "a loan's repayment", call: "repayLoan", send: async () => (await type("Сумма", "1000"), press("Сохранить")) }],
+  [
+    "a new set-aside",
+    { form: "a new set-aside", call: "createManualBalance", send: async () => (await type("Название", "Монета"), await type("Сколько стоит сейчас, $", "750"), press("Сохранить")) },
+  ],
+  ["a set-aside", { form: "a set-aside", call: "patchManualBalance", send: async () => (await type("Название", "Слиток"), press("Сохранить")) }],
+  ["a set-aside, deleted", { form: "a set-aside", call: "deleteManualBalance", send: async () => (await press("Удалить: Монета"), confirmed(alert())) }],
+  [
+    "the Binance balance",
+    { form: "the Binance balance", call: "createManualBalance", stays: true, send: async () => (await type("Новый баланс Binance, $", "120"), press("Сохранить баланс")) },
+  ],
+  ["what came to Binance", { form: "what came to Binance", call: "confirmIncome", send: () => press("Сохранить") }],
+  ["a new category", { form: "a new category", call: "createCategory", api: { createCategory: jest.fn(async () => ({ ...cat, key: "c_hobby", name: "Хобби" })) }, send: async () => (await type("Название", "Хобби"), press("Добавить")) }],
+  [
+    "a category",
+    {
+      form: "a category",
+      call: "patchCategory",
+      api: { patchCategory: jest.fn(async () => ({ ...cat, icon: "coffee" as const })) },
+      send: async () => (fireEvent.press(await screen.findByRole("radio", { name: "Значок: чашка" })), press("Сохранить")),
+    },
+  ],
+  [
+    "a category, deleted",
+    {
+      form: "a category",
+      call: "deleteCategory",
+      api: { deleteCategory: jest.fn(async () => ({ deleted: true as const, moved: 0 })) },
+      send: async () => {
+        await press("Удалить");
+        await waitFor(() => expect(alert()).toHaveBeenCalledWith("Удалить «Кот»?", expect.anything(), expect.any(Array)));
+        await confirmed(alert());
+      },
+    },
+  ],
+  [
+    "a new exchange",
+    {
+      form: "a new exchange",
+      call: "setExchange",
+      stays: true,
+      send: async () => {
+        fireEvent.press(await screen.findByRole("radio", { name: "Solana" }));
+        await type("Сколько пришло, $", "120");
+        await press("Готово");
+      },
+    },
+  ],
+  ["an exchange made", { form: "an exchange made", call: "setExchange", stays: true, send: async () => (await type("Сколько пришло, $", "120"), press("Готово")) }],
+  ["an exchange made, undone", { form: "an exchange made", call: "undoExchange", stays: true, send: () => press("Отменить обмен") }],
+];
+
+describe("a form of «План» stays while it saves (ЯВ24а)", () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, "alert").mockImplementation(noop);
+  });
+  afterEach(() => alert.mockRestore());
+  // Closing slides out for 200 ms before it calls onClose: wait past it before saying it did not close.
+  const outlast = () => act(async () => new Promise<void>((r) => setTimeout(r, 300)));
+  const lastClose = () => screen.getAllByRole("button", { name: "Закрыть" }).at(-1)!;
+
+  it.each(savings(() => alert))("%s: «Закрыть» and a tap outside wait for the answer; after it, all is as before", async (_, saving) => {
+    const form = new Map(forms).get(saving.form)!;
+    const api = fakeApi({ ...form.api, ...saving.api });
+    // The server's answer, held until the test gives it: a mock that answers at once never shows the saving.
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    const usual = api[saving.call].getMockImplementation();
+    api[saving.call].mockImplementationOnce((...args: unknown[]) => held.then(() => usual?.(...args)));
+    await renderWith(form.ui, api);
+    await form.open?.();
+    await waitFor(() => expect(shown(form.marker)).toBeTruthy());
+    await saving.send();
+    await waitFor(() => expect(api[saving.call]).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(lastClose().props.accessibilityState).toMatchObject({ disabled: true }));
+    await fireEvent.press(lastClose());
+    await fireEvent.press(screen.getAllByTestId("sheet-scrim").at(-1)!);
+    await outlast();
+    expect(shown(form.marker)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+    await act(async () => answer());
+    if (saving.stays) await waitFor(() => expect(lastClose().props.accessibilityState).toMatchObject({ disabled: false }));
+    else await waitFor(() => expect(shown(form.marker)).toBeNull());
+  });
+
+  it("after a failed save the form says so, and «Закрыть» works again, asking first", async () => {
+    const api = fakeApi();
+    let fail!: (error: Error) => void;
+    api.createLoan.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await renderWith(<Shown sheet={(c) => <ManualLoanSheet onClose={c} />} />, api);
+    await type("Сумма займа", "1000");
+    await press("Добавить займ");
+    await waitFor(() => expect(lastClose().props.accessibilityState).toMatchObject({ disabled: true }));
+    await act(async () => fail(new Error("offline")));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(lastClose().props.accessibilityState).toMatchObject({ disabled: false });
+    await fireEvent.press(lastClose());
+    expect(alert).toHaveBeenCalledWith("Закрыть без сохранения?", undefined, expect.any(Array));
+    await act(async () => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((b) => b.text === "Закрыть")!.onPress?.());
+    expect(await screen.findByText("Закрыто")).toBeTruthy();
   });
 });

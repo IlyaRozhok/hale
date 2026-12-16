@@ -55,7 +55,7 @@ export function UsdcArrivedSheet({ eventId, expectedAmount, onClose, onSaved }: 
   };
 
   return (
-    <Sheet title="Сколько пришло на Binance?" onClose={onClose} dirty={edited}>
+    <Sheet title="Сколько пришло на Binance?" onClose={onClose} busy={confirm.isPending} dirty={edited}>
       <Field label="Пришло, $" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} autoFocus />
       <Text style={styles.hint}>{`Ожидали ${formatDollars(expectedAmount)}. Если пришло другое — поправьте.`}</Text>
       {message ? <ErrorText>{message}</ErrorText> : null}

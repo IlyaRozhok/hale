@@ -139,6 +139,7 @@ export function CategoryFormSheet({ category, onClose, onCreated }: Props) {
       subtitle={system ? "Служебная категория: можно сменить только значок" : undefined}
       onClose={onClose}
       onOpened={category ? undefined : () => nameField.current?.focus()}
+      busy={busy}
       dirty={edited}
     >
       {!system && (

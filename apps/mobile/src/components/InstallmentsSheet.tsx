@@ -68,7 +68,7 @@ function InstallmentForm({ group, onClose }: { group: InstallmentGroup | null; o
   };
 
   return (
-    <Sheet title={group ? group.name : "Новая рассрочка"} onClose={onClose} dirty={edited}>
+    <Sheet title={group ? group.name : "Новая рассрочка"} onClose={onClose} busy={create.isPending || patch.isPending || remove.isPending} dirty={edited}>
       <Field label="Название" value={name} onChangeText={setName} />
       <Field label="Платёж в месяц" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
       <CurrencyChoice value={currency} onChange={setCurrency} />
