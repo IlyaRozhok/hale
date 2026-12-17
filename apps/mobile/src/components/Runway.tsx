@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { RunwayDto } from "@hale/contracts";
 import { ENTRANCE } from "../entrance";
 import { dayMonth, formatMoney, readsBelowZero } from "../format";
-import { nearestDay, runwayChart, runwayLabels, textWidth, type LabelBox } from "../runwayChart";
+import { CHART_TEXT_MAX, chartTextScale, nearestDay, runwayChart, runwayLabels, textWidth, type LabelBox } from "../runwayChart";
 import { runwayGesture, type RunwayGesture } from "../runwayGesture";
 import { Wipe } from "./Entrance";
 import { RunwayLine } from "./RunwayLine";
@@ -19,9 +19,10 @@ const LABEL = 96;
 /**
  * The labels on the chart (task ЧЛ5) are placed before they are drawn, so their widths are reckoned from the text's
  * length. The reckoning is by the widest letters (capitals at 11 pt are about 8 pt each): a box too wide only adds
- * air, one too narrow would cut a name for nothing. So that the reckoning holds, these labels do not grow with the
- * system text size; they are hidden from assistive tech, and the same facts are in the chart's spoken label, in the
- * line above the chart and in the note of a touched day, which do grow.
+ * air, one too narrow would cut a name for nothing. These sizes are at the usual text size; the labels grow with the
+ * system's text size up to `CHART_TEXT_MAX` (task Н6), and every size is reckoned at the scale they are drawn at, so
+ * the reckoning holds. They are hidden from assistive tech: the same facts are in the chart's spoken label, in the
+ * line above the chart and in the note of a touched day, which grow without a bound.
  */
 const PAY_FONT = 11;
 const PAY_LINE = 14;
@@ -90,6 +91,9 @@ export function Runway({
 }) {
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
+  // How much larger the labels are drawn than the sizes above (Н6).
+  const k = chartTextScale(useWindowDimensions().fontScale);
+  const caption = type.caption.lineHeight * k;
   const touched = useRef<number | null>(null);
   const gesture = useRef<{ x: number; y: number; before: number | null; kind: RunwayGesture } | null>(null);
   const chart = useMemo(() => runwayChart(runway.points, runway.events, Math.max(0, width - EDGE * 2), HEIGHT, PAD), [runway.points, runway.events, width]);
@@ -153,14 +157,14 @@ export function Runway({
   const labels = useMemo(() => {
     if (quiet) return { payments: [], end: null };
     // Where the «ноль» label is written, in the chart's own points, so nothing is put over it.
-    const zeroWidth = zeroText === null ? 0 : textWidth(zeroText, ZERO_CHAR, inner);
+    const zeroWidth = zeroText === null ? 0 : textWidth(zeroText, ZERO_CHAR * k, inner);
     const zero: LabelBox[] =
       zeroText === null || chart.cross === null
         ? []
         : [
             zeroTurned
-              ? { left: chart.cross - space.sm - zeroWidth, top: chart.zeroY + 2, width: zeroWidth, height: type.caption.lineHeight }
-              : { left: chart.cross + space.sm, top: chart.zeroY - 18, width: zeroWidth, height: type.caption.lineHeight },
+              ? { left: chart.cross - space.sm - zeroWidth, top: chart.zeroY + 2, width: zeroWidth, height: caption }
+              : { left: chart.cross + space.sm, top: chart.zeroY - caption - 2, width: zeroWidth, height: caption },
           ];
     return runwayLabels({
       chart,
@@ -168,12 +172,12 @@ export function Runway({
       events: runway.events,
       width: inner,
       height: HEIGHT,
-      paymentWidth: (e) => textWidth(`${e.name} ${formatMoney(-e.amount)}`, PAY_CHAR, PAY_MAX) + PAY_GAP,
-      paymentHeight: PAY_LINE,
-      end: endText === null ? null : { width: textWidth(endText, END_CHAR, inner) + END_AIR, height: type.caption.lineHeight },
+      paymentWidth: (e) => textWidth(`${e.name} ${formatMoney(-e.amount)}`, PAY_CHAR * k, PAY_MAX * k) + PAY_GAP,
+      paymentHeight: PAY_LINE * k,
+      end: endText === null ? null : { width: textWidth(endText, END_CHAR * k, inner) + END_AIR, height: caption },
       taken: zero,
     });
-  }, [quiet, chart, runway.points, runway.events, inner, endText, zeroText, zeroTurned]);
+  }, [quiet, chart, runway.points, runway.events, inner, endText, zeroText, zeroTurned, k, caption]);
   const named = labels.payments.flatMap((l) => {
     const event = runway.events.find((e) => e.id === l.id);
     return event ? [{ ...l, event }] : [];
@@ -183,8 +187,9 @@ export function Runway({
     <>
       {crossX !== null && runway.zeroOn && (
         <Text
-          style={[styles.cross, zeroTurned ? { right: width - crossX + space.sm, top: chart.zeroY + 2 } : { left: crossX + space.sm, top: chart.zeroY - 18 }]}
+          style={[styles.cross, zeroTurned ? { right: width - crossX + space.sm, top: chart.zeroY + 2 } : { left: crossX + space.sm, top: chart.zeroY - caption - 2 }]}
           pointerEvents="none"
+          maxFontSizeMultiplier={CHART_TEXT_MAX}
         >
           {zeroText}
         </Text>
@@ -195,20 +200,20 @@ export function Runway({
             <View
               key={event.id}
               testID={`runway-label-${event.id}`}
-              style={[styles.payLabel, { top: box.top, maxWidth: box.width }, side === "right" ? { left: EDGE + box.left } : { right: width - EDGE - box.left - box.width }]}
+              style={[styles.payLabel, { top: box.top, maxWidth: box.width, height: PAY_LINE * k }, side === "right" ? { left: EDGE + box.left } : { right: width - EDGE - box.left - box.width }]}
             >
-              <Text style={styles.payLabelName} numberOfLines={1} allowFontScaling={false}>
+              <Text style={styles.payLabelName} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
                 {event.name}
               </Text>
               {/* The amount never gives way and is never cut: only the name shrinks. */}
-              <Text style={styles.payLabelAmount} allowFontScaling={false}>
+              <Text style={styles.payLabelAmount} maxFontSizeMultiplier={CHART_TEXT_MAX}>
                 {formatMoney(-event.amount)}
               </Text>
             </View>
           ))}
           {labels.end && endText !== null && (
             // Held by its right edge alone, with no width of its own: an amount is never drawn with an ellipsis.
-            <Text testID="runway-end" style={[styles.endLabel, { top: labels.end.top, right: EDGE }]} allowFontScaling={false}>
+            <Text testID="runway-end" style={[styles.endLabel, { top: labels.end.top, right: EDGE }]} maxFontSizeMultiplier={CHART_TEXT_MAX}>
               {endText}
             </Text>
           )}
@@ -294,7 +299,7 @@ const styles = StyleSheet.create({
   axis: { flexDirection: "row", justifyContent: "space-between" },
   tick: { ...type.caption, color: color.fg.subtle },
   cross: { ...type.caption, position: "absolute", color: color.limit.low },
-  payLabel: { position: "absolute", flexDirection: "row", alignItems: "center", gap: PAY_GAP, height: PAY_LINE },
+  payLabel: { position: "absolute", flexDirection: "row", alignItems: "center", gap: PAY_GAP },
   payLabelName: { ...type.caption, fontSize: PAY_FONT, lineHeight: PAY_LINE, color: color.fg.muted, flexShrink: 1 },
   payLabelAmount: { ...type.caption, fontSize: PAY_FONT, lineHeight: PAY_LINE, color: color.fg.muted, fontVariant: ["tabular-nums"], flexShrink: 0 },
   endLabel: { ...type.caption, position: "absolute", textAlign: "right", color: color.fg.default, fontVariant: ["tabular-nums"] },

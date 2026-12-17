@@ -986,6 +986,22 @@ describe("TxEditSheet: «Обмен» in a transfer's card (О1)", () => {
     expect(screen.getByText("Отдали 4 000 ₴ · Олег К.")).toBeTruthy();
   });
 
+  it("while a change of the row is being saved, the row is switched off, for VoiceOver too (Н6)", async () => {
+    let finish: () => void = noop;
+    const result = { transaction: transfer, updated: 1 };
+    const editTransaction = jest.fn(() => new Promise<typeof result>((resolve) => (finish = () => resolve(result))));
+    await renderWith(<TxEditSheet tx={transfer} onClose={noop} />, fakeApi({ editTransaction }));
+    expect((await screen.findByRole("button", { name: MARK })).props.accessibilityState).toEqual({ disabled: false });
+    await openTypes();
+    await fireEvent.press(screen.getByRole("button", { name: "Обязательный платёж" }));
+    await waitFor(() => expect(editTransaction).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: MARK }).props.accessibilityState).toEqual({ disabled: true }));
+    await fireEvent.press(screen.getByRole("button", { name: MARK }));
+    expect(screen.queryByText("Что получили взамен?")).toBeNull();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: MARK }).props.accessibilityState).toEqual({ disabled: false }));
+  });
+
   it("saved, the card says it is an exchange and into what, and whoever opened it gets the row", async () => {
     const api = fakeApi({ manualBalances: jest.fn(async () => [SOLANA]), setExchange: jest.fn(async () => exchanged) });
     const onSaved = jest.fn();

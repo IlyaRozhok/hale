@@ -294,8 +294,12 @@ export function Activity({ now = () => new Date(), route }: Props) {
           >
             <Icon name="filter" color={activeFilters > 0 ? color.fg.default : color.fg.muted} size={20} />
             {activeFilters > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{activeFilters}</Text>
+              <View testID="filters-badge" style={styles.badge}>
+                {/* As on the bell of «Сегодня» (Н6): the number fills its badge and keeps its size; VoiceOver reads it in
+                    the button's name. */}
+                <Text style={styles.badgeText} allowFontScaling={false}>
+                  {activeFilters}
+                </Text>
               </View>
             )}
           </Pressable>

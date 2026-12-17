@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 import type { AccountFilterKind, CategoryDto, TransactionDto, TransactionFilterName, TransactionPatch } from "@hale/contracts";
@@ -292,6 +292,9 @@ describe("Activity filters", () => {
     );
     expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
     expect(await screen.findByText("Кафе и рестораны · 3–9 ноя: −3\u00A0420\u00A0₴ · 11 операций")).toBeTruthy();
+    // Н6: the number fills its badge and keeps its size with a larger system text; the button's name says it.
+    const badge = within(screen.getByRole("button", { name: "Фильтры: 2" })).getByTestId("filters-badge");
+    expect(within(badge).getByText("2").props.allowFontScaling).toBe(false);
   });
 
   it("the window clears everything at once", async () => {

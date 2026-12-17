@@ -13,6 +13,15 @@ jest.mock("expo-local-authentication", () => ({
   authenticateAsync: jest.fn(async () => ({ success: true })),
 }));
 
+// Haptics are native (task Н6): a test asks whether the phone was touched with `impactAsync`.
+jest.mock("expo-haptics", () => ({
+  impactAsync: jest.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy", Rigid: "rigid", Soft: "soft" },
+}));
+afterEach(() => {
+  (jest.requireMock("expo-haptics") as { impactAsync: jest.Mock }).impactAsync.mockClear();
+});
+
 // «Скрыть суммы» is one switch of the formatters for the whole app (task Н5): every test starts with amounts shown.
 afterEach(() => {
   setAmountsHidden(false);

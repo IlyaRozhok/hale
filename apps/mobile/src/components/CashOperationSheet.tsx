@@ -3,7 +3,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CashOperationKind, TransactionDto } from "@hale/contracts";
 import { exchangeRate } from "@hale/contracts/exchange";
-import { useAddCashOperation, useCash, useCategoryList, useDeleteCashOperation, usePatchCashOperation, useStartCash } from "../api/queries";
+import { useAddCashOperation, useCash, useCategoryList, useDeleteCashOperation, useManualBalances, usePatchCashOperation, useStartCash } from "../api/queries";
 import { formatDollars, formatMoney, formatRate, kyivDate, parseBalance, parseHryvnias } from "../format";
 import { categoryIconOf } from "../categoryIcon";
 import { categoryChoices } from "../labels";
@@ -45,6 +45,12 @@ const MODES: Record<CashMode, { title: string; kinds: CashOperationKind[] }> = {
   received: { title: "Поступление", kinds: ["received"] },
   transfer: { title: "Перевод между своими счетами", kinds: ["own_out", "exchange"] },
 };
+
+/**
+ * Whether the person keeps USDC: a balance kept by hand named «Binance», as the server and «План» know it. Unknown
+ * (still loading, failed, an older server) reads as no: an exchange of USDC is offered only to those who have it (Н6).
+ */
+export const keepsUsdc = (balances: readonly { name: string }[] | undefined): boolean => balances?.some((b) => b.name === "Binance") ?? false;
 
 type Props =
   | { /** An operation entered earlier, to change or delete. */ tx: TransactionDto; mode?: never; onClose: () => void; onBack?: never }
@@ -97,7 +103,10 @@ export function CashOperationSheet({ tx, mode, onClose, onBack }: Props) {
   // Asked once, in a purchase only, while the server says the wallet is not started.
   const notStarted = !tx && cash.data?.started === false;
   const firstTime = notStarted && mode === "spend";
-  const kinds = tx ? KINDS : KINDS.filter((k) => MODES[mode].kinds.includes(k.kind));
+  // A new operation from «+» offers «Обмен USDC» only to a person who keeps USDC (Н6); an operation entered earlier
+  // keeps every kind, so an exchange already made can still be opened and changed.
+  const keepsCrypto = keepsUsdc(useManualBalances().data);
+  const kinds = tx ? KINDS : KINDS.filter((k) => MODES[mode].kinds.includes(k.kind) && (k.kind !== "exchange" || keepsCrypto));
   const failed = () => setMessage("Не удалось сохранить. Попробуйте ещё раз.");
 
   const kopecks = parseHryvnias(amount);

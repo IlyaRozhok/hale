@@ -194,3 +194,14 @@ export function runwayLabels({
 
 /** A text's width by its length, for placing it before it is drawn: never more than `max`. */
 export const textWidth = (text: string, perChar: number, max: number): number => Math.min(max, Math.ceil(text.length * perChar));
+
+/**
+ * How far the captions written on a chart grow with the system text size (task Н6). They are placed before they are
+ * drawn, from sizes reckoned by their length, so each size is reckoned at this scale and the text may grow no more
+ * (`maxFontSizeMultiplier`). Past it the chart would have no room for them; the same facts are said in words that
+ * grow without a bound (the line over the chart, the touched day's note, the label VoiceOver reads).
+ */
+export const CHART_TEXT_MAX = 1.3;
+
+/** The system's text size as the chart's captions follow it: never past `CHART_TEXT_MAX`, never below the usual size. */
+export const chartTextScale = (fontScale: number): number => Math.min(Math.max(fontScale, 1), CHART_TEXT_MAX);

@@ -163,11 +163,11 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
       {tx.description !== "" && tx.description !== named && <Text style={styles.note}>{tx.description}</Text>}
       {credit !== null && <Text style={styles.note}>{credit}</Text>}
       {/* Like the chips, it waits for a change being saved: leaving the sheet then would miss the row it makes. */}
-      {onAnswer && <ActionRow label={`Что это за перевод: ${answerText(row.recipientLabel)}`} onPress={() => !busy && onAnswer()} />}
+      {onAnswer && <ActionRow label={`Что это за перевод: ${answerText(row.recipientLabel)}`} disabled={busy} onPress={onAnswer} />}
       {/* «Обмен» (task О1): this one transfer was an exchange. The same row says what it is now and leads to changing
           or undoing it. Not offered by an older server or for a row the server would refuse (canExchange). */}
       {canExchange(row) && (
-        <ActionRow label={row.exchangeTo ? exchangeCardLine(row.exchangeTo) : "Отметить как обмен"} onPress={() => !busy && setExchanging(true)} />
+        <ActionRow label={row.exchangeTo ? exchangeCardLine(row.exchangeTo) : "Отметить как обмен"} disabled={busy} onPress={() => setExchanging(true)} />
       )}
       {uncounted !== null && <Text style={styles.note}>{uncounted}</Text>}
       {row.cashOut !== null && <CardCash row={row} cashOut={row.cashOut} set={cash} busy={busy} onSaved={saved} />}
