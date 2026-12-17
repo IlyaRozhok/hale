@@ -6,6 +6,7 @@ import { Animated } from "react-native";
 import type { CalendarDto, CapitalDayDto, GoalDto, InsightsMonthDto, LoanHistoryDto, LoanRowDto, ManualBalanceDto, OwnMoneyItemDto, ScheduledPaymentDto, SettingsDto, TodayDto, TransactionDto } from "@hale/contracts";
 import { ApiProvider } from "./api/context";
 import type { Api } from "./api/client";
+import type { KeyValueStore } from "./api/persist";
 import { dateLabel, kyivDate } from "./format";
 import { useReduceMotion } from "./metal/useMetalActive";
 
@@ -254,6 +255,41 @@ export function fakeApi(over: Partial<Api> = {}): { [K in keyof Api]: jest.Mock 
     dismissObservation: jest.fn(async () => undefined),
     ...over,
   } as never;
+}
+
+/** A Keychain in memory, for the switches of this phone (task Н5); `data` shows what was saved. */
+export function memoryStore(initial: Record<string, string> = {}): KeyValueStore & { data: Map<string, string> } {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    get: async (k) => data.get(k) ?? null,
+    set: async (k, v) => void data.set(k, v),
+    remove: async (k) => void data.delete(k),
+  };
+}
+
+/** An amount written with its digits, the way the formatters and the server write one. */
+const AMOUNT_WITH_DIGITS = /\d(?:,\d+)?[ \u00A0](?:₴|\$|€|тыс\.|млн|[A-Z]{3,5}\b)/;
+
+/**
+ * Every text and VoiceOver label on the screen, hidden ones included, that still shows an amount by its digits
+ * (task Н5): with «Скрыть суммы» on it is empty. Walks the tree, since the «Сегодня» tree cannot be stringified.
+ */
+export function amountsWithDigits(): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node === "string") {
+      if (AMOUNT_WITH_DIGITS.test(node)) found.push(node);
+      return;
+    }
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object") return;
+    const { props, children } = node as { props?: { accessibilityLabel?: unknown; accessibilityValue?: { text?: unknown } }; children?: unknown[] | null };
+    for (const label of [props?.accessibilityLabel, props?.accessibilityValue?.text]) if (typeof label === "string" && AMOUNT_WITH_DIGITS.test(label)) found.push(label);
+    (children ?? []).forEach(walk);
+  };
+  walk(screen.toJSON());
+  return found;
 }
 
 export function makeClient(): QueryClient {

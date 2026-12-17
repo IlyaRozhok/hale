@@ -4,7 +4,8 @@ import { Pressable, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
 import { Insights } from "./Insights";
-import { fakeApi, insightsFixture, makeClient, passTime, renderWith } from "../testing";
+import { amountsWithDigits, fakeApi, insightsFixture, makeClient, memoryStore, passTime, renderWith } from "../testing";
+import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { ApiError } from "../api/client";
 import { TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
 import { visitsText } from "../components/PlacesCard";
@@ -1209,5 +1210,15 @@ describe("Insights", () => {
         expect(screen.getByText(SUBS_TEXT)).toBeTruthy();
       });
     });
+  });
+});
+
+describe("Insights with «Скрыть суммы» (Н5)", () => {
+  it("writes every amount as dots: the month, the month before, the categories and what VoiceOver reads", async () => {
+    await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Insights now={now} /></PrivacyProvider>, fakeApi({ insights: jest.fn(async () => insightsFixture()) }));
+    expect(await screen.findByText("потрачено · в октябре за те же дни •••\u00A0₴")).toBeTruthy();
+    expect(screen.queryByText("18\u00A0220\u00A0₴")).toBeNull();
+    expect(rows().length).toBeGreaterThan(0);
+    expect(amountsWithDigits()).toEqual([]);
   });
 });

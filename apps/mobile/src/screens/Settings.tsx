@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import Slider from "@react-native-community/slider";
 import type { LedgerCheckDto, LedgerCheckIssueDto } from "@hale/contracts";
 import { tokens } from "@hale/tokens";
@@ -12,6 +12,7 @@ import { CloseButton } from "../components/CloseButton";
 import { ActionRow } from "../components/ActionRow";
 import { RulesSheet } from "../components/RulesSheet";
 import { useSignOut } from "../session";
+import { usePrivacy } from "../privacy";
 
 const { color, space, touchMin, type } = tokens;
 
@@ -83,6 +84,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const privacy = usePrivacy();
+  const [noFaceId, setNoFaceId] = useState(false);
 
   const saved = settings.data;
   const savedCap = saved ? (saved.lifestyle_cap > 0 ? saved.lifestyle_cap : DEFAULT_CAP_KOPECKS) / 100 : null;
@@ -95,6 +98,21 @@ export function Settings({ onClose }: { onClose: () => void }) {
       onError: () => setError(SAVE_FAILED),
       onSettled: onDone,
     });
+  };
+
+  // Task Н5: a switch of this phone, kept in its Keychain; a failure to save says so as the cap does.
+  const switchHidden = (on: boolean) => {
+    setError(null);
+    privacy.setHidden(on).catch(() => setError(SAVE_FAILED));
+  };
+  // Turning Face ID on asks for it first: a cancel leaves it off without a word, a phone without it says so.
+  const switchFaceId = (on: boolean) => {
+    setError(null);
+    setNoFaceId(false);
+    privacy.setFaceId(on).then(
+      (answer) => setNoFaceId(answer === "unavailable"),
+      () => setError(SAVE_FAILED),
+    );
   };
 
   const confirmSignOut = () =>
@@ -160,6 +178,11 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </>
       )}
       <ActionRow label="Мои правила" onPress={() => setRulesOpen(true)} />
+      <Glass style={styles.stack}>
+        <Toggle label="Вход по Face ID" value={privacy.faceId} onChange={switchFaceId} />
+        {noFaceId && <Text style={styles.muted}>Face ID на этом iPhone недоступен.</Text>}
+        <Toggle label="Скрыть суммы" value={privacy.hidden} onChange={switchHidden} />
+      </Glass>
       {today.data && (
         <Text style={styles.muted}>
           {today.data.syncedAt ? `Банк обновлялся ${formatStamp(today.data.syncedAt)}` : "Банк ещё не обновлялся."}
@@ -171,6 +194,22 @@ export function Settings({ onClose }: { onClose: () => void }) {
       </Pressable>
       {rulesOpen && <RulesSheet onClose={() => setRulesOpen(false)} />}
     </ScrollView>
+  );
+}
+
+/** One switch of this phone: its name at the left, the system switch at the right. */
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <View style={styles.switchRow}>
+      <Text style={styles.switchLabel}>{label}</Text>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: color.data.track, true: color.accent.default }}
+        thumbColor={color.fg.default}
+      />
+    </View>
   );
 }
 
@@ -186,6 +225,8 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
   slider: { height: touchMin },
   stale: { opacity: 0.6 },
+  switchRow: { minHeight: touchMin, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
+  switchLabel: { ...type.label, color: color.fg.default, flexShrink: 1 },
   signOut: { minWidth: touchMin, minHeight: touchMin, justifyContent: "center", alignSelf: "flex-start" },
   signOutText: { ...type.label, color: color.fg.default },
 });

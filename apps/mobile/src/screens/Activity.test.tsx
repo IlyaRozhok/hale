@@ -4,7 +4,8 @@ import { StyleSheet } from "react-native";
 import type { AccountFilterKind, CategoryDto, TransactionDto, TransactionFilterName, TransactionPatch } from "@hale/contracts";
 import { tokens } from "@hale/tokens";
 import { Activity } from "./Activity";
-import { fakeApi, pickDate, renderWith, txFixture } from "../testing";
+import { amountsWithDigits, fakeApi, memoryStore, pickDate, renderWith, txFixture } from "../testing";
+import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { NetworkError, type TransactionEdit } from "../api/client";
 
 const page = (items = [txFixture()], nextCursor: string | null = null, dayTotals: Record<string, number> = {}) =>
@@ -1530,5 +1531,22 @@ describe("Activity: arriving from a question the app cannot ask (ЯВ6)", () => 
     await arrive({});
     expect(screen.getByRole("button", { name: "Доходы" }).props.accessibilityState.selected).toBe(true);
     expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "income" });
+  });
+});
+
+describe("Activity with «Скрыть суммы» (Н5)", () => {
+  it("writes every amount as dots: the rows, their own currencies and the day totals", async () => {
+    const items = [
+      txFixture({ id: 1, description: "Кофейня", amount: -8500, amountUah: -8500 }),
+      txFixture({ id: 2, description: "APPLE.COM", amount: -1000, amountUah: -41250, currency: "USD", category: "subscriptions", fxRate: 41.25 }),
+      txFixture({ id: 3, description: "Возврат", amount: 500, amountUah: null, currency: "EUR", type: "income", category: "income" }),
+    ];
+    const store = memoryStore({ [HIDE_AMOUNTS_KEY]: "1" });
+    await renderWith(<PrivacyProvider store={store}><Activity /></PrivacyProvider>, fakeApi({ transactions: page(items, null, { "2026-11-02": -49_750 }) }));
+    expect(await screen.findByText("Кофейня")).toBeTruthy();
+    expect(screen.getByText(/2 ноя/)).toBeTruthy();
+    expect(screen.getAllByText("•••\u00A0₴").length).toBeGreaterThan(2);
+    expect(screen.getByText("•••\u00A0€")).toBeTruthy();
+    expect(amountsWithDigits()).toEqual([]);
   });
 });

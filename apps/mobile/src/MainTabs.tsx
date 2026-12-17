@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { StyleSheet } from "react-native";
 import { DarkTheme, NavigationContainer, type NavigationProp, type ParamListBase, useIsFocused } from "@react-navigation/native";
 import { createNativeBottomTabNavigator } from "@bottom-tabs/react-navigation";
@@ -8,6 +8,7 @@ import { Insights } from "./screens/Insights";
 import { Plan } from "./screens/Plan";
 import { Today } from "./screens/Today";
 import { AddSheet } from "./components/AddSheet";
+import { useAmountsHidden } from "./privacy";
 
 const { color } = tokens;
 
@@ -18,7 +19,13 @@ const theme = {
 
 const Tabs = createNativeBottomTabNavigator();
 
+/*
+ * «Скрыть суммы» (Н5): the navigator keeps a screen as it was until its route changes, so each tab asks for the
+ * switch itself and draws its screen again, with every amount written anew, when it changes.
+ */
+
 function TodayTab({ navigation }: { navigation: NavigationProp<ParamListBase> }) {
+  useAmountsHidden();
   // `at` changes with every arrival, so the same day opened twice in a row is applied twice.
   return (
     <Today
@@ -40,6 +47,7 @@ function InsightsTab({ navigation }: { navigation: NavigationProp<ParamListBase>
   // Every tab is mounted at launch, so «Итоги» are told when they are the tab on the screen: only then is today's
   // observation shown to anyone (Н1д).
   const focused = useIsFocused();
+  useAmountsHidden();
   return (
     <Insights
       focused={focused}
@@ -51,6 +59,16 @@ function InsightsTab({ navigation }: { navigation: NavigationProp<ParamListBase>
       onOpenPlace={(place, placeName) => navigation.navigate("Activity", { place, placeName, at: Date.now() })}
     />
   );
+}
+
+function ActivityTab({ route }: Pick<ComponentProps<typeof Activity>, "route">) {
+  useAmountsHidden();
+  return <Activity route={route} />;
+}
+
+function PlanTab() {
+  useAmountsHidden();
+  return <Plan />;
 }
 
 /** «Добавить» is a button in the bar, never shown as a screen. */
@@ -72,6 +90,8 @@ const Nothing = () => null;
  */
 export function MainTabs() {
   const [adding, setAdding] = useState(false);
+  // For «Добавить», drawn here over every tab.
+  useAmountsHidden();
   return (
     <NavigationContainer theme={theme}>
       <Tabs.Navigator
@@ -87,12 +107,12 @@ export function MainTabs() {
         />
         <Tabs.Screen
           name="Activity"
-          component={Activity}
+          component={ActivityTab}
           options={{ title: "Операции", tabBarIcon: () => ({ sfSymbol: "list.bullet" }) }}
         />
         <Tabs.Screen
           name="Plan"
-          component={Plan}
+          component={PlanTab}
           options={{ title: "Впереди", tabBarIcon: () => ({ sfSymbol: "calendar" }) }}
         />
         <Tabs.Screen

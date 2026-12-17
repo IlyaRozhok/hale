@@ -25,14 +25,53 @@ const SIGNS: Record<string, string> = { UAH: "₴", USD: "$", EUR: "€" };
 
 const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, AMOUNT_SPACE);
 
+/** What an amount's number becomes while amounts are hidden (task Н5). */
+export const HIDDEN_AMOUNT = "•••";
+
+/*
+ * «Скрыть суммы» (task Н5): while it is on, every amount of the person's money is written as dots with its currency
+ * mark — «••• ₴», «••• $» — with no minus or plus that would hint at it. It is one switch for the whole app, kept here
+ * because every amount is written here; the app sets it from the saved setting (privacy.tsx) and the screens draw
+ * again when it changes. The dollar rate and percentages are not the person's money and stay as they are.
+ */
+let hidden = false;
+
+/** Turns hidden amounts on or off for everything written from now on. */
+export function setAmountsHidden(on: boolean): void {
+  hidden = on;
+}
+
+/** Whether amounts are written as dots now. */
+export const amountsHidden = (): boolean => hidden;
+
+/**
+ * An amount as the server writes it into its texts (`text-format.ts`), the same shape as here: a sign, digits with
+ * spaces between thousands, decimals after a comma, a space, then the currency's sign or its code.
+ */
+const WRITTEN_AMOUNT = /[−+-]?\d{1,3}(?:[ \u00A0\u202F]\d{3})*(?:,\d+)?[ \u00A0](?:₴|\$|€|[A-Z]{3,5}\b)/g;
+
+/**
+ * A text the server wrote (a question, a note on «Сегодня») with its amounts as dots while amounts are hidden; as it
+ * is otherwise. The one place that looks inside written text, and only to hide it.
+ */
+export function hideAmountsIn(text: string): string {
+  return hidden ? text.replace(WRITTEN_AMOUNT, (m) => `${HIDDEN_AMOUNT}${AMOUNT_SPACE}${m.slice(m.search(/[^\d,\s\u00A0\u202F−+-]/))}`) : text;
+}
+
 /** The one line that says in what order an amount is written. `number` comes with its minus or plus. */
 const written = (number: string, currency: string): string => `${number}${AMOUNT_SPACE}${SIGNS[currency] ?? currency}`;
+
+/** An amount of the person's money: `written`, or dots while amounts are hidden. */
+const amount = (number: string, currency: string): string => written(hidden ? HIDDEN_AMOUNT : number, currency);
 
 /** Minor units as whole ones, with a real minus; no minus where it rounds to zero. */
 function wholeNumber(minor: number): string {
   const whole = Math.round(Math.abs(minor) / 100);
   return `${minor < 0 && whole > 0 ? MINUS : ""}${group(whole)}`;
 }
+
+/** A plus on money coming in, unless amounts are hidden. */
+const plus = (above: boolean): string => (above && !hidden ? "+" : "");
 
 /** Whether `formatMoney` writes a minus: below zero by half a hryvnia or more. */
 export const readsBelowZero = (kopecks: number): boolean => kopecks < 0 && Math.round(Math.abs(kopecks) / 100) > 0;
@@ -42,7 +81,7 @@ export const readsAboveZero = (kopecks: number): boolean => Math.round(kopecks /
 
 /** Kopecks as whole hryvnias: 1032500 -> "10 325 ₴"; negatives get a real minus before the number. */
 export function formatMoney(kopecks: number): string {
-  return written(wholeNumber(kopecks), "UAH");
+  return amount(wholeNumber(kopecks), "UAH");
 }
 
 /**
@@ -50,22 +89,22 @@ export function formatMoney(kopecks: number): string {
  * and the sign. `number`, `AMOUNT_SPACE`, `sign` in a row are `formatMoney`.
  */
 export function moneyParts(kopecks: number): { number: string; sign: string } {
-  return { number: wholeNumber(kopecks), sign: SIGNS.UAH! };
+  return { number: hidden ? HIDDEN_AMOUNT : wholeNumber(kopecks), sign: SIGNS.UAH! };
 }
 
 /** Like formatMoney, with a plus on money coming in. */
 export function formatSignedMoney(kopecks: number): string {
-  return `${readsAboveZero(kopecks) ? "+" : ""}${formatMoney(kopecks)}`;
+  return `${plus(readsAboveZero(kopecks))}${formatMoney(kopecks)}`;
 }
 
 /** Whole dollars from cents: 50000 -> "500 $". */
 export function formatDollars(cents: number): string {
-  return written(wholeNumber(cents), "USD");
+  return amount(wholeNumber(cents), "USD");
 }
 
 /** Like formatDollars, with a plus on money coming in. */
 export function formatSignedDollars(cents: number): string {
-  return `${readsAboveZero(cents) ? "+" : ""}${formatDollars(cents)}`;
+  return `${plus(readsAboveZero(cents))}${formatDollars(cents)}`;
 }
 
 /** Hryvnias for one dollar, to two decimals: 41.5 -> "41,50 ₴". */
@@ -83,7 +122,7 @@ export function goalPercent(saved: number, target: number): number {
 /** The same amount in dollars at a UAH-per-USD rate; null when no rate is known. */
 export function formatUsd(kopecks: number, usdRate: number): string | null {
   if (!(usdRate > 0)) return null;
-  return written(wholeNumber(kopecks / usdRate), "USD");
+  return amount(wholeNumber(kopecks / usdRate), "USD");
 }
 
 const DAY_MS = 86_400_000;
@@ -219,12 +258,12 @@ export function formatOriginal(minor: number, currency: string): string {
   const abs = Math.abs(minor);
   const cents = abs % 100;
   const text = `${group(Math.floor(abs / 100))}${cents === 0 ? "" : `${DECIMAL}${String(cents).padStart(2, "0")}`}`;
-  return written(`${minor < 0 ? MINUS : ""}${text}`, currency);
+  return amount(`${minor < 0 ? MINUS : ""}${text}`, currency);
 }
 
 /** Like formatOriginal, with a plus on money coming in. */
 export function formatSignedOriginal(minor: number, currency: string): string {
-  return `${minor > 0 ? "+" : ""}${formatOriginal(minor, currency)}`;
+  return `${plus(minor > 0)}${formatOriginal(minor, currency)}`;
 }
 
 const MASKED_CARD = /^\d{4,8}\*+(\d{4})$/;

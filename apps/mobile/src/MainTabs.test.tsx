@@ -1,7 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { tokens } from "@hale/tokens";
 import { MainTabs } from "./MainTabs";
-import { fakeApi, renderWith } from "./testing";
+import { Pressable } from "react-native";
+import { fakeApi, memoryStore, renderWith } from "./testing";
+import { PrivacyProvider, usePrivacy } from "./privacy";
 
 // The screens themselves are tested on their own; here only which one is shown and with what.
 jest.mock("./screens/Today", () => {
@@ -32,7 +34,9 @@ jest.mock("./screens/Activity", () => {
 });
 jest.mock("./screens/Plan", () => {
   const { Text } = jest.requireActual("react-native");
-  return { Plan: () => <Text>экран План</Text> };
+  const { formatMoney } = jest.requireActual("./format");
+  // An amount, to see that the screen draws again when «Скрыть суммы» changes (Н5).
+  return { Plan: () => <><Text>экран План</Text><Text>{`план ${formatMoney(100_000)}`}</Text></> };
 });
 jest.mock("./screens/Insights", () => {
   const { Pressable, Text } = jest.requireActual("react-native");
@@ -177,5 +181,26 @@ describe("MainTabs: the native tab bar", () => {
     await fireEvent.press(screen.getByRole("button", { name: "неизвестный вопрос" }));
     expect(await screen.findByText("экран Операции все number")).toBeTruthy();
     expect(tab("Операции").props.accessibilityState.selected).toBe(true);
+  });
+});
+
+describe("MainTabs and «Скрыть суммы» (Н5)", () => {
+  function Hide() {
+    const { setHidden } = usePrivacy();
+    return <Pressable accessibilityRole="button" accessibilityLabel="скрыть" onPress={() => void setHidden(true)} />;
+  }
+
+  it("a tab's screen draws again when the switch changes, though the navigator keeps it as it was", async () => {
+    await renderWith(
+      <PrivacyProvider store={memoryStore()}>
+        <Hide />
+        <MainTabs />
+      </PrivacyProvider>,
+      cash(),
+    );
+    await fireEvent.press(await screen.findByRole("tab", { name: "Впереди" }));
+    expect(await screen.findByText("план 1\u00A0000\u00A0₴")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "скрыть" }));
+    expect(await screen.findByText("план •••\u00A0₴")).toBeTruthy();
   });
 });

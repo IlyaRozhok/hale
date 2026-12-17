@@ -4,7 +4,8 @@ import { focusManager } from "@tanstack/react-query";
 import { tokens } from "@hale/tokens";
 import type { CapitalDayDto, CapitalDto, DailyStateDto, TodayDto } from "@hale/contracts";
 import { Today } from "./Today";
-import { capitalDayFixture, fakeApi, insightsFixture, makeClient, renderWith, todayFixture } from "../testing";
+import { capitalDayFixture, fakeApi, insightsFixture, makeClient, memoryStore, renderWith, todayFixture } from "../testing";
+import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { ApiError } from "../api/client";
 
 jest.mock("../metal", () => {
@@ -910,5 +911,48 @@ describe("«Обзор»: Today with the capital (К3)", () => {
     await waitFor(() => expect(screen.getByTestId("capital-total")).toHaveTextContent("214\u00A0000\u00A0₴"));
     expect(api.capital).toHaveBeenCalledTimes(3);
     focusManager.setFocused(undefined);
+  });
+});
+
+describe("«Обзор» with «Скрыть суммы» (Н5)", () => {
+  /** Any amount still written with its digits, the hidden texts of the chart included. */
+  const digitsLeft = () => screen.queryAllByText(/\d(,\d+)? (₴|\$|€|тыс\.|млн)/, HIDDEN).map((t) => t.props.children);
+  const note = { id: "bridge_over_plan:1", text: "Минус уже 12\u00A0000\u00A0₴, больше плана." };
+
+  it("writes every amount as dots: the total, the change, the chart's scale and sentence, the rows and the notes", async () => {
+    const fixture = todayFixture();
+    const api = fakeApi({ capital: capitalOf(history()), today: jest.fn(async () => ({ ...fixture, badCases: [note] })) });
+    await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Today onOpenActivity={noop} /></PrivacyProvider>, api);
+    await screen.findByTestId("capital-row-month");
+    await layCanvas();
+    expect(screen.getByTestId("capital-total")).toHaveTextContent("•••\u00A0₴");
+    expect(screen.getByTestId("capital-change")).toHaveTextContent("•••\u00A0₴ за месяц");
+    expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("•••\u00A0₴");
+    expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 3 окт по 2 ноя: было •••\u00A0₴, стало •••\u00A0₴.");
+    expect(screen.getByText("Минус уже •••\u00A0₴, больше плана.")).toBeTruthy();
+    expect(digitsLeft()).toEqual([]);
+  });
+
+  it("hides them when switched in settings, the rows of the screen included, and shows them again", async () => {
+    const fixture = todayFixture();
+    const api = fakeApi({ capital: capitalOf(history()), today: jest.fn(async () => ({ ...fixture, badCases: [note] })) });
+    await renderWith(<PrivacyProvider store={memoryStore()}><Today onOpenActivity={noop} /></PrivacyProvider>, api);
+    await screen.findByTestId("capital-row-month");
+    await layCanvas();
+    expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("17\u00A0000\u00A0₴");
+    const settings = async (on: boolean) => {
+      await fireEvent.press(screen.getByRole("button", { name: "Настройки" }));
+      await fireEvent(await screen.findByRole("switch", { name: "Скрыть суммы" }), "valueChange", on);
+      await fireEvent.press(screen.getByRole("button", { name: "Закрыть" }));
+      await waitFor(() => expect(screen.queryByRole("switch", { name: "Скрыть суммы" })).toBeNull());
+    };
+    await settings(true);
+    expect(screen.getByTestId("capital-total")).toHaveTextContent("•••\u00A0₴");
+    expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("•••\u00A0₴");
+    expect(screen.getByRole("button", { name: "Свободно до дохода: •••\u00A0₴. До 7 ноя · платежи учтены" })).toBeTruthy();
+    expect(digitsLeft()).toEqual([]);
+    await settings(false);
+    expect(screen.getByTestId("capital-row-value-payments")).toHaveTextContent("17\u00A0000\u00A0₴");
+    expect(screen.getByText("Минус уже 12\u00A0000\u00A0₴, больше плана.")).toBeTruthy();
   });
 });

@@ -42,6 +42,7 @@ import { monthSection } from "../monthSection";
 import { paymentsSection } from "../paymentsSection";
 import { useEntrance } from "../useEntrance";
 import { usePullRefresh } from "../usePullRefresh";
+import { useAmountsHidden } from "../privacy";
 import { Settings } from "./Settings";
 
 const { space } = tokens;
@@ -174,13 +175,15 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
 
   const data = today.data;
   const categories = useCategoryList();
+  // «Скрыть суммы» (Н5): the rows below are written once and kept, so they are written anew when the switch changes.
+  const hidden = useAmountsHidden();
   // What the «Платежи» and the month's panels would draw, asked here only to know whether their tabs exist and what
   // the month is called: the panels ask the same pure functions for what they show.
   const hasPayments = useMemo(() => paymentsSection(data?.runway, data?.upcoming ?? [], data?.date ?? "") !== null, [data?.runway, data?.upcoming, data?.date]);
   const monthTitle = useMemo(() => monthSection(insights.data, categories)?.title ?? null, [insights.data, categories]);
   const rows = useMemo(
     () => capitalRows({ free: data?.state.free ?? 0, noIncomeDate: data?.state.needsIncomeDate, runway: data?.runway, upcoming: data?.upcoming ?? [], today: data?.date ?? "", insights: insights.data, categories }),
-    [data?.state.free, data?.state.needsIncomeDate, data?.runway, data?.upcoming, data?.date, insights.data, categories],
+    [data?.state.free, data?.state.needsIncomeDate, data?.runway, data?.upcoming, data?.date, insights.data, categories, hidden],
   );
   const top = insets.top + space.sm;
   const closeSheet = () => setSheet(null);
