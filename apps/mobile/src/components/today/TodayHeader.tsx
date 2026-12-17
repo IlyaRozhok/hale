@@ -45,8 +45,12 @@ export function TodayHeader({
         {questions > 0 ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Вопросы: ${questions}`} onPress={onOpenQuestions} style={styles.profile}>
             <Icon name="bell" color={color.fg.muted} size={20} />
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{questions}</Text>
+            <View testID="questions-badge" style={styles.badge}>
+              {/* The number already fills its round badge: like the system's own badges it keeps its size with a larger
+                  system text (task Н6); VoiceOver reads it in the button's name. */}
+              <Text style={styles.badgeText} allowFontScaling={false}>
+                {questions}
+              </Text>
             </View>
           </Pressable>
         ) : (

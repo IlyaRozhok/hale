@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineSpan, nearestDay, runwayChart, runwayLabels, type LabelBox } from "./runwayChart";
+import { CHART_TEXT_MAX, chartTextScale, lineSpan, nearestDay, runwayChart, runwayLabels, type LabelBox } from "./runwayChart";
 
 const days = (balances: number[]) => balances.map((balance, i) => ({ date: `2026-11-${String(11 + i).padStart(2, "0")}`, balance }));
 
@@ -211,5 +211,21 @@ describe("runwayLabels", () => {
   it("a payment outside the days drawn has no label, and nothing is placed before the width is known", () => {
     expect(place(usual, [ev("late", 28, 900)]).labels.payments).toEqual([]);
     expect(place(usual, usualEvents, { width: 0 }).labels).toEqual({ payments: [], end: null });
+  });
+});
+
+describe("chartTextScale (Н6)", () => {
+  it("follows the system text size up to a bound, so captions grow and still fit the chart", () => {
+    expect(chartTextScale(1)).toBe(1);
+    expect(chartTextScale(1.12)).toBe(1.12);
+    expect(chartTextScale(CHART_TEXT_MAX)).toBe(CHART_TEXT_MAX);
+    // The largest accessibility sizes reach past 3: the captions stop at the bound.
+    expect(chartTextScale(3.12)).toBe(CHART_TEXT_MAX);
+    expect(CHART_TEXT_MAX).toBeGreaterThan(1);
+    expect(CHART_TEXT_MAX).toBeLessThanOrEqual(1.5);
+  });
+
+  it("a smaller system text keeps the room of the usual size: a box too wide only adds air", () => {
+    expect(chartTextScale(0.82)).toBe(1);
   });
 });

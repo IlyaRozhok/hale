@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { TodayDto } from "@hale/contracts";
-import { useToday } from "../api/queries";
+import { useManualBalances, useToday } from "../api/queries";
 import { dayMonth, formatMoney } from "../format";
-import { CashOperationSheet, type CashMode } from "./CashOperationSheet";
+import { CashOperationSheet, keepsUsdc, type CashMode } from "./CashOperationSheet";
 import { Icon, type IconName } from "./Icon";
 import { PaymentPaidSheet } from "./PaymentPaidSheet";
 import { Sheet } from "./Sheet";
@@ -33,6 +33,8 @@ const nearest = (p: Payment) => {
  */
 export function AddSheet({ onClose }: { onClose: () => void }) {
   const today = useToday();
+  // USDC is named only to a person who keeps it on Binance (Н6); while that is not known, it is not named.
+  const usdc = keepsUsdc(useManualBalances().data);
   const [step, setStep] = useState<Step>({ to: "menu" });
   const upcoming = today.data?.upcoming ?? [];
 
@@ -86,7 +88,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
       : []),
     {
       title: "Перевод между своими счетами",
-      line: "на свой счёт или обмен USDC · не тратит лимит",
+      line: usdc ? "на свой счёт или обмен USDC · не тратит лимит" : "на свой счёт · не тратит лимит",
       icon: "transfer",
       tint: color.fg.muted,
       onPress: () => setStep({ to: "cash", mode: "transfer" }),

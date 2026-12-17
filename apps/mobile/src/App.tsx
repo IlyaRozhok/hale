@@ -18,6 +18,7 @@ import { registerPush } from "./push";
 import { useApi } from "./api/context";
 import { SessionProvider } from "./session";
 import { FaceIdLock, PrivacyProvider } from "./privacy";
+import { hapticMutationCache } from "./haptics";
 
 const { color } = tokens;
 const DAY = 24 * 60 * 60 * 1000;
@@ -43,7 +44,8 @@ export default function App() {
   const [token, setToken] = useState<string | null | undefined>(undefined);
 
   const client = useMemo(
-    () => new QueryClient({ defaultOptions: { queries: { gcTime: 7 * DAY, retry: 1 } } }),
+    // A change the person made answers with a light tap once the server has taken it (Н6).
+    () => new QueryClient({ mutationCache: hapticMutationCache(), defaultOptions: { queries: { gcTime: 7 * DAY, retry: 1 } } }),
     [],
   );
   const persister = useMemo(() => createStorePersister(keychain, CACHE_KEY), []);

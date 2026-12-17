@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { RunwayDto } from "@hale/contracts";
 import { watchMotion } from "../testing";
 import { Runway } from "./Runway";
+import { CHART_TEXT_MAX } from "../runwayChart";
 
 const run = (over: Partial<RunwayDto> = {}): RunwayDto => ({
   endOn: "2026-11-15",
@@ -43,8 +44,15 @@ const yields = () => screen.getByTestId("runway-chart").props.onResponderTermina
 const giveUp = () => fireEvent(screen.getByTestId("runway-chart"), "responderTerminate");
 const HIDDEN = { includeHiddenElements: true };
 const measure = () => fireEvent(screen.getByTestId("runway-chart"), "layout", { nativeEvent: { layout: { width: 400, height: 112 } } });
+/** The system's text size (Settings → Display → Text Size): 1 is the usual one; jest starts at 2. */
+const textSize = (fontScale: number) => act(() => Dimensions.set({ window: { ...Dimensions.get("window"), fontScale }, screen: Dimensions.get("screen") }));
+const JEST_FONT_SCALE = Dimensions.get("window").fontScale;
 
 describe("Runway", () => {
+  // The places of the labels below are worked out at the usual text size; jest's own is twice that (Н6).
+  beforeEach(() => textSize(1));
+  afterEach(() => textSize(JEST_FONT_SCALE));
+
   it("names the reserve to the income with one figure and marks only the ends of the axis", async () => {
     await render(<Runway runway={run()} today="2026-11-11" />);
     expect(screen.getByText("Останется к доходу")).toBeTruthy();
@@ -311,7 +319,7 @@ describe("Runway", () => {
       expect(screen.queryByTestId("runway-end", HIDDEN)).toBeNull();
     });
 
-    it("an amount is never cut: the figure at the end has no width of its own and no label grows with the system text", async () => {
+    it("an amount is never cut: the figure at the end has no width of its own, and labels grow with the system text only so far", async () => {
       for (const reserve of [0, 500, 50_000, 99_900, 310_000]) {
         const points = run().points.map((p, i, all) => (i === all.length - 1 ? { ...p, balance: reserve } : p));
         const { unmount } = await render(<Runway runway={run({ reserve, points })} today="2026-11-11" showHead={false} />);
@@ -323,7 +331,8 @@ describe("Runway", () => {
         expect(style.maxWidth).toBeUndefined();
         expect(style.right).toBeGreaterThanOrEqual(0);
         expect(end.props.numberOfLines).toBeUndefined();
-        expect(end.props.allowFontScaling).toBe(false);
+        expect(end.props.allowFontScaling).not.toBe(false);
+        expect(end.props.maxFontSizeMultiplier).toBe(CHART_TEXT_MAX);
         await unmount();
       }
       await render(<Runway runway={run()} today="2026-11-11" />);
@@ -331,11 +340,55 @@ describe("Runway", () => {
       const label = screen.getByTestId("runway-label-7", HIDDEN);
       const name = within(label).getByText("Квартплата", HIDDEN);
       const amount = within(label).getByText("−3\u00A0000\u00A0₴", HIDDEN);
-      expect(name.props.allowFontScaling).toBe(false);
-      expect(amount.props.allowFontScaling).toBe(false);
+      for (const text of [name, amount]) {
+        expect(text.props.allowFontScaling).not.toBe(false);
+        expect(text.props.maxFontSizeMultiplier).toBe(CHART_TEXT_MAX);
+      }
       // Only the name gives way in a narrow box.
       expect(amount.props.numberOfLines).toBeUndefined();
       expect(StyleSheet.flatten(amount.props.style).flexShrink).toBe(0);
+    });
+
+    describe("with a larger system text (Н6)", () => {
+      it("the labels' room is reckoned at the size they are drawn, up to the bound", async () => {
+        const boxAt = async (fontScale: number) => {
+          await textSize(fontScale);
+          const { unmount } = await render(<Runway runway={run({ events: [{ id: "7", date: "2026-11-14", name: "Аренда", amount: 500_000 }] })} today="2026-11-11" />);
+          await measure();
+          const label = screen.queryByTestId("runway-label-7", HIDDEN);
+          const box = label ? StyleSheet.flatten(label.props.style) : null;
+          await unmount();
+          return box ? { height: box.height as number, maxWidth: box.maxWidth as number } : null;
+        };
+        const usual = (await boxAt(1))!;
+        const large = (await boxAt(1.2))!;
+        const huge = (await boxAt(3.1))!;
+        expect(large.height).toBeCloseTo(usual.height * 1.2);
+        expect(large.maxWidth).toBeGreaterThan(usual.maxWidth);
+        // Past the bound nothing grows further: the text does not either.
+        expect(huge.height).toBeCloseTo(usual.height * CHART_TEXT_MAX);
+      });
+
+      it("the «ноль» label stands higher over the line by the height it grew", async () => {
+        const topAt = async (fontScale: number) => {
+          await textSize(fontScale);
+          const { unmount } = await render(<Runway runway={shortRun()} today="2026-11-11" />);
+          await measure();
+          const top = StyleSheet.flatten(screen.getByText("ноль 14 ноя", HIDDEN).props.style).top as number;
+          await unmount();
+          return top;
+        };
+        const usual = await topAt(1);
+        expect(await topAt(1.2)).toBeCloseTo(usual - 16 * 0.2);
+        expect(await topAt(3.1)).toBeCloseTo(usual - 16 * (CHART_TEXT_MAX - 1));
+      });
+
+      it("the «ноль» label grows with the others and no further", async () => {
+        await textSize(1);
+        await render(<Runway runway={shortRun()} today="2026-11-11" />);
+        await measure();
+        expect(screen.getByText("ноль 14 ноя", HIDDEN).props.maxFontSizeMultiplier).toBe(CHART_TEXT_MAX);
+      });
     });
 
     it("a short name in capitals gets the room it needs", async () => {
@@ -416,6 +469,9 @@ describe("Runway", () => {
 });
 
 describe("Runway, the entrance (ЧЛ8)", () => {
+  beforeEach(() => textSize(1));
+  afterEach(() => textSize(JEST_FONT_SCALE));
+
   const flatStyle = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
   const draw = () => screen.getByTestId("runway-draw");
   const shift = () => Number(JSON.stringify((flatStyle(draw()).transform as { translateX: unknown }[])[0]!.translateX));

@@ -1,13 +1,16 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert } from "react-native";
+import * as Haptics from "expo-haptics";
 import { AddSheet } from "./AddSheet";
-import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
+import { balanceFixture, fakeApi, renderWith, todayFixture, txFixture } from "../testing";
 import { kyivDate } from "../format";
 
 const noop = () => undefined;
 const press = async (name: string | RegExp) => fireEvent.press(await screen.findByRole("button", { name }));
 const started = () => ({ cash: jest.fn(async () => ({ started: true, start: "2026-11-01", balance: 250_000 })) });
 const notStarted = () => ({ cash: jest.fn(async () => ({ started: false, start: null, balance: 0 })) });
+/** The person keeps USDC on Binance (a balance kept by hand named so): only then is an exchange of USDC offered (Н6). */
+const withBinance = () => ({ manualBalances: jest.fn(async () => [balanceFixture()]) });
 const rent = { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-12-06", kind: "obligation", currency: "UAH" };
 const internet = { id: "2", name: "Интернет", amount: 30_000, dueOn: "2026-12-10", kind: "obligation", currency: "UAH" };
 const withUpcoming = (upcoming: (typeof rent)[]) => ({ today: jest.fn(async () => todayFixture({ date: "2026-11-22", upcoming })) });
@@ -23,11 +26,55 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     expect(await screen.findByText("Квартплата · 6 дек")).toBeTruthy();
     for (const name of ["Трата", "Поступление", "Отметить оплату", "Перевод между своими счетами"]) expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(screen.getByText("доход или вернули долг")).toBeTruthy();
-    // The subtitle names the kind as it is now called, «На свой счёт» (Я5).
-    expect(screen.getByText("на свой счёт или обмен USDC · не тратит лимит")).toBeTruthy();
+    // The subtitle names the kind as it is now called, «На свой счёт» (Я5); without Binance it says nothing of USDC (Н6).
+    expect(await screen.findByText("на свой счёт · не тратит лимит")).toBeTruthy();
+    expect(screen.queryByText(/USDC/)).toBeNull();
     expect(screen.queryByText(/отдал/i)).toBeNull();
     // No form yet: the action comes first.
     expect(screen.queryByLabelText("Сумма")).toBeNull();
+  });
+
+  describe("USDC only for those who keep it (Н6)", () => {
+    it("with a Binance balance the transfer's line names the exchange of USDC", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), ...withBinance() }));
+      expect(await screen.findByText("на свой счёт или обмен USDC · не тратит лимит")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Перевод между своими счетами" }).props.accessibilityHint).toBe("на свой счёт или обмен USDC · не тратит лимит");
+    });
+
+    it("without one, nothing in «+» speaks of USDC, aloud either", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), manualBalances: jest.fn(async () => [balanceFixture({ name: "Монобанка", currency: "UAH" })]) }));
+      expect(await screen.findByText("на свой счёт · не тратит лимит")).toBeTruthy();
+      expect(screen.queryByText(/USDC/)).toBeNull();
+      expect(screen.getByRole("button", { name: "Перевод между своими счетами" }).props.accessibilityHint).toBe("на свой счёт · не тратит лимит");
+    });
+
+    it("while the balances load USDC is not named; it is once they say Binance", async () => {
+      let answer: (b: ReturnType<typeof balanceFixture>[]) => void = () => undefined;
+      const api = fakeApi({ ...started(), manualBalances: jest.fn(() => new Promise((r) => (answer = r))) });
+      await renderWith(<AddSheet onClose={noop} />, api);
+      expect(await screen.findByText("на свой счёт · не тратит лимит")).toBeTruthy();
+      await act(async () => answer([balanceFixture()]));
+      expect(await screen.findByText("на свой счёт или обмен USDC · не тратит лимит")).toBeTruthy();
+    });
+
+    it("a failed load of the balances names no USDC either", async () => {
+      await renderWith(<AddSheet onClose={noop} />, fakeApi({ ...started(), manualBalances: jest.fn(async () => Promise.reject(new Error("offline"))) }));
+      expect(await screen.findByText("на свой счёт · не тратит лимит")).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText(/USDC/)).toBeNull());
+    });
+
+    it("without Binance the transfer is only «На свой счёт»: no exchange, nothing to switch", async () => {
+      const api = fakeApi(started());
+      await renderWith(<AddSheet onClose={noop} />, api);
+      await press("Перевод между своими счетами");
+      expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+      expect(screen.queryByText(/USDC/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Обмен USDC" })).toBeNull();
+      expect(screen.queryByTestId("cash-kind")).toBeNull();
+      await fireEvent.changeText(screen.getByLabelText("Сумма"), "500");
+      await press("Сохранить");
+      await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "own_out", amount: 50_000, date: kyivDate() }));
+    });
   });
 
   it("has no «Отметить оплату» when nothing is due", async () => {
@@ -56,6 +103,8 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
       await press("Сохранить");
       await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "spend", amount: 24_000, category: "cafe", date: kyivDate() }));
       await waitFor(() => expect(onClose).toHaveBeenCalled());
+      // A save answers with one light tap (Н6).
+      expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     });
 
     it("shows each category with its icon, as the operation's card does, and the chosen one says so (Я7)", async () => {
@@ -170,8 +219,8 @@ describe("AddSheet: one window for everything entered by hand (Д5)", () => {
     await waitFor(() => expect(api.addCashOperation).toHaveBeenCalledWith({ kind: "received", amount: 100_000, date: kyivDate(), note: "Вернули долг" }));
   });
 
-  it("«Перевод между своими счетами» holds «На свой счёт» and «Обмен USDC»", async () => {
-    const api = fakeApi(started());
+  it("«Перевод между своими счетами» holds «На свой счёт» and «Обмен USDC» for a person with Binance", async () => {
+    const api = fakeApi({ ...started(), ...withBinance() });
     await renderWith(<AddSheet onClose={noop} />, api);
     await press("Перевод между своими счетами");
     expect(await screen.findByRole("button", { name: "На свой счёт" })).toBeTruthy();

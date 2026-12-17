@@ -5,7 +5,7 @@ import { Plan } from "./Plan";
 import { Today } from "./Today";
 import { MainTabs } from "../MainTabs";
 import { CashSheet } from "../components/CashSheet";
-import { fakeApi, renderWith, todayFixture, txFixture } from "../testing";
+import { balanceFixture, fakeApi, renderWith, todayFixture, txFixture } from "../testing";
 import { kyivDate } from "../format";
 import { ApiError } from "../api/client";
 import { MANUAL_BALANCES_KEY } from "../api/queries";
@@ -96,8 +96,11 @@ describe("USDC exchanged for cash (Б22)", () => {
   });
   const listed = () => ({ transactions: jest.fn(async () => ({ items: [exchanged], nextCursor: null, dayTotals: {} })), ...started() });
 
+  // An exchange of USDC is offered in «+» only to a person who keeps USDC on Binance (Н6).
+  const withBinance = () => ({ ...started(), manualBalances: jest.fn(async () => [balanceFixture()]) });
+
   it("a fourth kind with two amounts, a sentence that follows them, and one save", async () => {
-    const api = fakeApi(started());
+    const api = fakeApi(withBinance());
     const { client } = await renderWith(menu, api);
     const refetched = jest.spyOn(client, "invalidateQueries");
     await openAdd();
@@ -117,7 +120,7 @@ describe("USDC exchanged for cash (Б22)", () => {
   });
 
   it("asks for both amounts before saving", async () => {
-    const api = fakeApi(started());
+    const api = fakeApi(withBinance());
     await renderWith(menu, api);
     await openAdd();
     await press("Перевод между своими счетами");

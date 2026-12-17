@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, StyleSheet } from "react-native";
+import * as Haptics from "expo-haptics";
 import { tokens } from "@hale/tokens";
 import type { BridgeStateDto, DailyStateDto } from "@hale/contracts";
 import { Today } from "./Today";
@@ -1608,6 +1609,32 @@ describe("Today, questions", () => {
     await waitFor(() => expect(api.dismissPaymentMatch).toHaveBeenCalledWith(7, 91));
     expect(api.payWith).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(PAYMENT_PAID.text)).toBeNull());
+  });
+
+  it("an answer taps the phone lightly once it is saved, each answer of its own (Н6)", async () => {
+    const impact = Haptics.impactAsync as jest.Mock;
+    impact.mockClear();
+    const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })) });
+    await renderWith(<Today onOpenActivity={noop} />, api);
+    await openQuestions();
+    // Loading the screen taps nothing.
+    expect(impact).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByRole("button", { name: "Нет" }));
+    await waitFor(() => expect(api.dismissPaymentMatch).toHaveBeenCalledWith(7, 91));
+    await waitFor(() => expect(impact).toHaveBeenCalledTimes(1));
+    expect(impact).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
+  });
+
+  it("an answer that was not saved taps nothing (Н6)", async () => {
+    const impact = Haptics.impactAsync as jest.Mock;
+    impact.mockClear();
+    const payWith = jest.fn().mockRejectedValueOnce(new Error("offline"));
+    const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })), payWith });
+    await renderWith(<Today onOpenActivity={noop} />, api);
+    await openQuestions();
+    await fireEvent.press(await screen.findByRole("button", { name: "Да" }));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(impact).not.toHaveBeenCalled();
   });
 
   it("an answer that was not saved brings the card back with the line under the operation (ЯВ10)", async () => {

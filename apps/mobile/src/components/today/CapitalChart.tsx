@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CapitalDayDto } from "@hale/contracts";
 import { chartLabel, compactMoney, pointNote } from "../../capital";
 import { capitalChart, capitalScale, capitalSeries } from "../../capitalChart";
 import { formatMoney, shortDate } from "../../format";
-import { nearestDay } from "../../runwayChart";
+import { CHART_TEXT_MAX, chartTextScale, nearestDay } from "../../runwayChart";
 import { runwayGesture, type RunwayGesture } from "../../runwayGesture";
 import { CapitalLine } from "./CapitalLine";
 import { CAPITAL_LAYOUT } from "./capitalLayout";
@@ -16,7 +16,6 @@ const PAD = 12;
 const EDGE = 10;
 /** The touched day's note: wide enough for «28 ноя · оценка» and for a long sum. */
 const TIP_WIDTH = 136;
-const TIP_HEIGHT = 2 * space.sm + type.caption.lineHeight + type.label.lineHeight;
 const TIP_GAP = 10;
 
 /**
@@ -34,10 +33,17 @@ const TIP_GAP = 10;
  *   sideways it moves along the days and holds the touch; up or down it belongs to the page, which scrolls and
  *   pulls to refresh over the chart as anywhere, and the note goes away.
  * - For VoiceOver the chart is one image said in words by `chartLabel`; the captions and the note are hidden.
+ * - The captions and the note grow with the system's text size up to `CHART_TEXT_MAX` (task Н6), and the scale's
+ *   column, the dates' line and the note grow with them, so a caption still stands whole in its place.
  */
 export function CapitalChart({ days, from, to }: { days: readonly CapitalDayDto[]; from: string; to: string }) {
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
+  // How much larger the captions are drawn than the sizes of `CAPITAL_LAYOUT` (Н6).
+  const k = chartTextScale(useWindowDimensions().fontScale);
+  const tipWidth = TIP_WIDTH * k;
+  const tipHeight = 2 * space.sm + (type.caption.lineHeight + type.label.lineHeight) * k;
+  const scaleWidth = CAPITAL_LAYOUT.scale * k;
   const touched = useRef<number | null>(null);
   const gesture = useRef<{ x: number; y: number; kind: RunwayGesture } | null>(null);
   const points = useMemo(() => capitalSeries(days, from, to), [days, from, to]);
@@ -81,18 +87,20 @@ export function CapitalChart({ days, from, to }: { days: readonly CapitalDayDto[
   const tip =
     point && selected !== null && chart.xs[selected] !== undefined
       ? {
-          left: Math.min(Math.max(0, EDGE + chart.xs[selected]! - TIP_WIDTH / 2), Math.max(0, width - TIP_WIDTH)),
+          left: Math.min(Math.max(0, EDGE + chart.xs[selected]! - tipWidth / 2), Math.max(0, width - tipWidth)),
           // Over the day's dot; under it when there is no room above.
-          top: chart.ys[selected]! - TIP_GAP - TIP_HEIGHT >= 0 ? chart.ys[selected]! - TIP_GAP - TIP_HEIGHT : chart.ys[selected]! + TIP_GAP,
+          top: chart.ys[selected]! - TIP_GAP - tipHeight >= 0 ? chart.ys[selected]! - TIP_GAP - tipHeight : chart.ys[selected]! + TIP_GAP,
+          width: tipWidth,
+          height: tipHeight,
         }
       : null;
 
   return (
     <View testID="capital-chart" accessible accessibilityRole="image" accessibilityLabel={label} style={styles.root}>
       <View style={styles.plot}>
-        <View testID="capital-scale" style={styles.scale} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View testID="capital-scale" style={[styles.scale, { width: scaleWidth }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {scale.ticks.map((tick, i) => (
-            <Text key={tick} style={[styles.tick, styles.scaleTick, { top: chart.grid[i]! - type.caption.lineHeight / 2 }]} numberOfLines={1} allowFontScaling={false}>
+            <Text key={tick} style={[styles.tick, styles.scaleTick, { top: chart.grid[i]! - (type.caption.lineHeight * k) / 2 }]} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
               {compactMoney(tick, scale.step)}
             </Text>
           ))}
@@ -111,22 +119,27 @@ export function CapitalChart({ days, from, to }: { days: readonly CapitalDayDto[
           {width > 0 && <CapitalLine chart={chart} width={width} height={CAPITAL_LAYOUT.chart} edge={EDGE} selected={selected} />}
           {tip && point && (
             <View testID="capital-tip" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.tip, tip]}>
-              <Text testID="capital-tip-date" style={styles.tipDate} numberOfLines={1} allowFontScaling={false}>
+              <Text testID="capital-tip-date" style={styles.tipDate} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
                 {pointNote(point.date, point.restored)}
               </Text>
-              <Text testID="capital-tip-sum" style={styles.tipSum} numberOfLines={1} allowFontScaling={false}>
+              <Text testID="capital-tip-sum" style={styles.tipSum} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
                 {formatMoney(point.value)}
               </Text>
             </View>
           )}
         </View>
       </View>
-      <View testID="capital-axis" style={styles.axis} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        testID="capital-axis"
+        style={[styles.axis, { height: CAPITAL_LAYOUT.axis * k, marginLeft: scaleWidth + EDGE }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         {/* With one day alone there is no first date: the day stands at the right end. */}
-        <Text testID="capital-axis-from" style={styles.tick} numberOfLines={1}>
+        <Text testID="capital-axis-from" style={styles.tick} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
           {first ? shortDate(first.date, last.date) : ""}
         </Text>
-        <Text testID="capital-axis-to" style={styles.tick} numberOfLines={1}>
+        <Text testID="capital-axis-to" style={styles.tick} numberOfLines={1} maxFontSizeMultiplier={CHART_TEXT_MAX}>
           {shortDate(last.date)}
         </Text>
       </View>
@@ -137,14 +150,14 @@ export function CapitalChart({ days, from, to }: { days: readonly CapitalDayDto[
 const styles = StyleSheet.create({
   root: { gap: CAPITAL_LAYOUT.axisGap },
   plot: { flexDirection: "row" },
-  scale: { width: CAPITAL_LAYOUT.scale, height: CAPITAL_LAYOUT.chart },
+  scale: { height: CAPITAL_LAYOUT.chart },
   scaleTick: { position: "absolute", left: 0 },
   canvas: { flex: 1, height: CAPITAL_LAYOUT.chart },
   // The dates stand under the ends of the line: past the scale's column, and in by the room the end dots need.
-  axis: { height: CAPITAL_LAYOUT.axis, marginLeft: CAPITAL_LAYOUT.scale + EDGE, marginRight: EDGE, flexDirection: "row", justifyContent: "space-between" },
+  axis: { marginRight: EDGE, flexDirection: "row", justifyContent: "space-between" },
   tick: { ...type.caption, color: color.fg.subtle, fontVariant: ["tabular-nums"] },
   // A small solid note over the chart; it takes no touch.
-  tip: { position: "absolute", width: TIP_WIDTH, height: TIP_HEIGHT, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: color.surface.raised },
+  tip: { position: "absolute", paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: color.surface.raised },
   tipDate: { ...type.caption, color: color.fg.muted, fontVariant: ["tabular-nums"] },
   tipSum: { ...type.label, color: color.fg.strong, fontVariant: ["tabular-nums"] },
 });

@@ -1,6 +1,7 @@
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { tokens } from "@hale/tokens";
 import { CAPITAL_LAYOUT } from "./today/capitalLayout";
+import { chartTextScale } from "../runwayChart";
 
 const { color, radius, space, touchMin } = tokens;
 
@@ -24,6 +25,8 @@ const ROWS = 3;
  * label are what the screen's tests and VoiceOver use.
  */
 export function TodaySkeleton() {
+  // The dates under the chart grow with the system text up to a bound (Н6); their line here grows with them.
+  const axis = CAPITAL_LAYOUT.axis * chartTextScale(useWindowDimensions().fontScale);
   return (
     <View testID="today-skeleton" style={styles.root} accessibilityLabel="Загрузка">
       {/* The header shows no date (Н1а) and its buttons come with the data: the row only keeps its height. */}
@@ -41,7 +44,7 @@ export function TodaySkeleton() {
       </View>
       <View testID="skeleton-chart">
         <View testID="skeleton-chart-canvas" style={[styles.bar, styles.canvas]} />
-        <View testID="skeleton-chart-axis" style={styles.axis}>
+        <View testID="skeleton-chart-axis" style={[styles.axis, { height: axis }]}>
           <Bar width={36} height={10} />
           <Bar width={72} height={10} />
         </View>
@@ -78,7 +81,7 @@ const styles = StyleSheet.create({
   change: { height: CAPITAL_LAYOUT.changeLine, justifyContent: "center" },
   // `CapitalChart.tsx`: the canvas, then the captions.
   canvas: { height: CAPITAL_LAYOUT.chart },
-  axis: { marginTop: CAPITAL_LAYOUT.axisGap, height: CAPITAL_LAYOUT.axis, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  axis: { marginTop: CAPITAL_LAYOUT.axisGap, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   // `PeriodSwitch.tsx`: the control at the left of a row `touchMin` tall.
   periods: { height: CAPITAL_LAYOUT.periods, flexDirection: "row", alignItems: "center" },
   // `CapitalRows.tsx`: the name at the left, the figure at the right.

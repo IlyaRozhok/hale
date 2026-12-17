@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
+import * as Haptics from "expo-haptics";
 import { PaymentPaidSheet } from "./PaymentPaidSheet";
 import { fakeApi, renderWith, txFixture } from "../testing";
 
@@ -246,6 +247,32 @@ describe("while saving (ЯВ24)", () => {
     await press("Назад");
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("a light tap when it is saved (Н6)", () => {
+  const impact = Haptics.impactAsync as jest.Mock;
+  beforeEach(() => impact.mockClear());
+
+  it("«Оплачено» taps once the server has taken it", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
+    let answer!: () => void;
+    api.markPaid.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-09" onClose={noop} />, api);
+    await press("Оплачено");
+    await waitFor(() => expect(api.markPaid).toHaveBeenCalledWith(11));
+    expect(impact).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await waitFor(() => expect(impact).toHaveBeenCalledTimes(1));
+  });
+
+  it("a failed save is quiet", async () => {
+    const api = fakeApi({ paymentCandidates: jest.fn(async () => []) });
+    api.markPaid.mockRejectedValueOnce(new Error("offline"));
+    await renderWith(<PaymentPaidSheet payment={payment} today="2026-11-09" onClose={noop} />, api);
+    await press("Оплачено");
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(impact).not.toHaveBeenCalled();
   });
 });
 

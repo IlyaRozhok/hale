@@ -7,6 +7,7 @@ import type { CashCardAnswer, CashDepositAnswerName, GoalInput, GoalPatch, TxTyp
 import type { AccountPatch, ExchangeInput, ManualBalanceInput, TransactionFilterName } from "@hale/contracts";
 import { ApiError, type ManualBalancePatch, type TransactionEdit, type TransactionsFilter } from "./client";
 import { useApi } from "./context";
+import { HAPTIC } from "../haptics";
 
 export const TODAY_KEY = ["today"] as const;
 export const GOALS_KEY = ["goals"] as const;
@@ -75,6 +76,7 @@ export function useNotSubscription() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ key, mark }: { key: string; mark: boolean }) => (mark ? api.markNotSubscription(key) : api.unmarkNotSubscription(key)),
     onSuccess: () => Promise.all([INSIGHTS_KEY, OBSERVATION_KEY].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
@@ -107,6 +109,7 @@ export function useChooseBridge() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (dailyAmount: number) => api.chooseBridge(dailyAmount),
     onSuccess: (today: TodayDto) => client.setQueryData(TODAY_KEY, today),
   });
@@ -116,6 +119,7 @@ export function useCancelBridge() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: () => api.cancelBridge(),
     onSuccess: (today: TodayDto) => client.setQueryData(TODAY_KEY, today),
   });
@@ -125,6 +129,7 @@ export function useConfirmIncome() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     // Without `amount` the call carries no body: «Да, 2 700 $» works against an older server.
     mutationFn: ({ eventId, amount }: { eventId: number; amount?: number }) =>
       amount === undefined ? api.confirmIncome(eventId) : api.confirmIncome(eventId, amount),
@@ -137,6 +142,7 @@ export function useMatchUsdc() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ eventId, transactionId }: { eventId: number; transactionId: number }) => api.matchUsdc(eventId, transactionId),
     onSuccess: () =>
       Promise.all([
@@ -151,6 +157,7 @@ export function useDismissUsdcMatch() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (transactionId: number) => api.dismissUsdcMatch(transactionId),
     onSuccess: () => invalidateToday(client),
   });
@@ -173,6 +180,7 @@ export function useSaveBinanceBalance() {
 function useManualBalanceMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: () =>
       Promise.all([
@@ -225,6 +233,7 @@ export function useSetIncomeDate() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ eventId, date }: { eventId: number; date: string }) => api.setIncomeDate(eventId, date),
     onSuccess: () => Promise.all([invalidateToday(client), client.invalidateQueries({ queryKey: INCOME_EVENTS_KEY })]),
   });
@@ -265,6 +274,7 @@ export function useEditTransaction() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ id, patch }: { id: number; patch: TransactionEdit }) =>
       api.editTransaction(id, patch),
     // A new type undoes an answer about where cash came from (Б21): the wallet and Binance may change too.
@@ -285,6 +295,7 @@ export function useSetExchange() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ id, input }: { id: number; input: ExchangeInput }) => api.setExchange(id, input),
     onSuccess: () => Promise.all(EXCHANGE_RELOADS.map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
@@ -295,6 +306,7 @@ export function useUndoExchange() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (id: number) => api.undoExchange(id),
     onSuccess: () => Promise.all(EXCHANGE_RELOADS.map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
@@ -309,6 +321,7 @@ export function useLabelRecipient() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ counterKey, label }: { counterKey: string; label: RecipientLabelName }) => api.labelRecipient(counterKey, label),
     onSuccess: () =>
       Promise.all([
@@ -341,6 +354,7 @@ export function useSaveSettings() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    // No tap (Н6): a setting changes on the screen at once, under the system's own switch or slider.
     mutationFn: (patch: SettingsPatch) => api.patchSettings(patch),
     onMutate: async (patch) => {
       await Promise.all([client.cancelQueries({ queryKey: TODAY_KEY }), client.cancelQueries({ queryKey: SETTINGS_KEY })]);
@@ -386,6 +400,7 @@ export function useTaxPayments() {
 function usePlanMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: () =>
       Promise.all(
@@ -478,6 +493,7 @@ export function useMarkPaid() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (id: number) => api.markPaid(id),
     onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: PAYMENTS_KEY }), invalidateToday(client), client.invalidateQueries({ queryKey: CAP_PREVIEW_KEY })]),
   });
@@ -492,6 +508,7 @@ export function useLoanHistory() {
 function useLoanMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: () =>
       Promise.all([
@@ -537,6 +554,7 @@ export function useGoals() {
 function useGoalMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: GOALS_KEY }), invalidateToday(client)]),
   });
@@ -567,6 +585,7 @@ export function useCash() {
 function useCashMutation<V>(mutationFn: (vars: V) => Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: () =>
       Promise.all([
@@ -615,6 +634,7 @@ export function useChangeDepositAnswer() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ id, answer }: { id: number; answer: CashDepositAnswerName }) => api.changeDepositAnswer(id, answer),
     onSuccess: () =>
       Promise.all(
@@ -630,6 +650,7 @@ export function usePayFromWallet() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (paymentId: number) => api.payFromWallet(paymentId),
     onSuccess: () =>
       Promise.all([
@@ -653,6 +674,7 @@ export function usePayWith() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ paymentId, transactionIds }: { paymentId: number; transactionIds: number[] }) => api.payWith(paymentId, transactionIds),
     onSuccess: () =>
       Promise.all(
@@ -666,6 +688,7 @@ export function useDismissPaymentMatch() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: ({ paymentId, transactionId }: { paymentId: number; transactionId: number }) => api.dismissPaymentMatch(paymentId, transactionId),
     onSuccess: () => invalidateToday(client),
   });
@@ -699,6 +722,7 @@ export function useDeleteRule() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (id: number) => api.deleteRule(id),
     onSuccess: () =>
       Promise.all(
@@ -728,6 +752,7 @@ export function useCategoryList(): CategoryList {
 function useCategoryMutation<V, R>(mutationFn: (vars: V) => Promise<R>, onSaved?: (result: R, client: QueryClient) => void) {
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn,
     onSuccess: (result: R) => {
       onSaved?.(result, client);
@@ -760,6 +785,7 @@ export function useReorderCategories() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    // No tap (Н6): the new order shows at once, before the server answers.
     mutationFn: (keys: string[]) => api.reorderCategories(keys),
     onMutate: async (keys: string[]) => {
       await client.cancelQueries({ queryKey: CATEGORIES_KEY });
@@ -817,6 +843,7 @@ export function useMarkObservationShown(): (date: string, ref: ObservationRef) =
   const api = useApi();
   const client = useQueryClient();
   const mutation = useMutation({
+    // No tap (Н6): the app sends this by itself, the person did nothing.
     mutationFn: (ref: ObservationRef) => api.observationShown(ref),
     onSuccess: (o: ObservationDto | null) => client.setQueryData(OBSERVATION_KEY, o),
     onError: (e: unknown) => {
@@ -838,6 +865,7 @@ export function useDismissObservation() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    meta: HAPTIC,
     mutationFn: (ref: ObservationRef) => api.dismissObservation(ref),
     // Today's observation is gone at once (the server has none once it is dismissed), then asked for again.
     onSuccess: () => {

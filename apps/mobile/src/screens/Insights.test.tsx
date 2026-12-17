@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Pressable, StyleSheet } from "react-native";
+import * as Haptics from "expo-haptics";
 import { tokens } from "@hale/tokens";
 import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
 import { Insights } from "./Insights";
@@ -1038,6 +1039,9 @@ describe("Insights", () => {
       expect(onOpenObservation).toHaveBeenCalledWith("cafe", "2026-11-01", "2026-11-16");
       expect(onOpenCategory).not.toHaveBeenCalled();
       await waitFor(() => expect(api.observationShown).toHaveBeenCalledWith({ kind: "spike", category: "cafe" }));
+      // The mark is the app's own, not the person's: the phone is not tapped (Н6).
+      await act(async () => undefined);
+      expect(Haptics.impactAsync).not.toHaveBeenCalled();
       // «Итоги» shown again the same day do not mark it again.
       await unmount();
       await renderWith(<Insights now={now} />, api, client);

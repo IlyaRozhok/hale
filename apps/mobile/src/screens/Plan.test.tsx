@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, StyleSheet } from "react-native";
+import * as Haptics from "expo-haptics";
 import type { OwnMoneyItemDto, TodayDto } from "@hale/contracts";
 import { Plan } from "./Plan";
 import { Today } from "./Today";
@@ -828,8 +829,11 @@ describe("Plan, obligatory payments", () => {
     expect(alert.mock.calls[0]![1]).toBe("Неоплаченные платежи исчезнут из плана, оплаченные останутся.");
     expect(alert.mock.calls[0]![2]!.map((b) => b.text)).toEqual(["Оставить", "Удалить"]);
     expect(api.deleteRecurring).not.toHaveBeenCalled();
+    // Asking taps nothing; the deletion the server took taps once (Н6).
+    expect(Haptics.impactAsync).not.toHaveBeenCalled();
     await act(async () => alert.mock.calls[0]![2]!.find((b) => b.style === "destructive")!.onPress!());
     await waitFor(() => expect(api.deleteRecurring).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByLabelText("Какого числа")).toBeNull());
     await press("Изменить: Страховка");
     await press("Удалить платёж");

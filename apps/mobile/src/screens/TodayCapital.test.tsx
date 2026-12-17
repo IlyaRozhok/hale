@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { focusManager } from "@tanstack/react-query";
 import { tokens } from "@hale/tokens";
 import type { CapitalDayDto, CapitalDto, DailyStateDto, TodayDto } from "@hale/contracts";
@@ -7,6 +7,8 @@ import { Today } from "./Today";
 import { capitalDayFixture, fakeApi, insightsFixture, makeClient, memoryStore, renderWith, todayFixture } from "../testing";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { ApiError } from "../api/client";
+import { CHART_TEXT_MAX } from "../runwayChart";
+import { CAPITAL_LAYOUT } from "../components/today/capitalLayout";
 
 jest.mock("../metal", () => {
   const { View } = require("react-native");
@@ -241,6 +243,46 @@ describe("«Обзор»: Today with the capital (К3)", () => {
       expect(tip.props.accessibilityElementsHidden).toBe(true);
       expect(screen.queryByTestId("capital-tip")).toBeNull();
       expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toMatch(/^Мои деньги с 3 окт по 2 ноя/);
+    });
+  });
+
+  describe("with a larger system text (Н6)", () => {
+    const JEST_FONT_SCALE = Dimensions.get("window").fontScale;
+    const textSize = (fontScale: number) => act(() => Dimensions.set({ window: { ...Dimensions.get("window"), fontScale }, screen: Dimensions.get("screen") }));
+    afterEach(() => textSize(JEST_FONT_SCALE));
+    const widthOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id, HIDDEN).props.style).width as number;
+
+    it("the captions grow with it up to a bound, and so do the scale's column and the note", async () => {
+      const sizesAt = async (fontScale: number) => {
+        await textSize(fontScale);
+        const { unmount } = await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital: capitalOf(history()) }));
+        const canvas = await layCanvas();
+        await touch(canvas, "responderGrant", 150);
+        const captions = [
+          ...within(screen.getByTestId("capital-scale", HIDDEN)).getAllByText(/./, HIDDEN),
+          screen.getByTestId("capital-axis-from", HIDDEN),
+          screen.getByTestId("capital-axis-to", HIDDEN),
+          screen.getByTestId("capital-tip-date", HIDDEN),
+          screen.getByTestId("capital-tip-sum", HIDDEN),
+        ];
+        for (const c of captions) {
+          expect(c.props.allowFontScaling).not.toBe(false);
+          expect(c.props.maxFontSizeMultiplier).toBe(CHART_TEXT_MAX);
+        }
+        const sizes = { scale: widthOf("capital-scale"), tip: widthOf("capital-tip"), axis: StyleSheet.flatten(screen.getByTestId("capital-axis", HIDDEN).props.style).height as number };
+        await unmount();
+        return sizes;
+      };
+      const usual = await sizesAt(1);
+      expect(usual.scale).toBe(CAPITAL_LAYOUT.scale);
+      expect(usual.axis).toBe(CAPITAL_LAYOUT.axis);
+      const large = await sizesAt(1.2);
+      expect(large.scale).toBeCloseTo(CAPITAL_LAYOUT.scale * 1.2);
+      expect(large.axis).toBeCloseTo(CAPITAL_LAYOUT.axis * 1.2);
+      expect(large.tip).toBeCloseTo(usual.tip * 1.2);
+      const huge = await sizesAt(3.1);
+      expect(huge.scale).toBeCloseTo(CAPITAL_LAYOUT.scale * CHART_TEXT_MAX);
+      expect(huge.tip).toBeCloseTo(usual.tip * CHART_TEXT_MAX);
     });
   });
 

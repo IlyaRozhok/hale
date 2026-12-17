@@ -9,6 +9,7 @@ import type { Api } from "./api/client";
 import type { KeyValueStore } from "./api/persist";
 import { dateLabel, kyivDate } from "./format";
 import { useReduceMotion } from "./metal/useMetalActive";
+import { hapticMutationCache } from "./haptics";
 
 /** Anonymised normal-mode response: 10 325 ₴ own money, a 30 000 ₴ credit limit, rent in four days. */
 export function todayFixture(over: Partial<TodayDto> = {}): TodayDto {
@@ -293,7 +294,8 @@ export function amountsWithDigits(): string[] {
 }
 
 export function makeClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } });
+  // The app's own mutation cache, so a saved change taps the phone in tests as it does in the app (Н6).
+  return new QueryClient({ mutationCache: hapticMutationCache(), defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } });
 }
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
