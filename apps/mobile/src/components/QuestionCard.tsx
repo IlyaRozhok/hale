@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CashCardAnswer, TodayDto } from "@hale/contracts";
-import { formatDollars, shiftDate } from "../format";
+import { formatDollars, hideAmountsIn, shiftDate } from "../format";
 import { AmountForm } from "./AmountForm";
 import { ErrorText } from "./ErrorText";
 import { Glass } from "./Glass";
@@ -72,7 +72,7 @@ export function QuestionCard({
   // The question, and under it the line when the last answer was not saved.
   const text = (
     <View style={styles.lines}>
-      <Text style={styles.text}>{question.text}</Text>
+      <Text style={styles.text}>{hideAmountsIn(question.text)}</Text>
       {failedLine}
     </View>
   );
@@ -137,8 +137,8 @@ export function QuestionCard({
       return (
         <Glass style={styles.stack}>
           <View style={styles.lines}>
-            <Text style={styles.text}>{question.text}</Text>
-            {question.detail ? <Text style={styles.hint}>{question.detail}</Text> : null}
+            <Text style={styles.text}>{hideAmountsIn(question.text)}</Text>
+            {question.detail ? <Text style={styles.hint}>{hideAmountsIn(question.detail)}</Text> : null}
             {failedLine}
           </View>
           <View style={styles.choices}>

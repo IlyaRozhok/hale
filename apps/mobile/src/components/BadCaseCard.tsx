@@ -1,14 +1,15 @@
 import { StyleSheet, Text } from "react-native";
 import { tokens } from "@hale/tokens";
 import { Glass } from "./Glass";
+import { hideAmountsIn } from "../format";
 
 const { color, space, touchMin, type } = tokens;
 
-/** A calm note about a hard moment: one compact row, plain text, no alarm. */
+/** A calm note about a hard moment: one compact row, plain text, no alarm. The server writes it; its amounts hide with «Скрыть суммы» (Н5). */
 export function BadCaseCard({ text }: { text: string }) {
   return (
     <Glass style={styles.row}>
-      <Text style={styles.text}>{text}</Text>
+      <Text style={styles.text}>{hideAmountsIn(text)}</Text>
     </Glass>
   );
 }

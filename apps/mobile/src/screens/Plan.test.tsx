@@ -3,6 +3,8 @@ import { Alert, StyleSheet } from "react-native";
 import type { OwnMoneyItemDto, TodayDto } from "@hale/contracts";
 import { Plan } from "./Plan";
 import { Today } from "./Today";
+import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
+import { amountsWithDigits, memoryStore } from "../testing";
 import { balanceFixture, fakeApi, goalFixture, loanFixture, loanHistoryFixture, makeClient, openPlanPart, ownItemsFixture, pickDate, renderWith, taxFixture, todayFixture, todayWithItems } from "../testing";
 import { dateLabel, formatMoney, kyivDate, shiftDate } from "../format";
 import { LAYOUT } from "../components/layout";
@@ -1565,3 +1567,14 @@ describe("Plan, manual loan", () => {
   });
 });
 
+
+describe("Plan with «Скрыть суммы» (Н5)", () => {
+  it("writes every amount as dots: own money, the accounts and what comes before the income", async () => {
+    await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Plan /></PrivacyProvider>, fakeApi());
+    expect(await screen.findByText("Свои деньги")).toBeTruthy();
+    await screen.findByText("Счета");
+    expect(screen.getAllByText("•••\u00A0₴").length).toBeGreaterThan(1);
+    expect(screen.queryByText("10\u00A0325\u00A0₴")).toBeNull();
+    expect(amountsWithDigits()).toEqual([]);
+  });
+});

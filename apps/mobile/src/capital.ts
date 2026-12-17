@@ -1,5 +1,5 @@
 import type { CapitalDayDto, CapitalDto, InsightsMonthDto, RunwayDto, TodayDto } from "@hale/contracts";
-import { AMOUNT_SPACE, formatMoney, formatSignedMoney, readsAboveZero, readsBelowZero, shiftDate, shortDate } from "./format";
+import { AMOUNT_SPACE, amountsHidden, formatMoney, formatSignedMoney, readsAboveZero, readsBelowZero, shiftDate, shortDate } from "./format";
 import type { CategoryList } from "./labels";
 import { monthSection } from "./monthSection";
 import { paymentsSection } from "./paymentsSection";
@@ -280,10 +280,11 @@ const CAPTION_MAX = 10;
  *   two, finer three), fewer where more would not fit, and no trailing zeros.
  * - Below that, on a scale of whole thousands: «216 тыс.».
  * - A finer scale below a million, and zero: plain money.
+ * - While amounts are hidden (Н5), the dots of every amount: «••• ₴».
  * Whole phrases with the number in its place. Never longer than `CAPTION_MAX` characters up to 10 milliard hryvnias.
  */
 export function compactMoney(value: number, step: number): string {
-  if (value === 0) return formatMoney(0);
+  if (value === 0 || amountsHidden()) return formatMoney(value);
   const sign = value < 0 ? "−" : "";
   const hryvnias = Math.abs(value) / 100;
   const stepHryvnias = Math.abs(step) / 100;

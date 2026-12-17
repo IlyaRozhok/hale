@@ -17,6 +17,7 @@ import { createPushDeps } from "./pushNative";
 import { registerPush } from "./push";
 import { useApi } from "./api/context";
 import { SessionProvider } from "./session";
+import { FaceIdLock, PrivacyProvider } from "./privacy";
 
 const { color } = tokens;
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,7 +30,12 @@ function Main() {
     void registerPush(createPushDeps(api, keychain));
   }, [api]);
 
-  return <MainTabs />;
+  // «Вход по Face ID» (Н5) locks the signed-in app; registering for notifications above does not wait for it.
+  return (
+    <FaceIdLock>
+      <MainTabs />
+    </FaceIdLock>
+  );
 }
 
 export default function App() {
@@ -84,11 +90,14 @@ export default function App() {
         persistOptions={{ persister, maxAge: 7 * DAY, dehydrateOptions: { shouldDehydrateQuery: shouldPersist } }}
       >
         <ApiProvider api={api}>
-          {token === undefined ? <View style={styles.blank} /> : token === null ? <Login deviceName={DEVICE_NAME} onSignedIn={signedIn} /> : (
-            <SessionProvider signOut={leave}>
-              <Main />
-            </SessionProvider>
-          )}
+          {/* «Вход по Face ID» and «Скрыть суммы» (Н5): read from the Keychain before anything is drawn. */}
+          <PrivacyProvider store={keychain}>
+            {token === undefined ? <View style={styles.blank} /> : token === null ? <Login deviceName={DEVICE_NAME} onSignedIn={signedIn} /> : (
+              <SessionProvider signOut={leave}>
+                <Main />
+              </SessionProvider>
+            )}
+          </PrivacyProvider>
         </ApiProvider>
       </PersistQueryClientProvider>
     </SafeAreaProvider>

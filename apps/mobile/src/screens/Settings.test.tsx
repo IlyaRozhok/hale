@@ -5,7 +5,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-
 import { SessionProvider } from "../session";
 import { Settings } from "./Settings";
 import { Plan } from "./Plan";
-import { fakeApi, makeClient, openPlanPart, renderWith, taxFixture, todayFixture } from "../testing";
+import { fakeApi, makeClient, memoryStore, openPlanPart, renderWith, taxFixture, todayFixture } from "../testing";
+import * as LocalAuthentication from "expo-local-authentication";
+import { FACE_ID_KEY, HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { NetworkError } from "../api/client";
 import { TODAY_KEY } from "../api/queries";
 
@@ -314,5 +316,85 @@ describe("Settings, sign-out", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Выйти" }));
     expect(() => pressAlert(alert, "Выйти")).not.toThrow();
     alert.mockRestore();
+  });
+});
+
+describe("Settings, Face ID and hidden amounts (Н5)", () => {
+  const auth = LocalAuthentication.authenticateAsync as jest.Mock;
+  const enrolled = LocalAuthentication.isEnrolledAsync as jest.Mock;
+  afterEach(() => {
+    auth.mockReset().mockResolvedValue({ success: true });
+    enrolled.mockReset().mockResolvedValue(true);
+  });
+  const open = async (store = memoryStore()) => {
+    await renderWith(
+      <PrivacyProvider store={store}>
+        <Settings onClose={noop} />
+      </PrivacyProvider>,
+      fakeApi(),
+    );
+    await screen.findByText("100\u00A0000\u00A0₴ в месяц");
+    return store;
+  };
+  const toggle = (name: string) => screen.getByRole("switch", { name });
+
+  it("has the two switches, both off by default", async () => {
+    await open();
+    expect(toggle("Вход по Face ID").props.value).toBe(false);
+    expect(toggle("Скрыть суммы").props.value).toBe(false);
+    expect(auth).not.toHaveBeenCalled();
+  });
+
+  it("«Скрыть суммы» writes the amounts as dots at once and keeps the choice", async () => {
+    const store = await open();
+    await fireEvent(toggle("Скрыть суммы"), "valueChange", true);
+    expect(await screen.findByText("•••\u00A0₴ в месяц")).toBeTruthy();
+    expect(screen.queryByText(/100 000 ₴/)).toBeNull();
+    expect(toggle("Скрыть суммы").props.value).toBe(true);
+    expect(store.data.get(HIDE_AMOUNTS_KEY)).toBe("1");
+    await fireEvent(toggle("Скрыть суммы"), "valueChange", false);
+    expect(await screen.findByText("100\u00A0000\u00A0₴ в месяц")).toBeTruthy();
+  });
+
+  it("«Вход по Face ID» turns on once Face ID has passed", async () => {
+    const store = await open();
+    await fireEvent(toggle("Вход по Face ID"), "valueChange", true);
+    await waitFor(() => expect(toggle("Вход по Face ID").props.value).toBe(true));
+    expect(auth).toHaveBeenCalledTimes(1);
+    expect(store.data.get(FACE_ID_KEY)).toBe("1");
+    await fireEvent(toggle("Вход по Face ID"), "valueChange", false);
+    await waitFor(() => expect(toggle("Вход по Face ID").props.value).toBe(false));
+    expect(store.data.has(FACE_ID_KEY)).toBe(false);
+  });
+
+  it("stays off without a word when the person cancels Face ID", async () => {
+    auth.mockResolvedValueOnce({ success: false, error: "user_cancel" });
+    const store = await open();
+    await fireEvent(toggle("Вход по Face ID"), "valueChange", true);
+    await waitFor(() => expect(auth).toHaveBeenCalledTimes(1));
+    expect(toggle("Вход по Face ID").props.value).toBe(false);
+    expect(store.data.has(FACE_ID_KEY)).toBe(false);
+    expect(screen.queryByText(/недоступен/)).toBeNull();
+  });
+
+  it("says quietly that Face ID is not available on this iPhone, and stays off", async () => {
+    enrolled.mockResolvedValue(false);
+    const store = await open();
+    await fireEvent(toggle("Вход по Face ID"), "valueChange", true);
+    expect(await screen.findByText("Face ID на этом iPhone недоступен.")).toBeTruthy();
+    expect(toggle("Вход по Face ID").props.value).toBe(false);
+    expect(store.data.has(FACE_ID_KEY)).toBe(false);
+  });
+
+  it("says when a switch could not be saved, and shows it as it was", async () => {
+    const store = memoryStore();
+    store.set = async () => {
+      throw new Error("keychain");
+    };
+    await open(store);
+    await fireEvent(toggle("Скрыть суммы"), "valueChange", true);
+    expect(await screen.findByText("Не удалось сохранить. Значение возвращено.")).toBeTruthy();
+    expect(toggle("Скрыть суммы").props.value).toBe(false);
+    expect(screen.getByText("100\u00A0000\u00A0₴ в месяц")).toBeTruthy();
   });
 });

@@ -16,6 +16,7 @@ import {
   toMonth,
   dueWords,
   inDaysText,
+  amountsHidden, setAmountsHidden, HIDDEN_AMOUNT, hideAmountsIn,
   dueLabel, formatMoney, formatRate, moneyParts, readsAboveZero, readsBelowZero, formatOriginal, kyivDate, kyivDateTime, formatStamp, formatUsd, isIsoDate, parseBalance, parseHryvnias, shiftDate, shortDate, taxQuarterOfDue,
 } from "./format";
 
@@ -84,6 +85,56 @@ describe("readsBelowZero, readsAboveZero (nothing looks inside a written amount)
       expect(formatMoney(kopecks).startsWith("−")).toBe(readsBelowZero(kopecks));
       expect(formatSignedMoney(kopecks).startsWith("+")).toBe(readsAboveZero(kopecks));
     }
+  });
+});
+
+describe("hidden amounts (Н5: «Скрыть суммы»)", () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it("are shown by default", () => {
+    expect(amountsHidden()).toBe(false);
+    expect(formatMoney(124_000)).toBe("1\u00A0240\u00A0₴");
+  });
+
+  it("write every amount as dots with its currency mark, and no sign that would hint at it", () => {
+    setAmountsHidden(true);
+    expect(amountsHidden()).toBe(true);
+    expect(HIDDEN_AMOUNT).toBe("•••");
+    expect(formatMoney(124_000)).toBe("•••\u00A0₴");
+    expect(formatMoney(-141_000)).toBe("•••\u00A0₴");
+    expect(formatMoney(0)).toBe("•••\u00A0₴");
+    expect(formatSignedMoney(820_000)).toBe("•••\u00A0₴");
+    expect(moneyParts(21_240_000)).toEqual({ number: "•••", sign: "₴" });
+    expect(moneyParts(-141_000)).toEqual({ number: "•••", sign: "₴" });
+    expect(formatDollars(50_000)).toBe("•••\u00A0$");
+    expect(formatSignedDollars(50_000)).toBe("•••\u00A0$");
+    expect(formatUsd(1_032_500, 41.25)).toBe("•••\u00A0$");
+    expect(formatOriginal(-100_050, "PLN")).toBe("•••\u00A0PLN");
+    expect(formatSignedOriginal(2_550, "EUR")).toBe("•••\u00A0€");
+  });
+
+  it("leave what is not the person's money alone: the dollar rate, a goal's share, a missing rate", () => {
+    setAmountsHidden(true);
+    expect(formatRate(41.5)).toBe("41,50\u00A0₴");
+    expect(goalPercent(50, 100)).toBe(50);
+    expect(formatUsd(1_032_500, 0)).toBeNull();
+  });
+
+  it("hide the amounts inside a text the server wrote, and nothing else of it", () => {
+    const text = "Платёж «Аренда» 12\u00A0000\u00A0₴ ждёт с 6 ноя; пришло 2\u00A0100\u00A0$, вернулось −1\u00A0410\u00A0₴ и 25,50\u00A0€, 500\u00A0USDC. 3 платежа, 12.11.";
+    expect(hideAmountsIn(text)).toBe(text);
+    setAmountsHidden(true);
+    expect(hideAmountsIn(text)).toBe(
+      "Платёж «Аренда» •••\u00A0₴ ждёт с 6 ноя; пришло •••\u00A0$, вернулось •••\u00A0₴ и •••\u00A0€, •••\u00A0USDC. 3 платежа, 12.11.",
+    );
+    expect(hideAmountsIn("+8 200 ₴ за месяц")).toBe("•••\u00A0₴ за месяц");
+  });
+
+  it("come back as they were when turned off", () => {
+    setAmountsHidden(true);
+    setAmountsHidden(false);
+    expect(formatMoney(-141_000)).toBe("−1\u00A0410\u00A0₴");
+    expect(formatSignedMoney(820_000)).toBe("+8\u00A0200\u00A0₴");
   });
 });
 

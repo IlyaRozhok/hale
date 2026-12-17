@@ -16,7 +16,13 @@
     "plugins": [
       "expo-dev-client",
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Face ID открывает Hale, когда в настройках включён «Вход по Face ID»."
+        }
+      ]
     ]
   }
 }

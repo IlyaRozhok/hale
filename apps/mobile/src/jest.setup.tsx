@@ -1,7 +1,22 @@
+import { setAmountsHidden } from "./format";
+
 // «Сегодня» plays its entrance only with motion allowed (task ЧЛ8). In tests motion counts as reduced, as it does in
 // the app until the setting is known: every screen is in its final state at once. A test of the entrance itself
 // turns motion on with `allowMotion()` of testing.tsx.
 jest.mock("./metal/useMetalActive", () => ({ ...jest.requireActual("./metal/useMetalActive"), useReduceMotion: jest.fn(() => true) }));
+
+// Face ID is native (task Н5). By default this iPhone has it set up and recognises the owner; a test of a refusal or of
+// a phone without it says so with `mockResolvedValueOnce` or `mockResolvedValue`.
+jest.mock("expo-local-authentication", () => ({
+  hasHardwareAsync: jest.fn(async () => true),
+  isEnrolledAsync: jest.fn(async () => true),
+  authenticateAsync: jest.fn(async () => ({ success: true })),
+}));
+
+// «Скрыть суммы» is one switch of the formatters for the whole app (task Н5): every test starts with amounts shown.
+afterEach(() => {
+  setAmountsHidden(false);
+});
 
 // Skia is native: icons render as plain views in tests.
 jest.mock("./components/Icon", () => {

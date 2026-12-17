@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setAmountsHidden } from "./format";
 import type { CapitalDayDto, CapitalDto, InsightsMonthDto, RunwayDto } from "@hale/contracts";
 import { CAPITAL_MAX_DAYS, capitalQuery } from "@hale/contracts";
 import {
@@ -291,6 +292,16 @@ describe("capitalRows", () => {
 });
 
 describe("compactMoney", () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it("writes the scale's captions as dots too while amounts are hidden (Н5)", () => {
+    setAmountsHidden(true);
+    expect(compactMoney(21_600_000, 800_000)).toBe("•••\u00A0₴");
+    expect(compactMoney(150_000_000, 10_000_000)).toBe("•••\u00A0₴");
+    expect(compactMoney(0, 800_000)).toBe("•••\u00A0₴");
+    expect(compactMoney(123_456, 100)).toBe("•••\u00A0₴");
+  });
+
   it("whole thousands of hryvnias are «N тыс.»: a whole phrase, the number in its place", () => {
     expect(compactMoney(21_600_000, 800_000)).toBe("216\u00A0тыс.");
     expect(compactMoney(20_000_000, 800_000)).toBe("200\u00A0тыс.");
