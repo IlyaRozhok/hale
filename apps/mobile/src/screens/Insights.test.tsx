@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
-import { Pressable, StyleSheet } from "react-native";
+import { AppState, type AppStateStatus, Pressable, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
 import { tokens } from "@hale/tokens";
 import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
@@ -1138,7 +1138,10 @@ describe("Insights", () => {
       const o: ObservationDto = { ...month, from: "2026-12-01", to: "2026-12-03" };
       const api = noticing(o, { insights: jest.fn(async () => insightsFixture({ month: "2026-12", through: "2026-12-03", previous: { from: "2026-11-01", to: "2026-11-03" } })) });
       await renderWith(<Insights now={early} />, api);
+      // In the first days the screen opens on the month before (Н4): the observation's month is a tap away.
+      await fireEvent.press(await screen.findByTestId("insights-running-month"));
       await screen.findByText("18\u00A0220\u00A0₴");
+      expect(screen.getByText("Декабрь, 1–3")).toBeTruthy();
       await waitFor(() => expect(api.observation).toHaveBeenCalled());
       await act(async () => undefined);
       expect(line()).toBeNull();
@@ -1349,5 +1352,316 @@ describe("Insights with «Скрыть суммы» (Н5)", () => {
     expect(screen.queryByText("18\u00A0220\u00A0₴")).toBeNull();
     expect(rows().length).toBeGreaterThan(0);
     expect(amountsWithDigits()).toEqual([]);
+  });
+});
+
+describe("Insights in the first days of a month (Н4)", () => {
+  const at = (day: string) => new Date(`${day}T10:00:00Z`);
+  const one = (category: string, spent: number) => [{ category, spent, previousSpent: 0, count: 1 }];
+  const january = (over: Partial<InsightsMonthDto> = {}) =>
+    insightsFixture({
+      month: "2027-01",
+      through: "2027-01-02",
+      previous: { from: "2026-12-01", to: "2026-12-02" },
+      spent: 124_000,
+      previousSpent: 90_000,
+      categories: one("cafe", 124_000),
+      ...over,
+    });
+  const december = (over: Partial<InsightsMonthDto> = {}) =>
+    insightsFixture({
+      month: "2026-12",
+      through: "2026-12-31",
+      previous: { from: "2026-11-01", to: "2026-11-30" },
+      spent: 2_500_000,
+      previousSpent: 2_400_000,
+      categories: one("groceries", 2_500_000),
+      ...over,
+    });
+  const november = () => insightsFixture({ month: "2026-11", through: "2026-11-30", previous: { from: "2026-10-01", to: "2026-10-31" }, categories: one("health", 700_000), spent: 700_000 });
+  const EMPTY = { spent: 0, previousSpent: 0, categories: [] };
+  type Answer = InsightsMonthDto | null | Promise<InsightsMonthDto>;
+  /** A server in January: the running month is asked for without a month. */
+  const months = (running: () => Answer = january, before: () => Answer = december) =>
+    jest.fn(async (m?: string) => (m === undefined ? running() : m === "2026-12" ? before() : november()));
+  const refuse = (): never => {
+    throw new ApiError(500);
+  };
+  const never = () => new Promise<InsightsMonthDto>(() => undefined);
+  const line = () => screen.queryByTestId("insights-running-month");
+  const LINE = "Январь: потрачено 1\u00A0240\u00A0₴";
+  const settle = () => act(async () => undefined);
+  /** Sends the app to the background and back. */
+  const watchApp = () => {
+    const listeners: ((s: AppStateStatus) => void)[] = [];
+    const spy = jest.spyOn(AppState, "addEventListener").mockImplementation((_, l) => {
+      listeners.push(l as (s: AppStateStatus) => void);
+      return { remove: () => void listeners.splice(listeners.indexOf(l as never), 1) } as never;
+    });
+    return {
+      comeBack: () => act(async () => ["background", "active"].forEach((s) => [...listeners].forEach((l) => l(s as AppStateStatus)))),
+      restore: () => spy.mockRestore(),
+    };
+  };
+  /** «Итоги» as a tab, with a clock and a tab bar the test moves. */
+  let day = "2027-01-02";
+  const clock = () => at(day);
+  function Tab({ open = true }: { open?: boolean }) {
+    const [focused, setFocused] = useState(open);
+    return (
+      <>
+        <Pressable accessibilityRole="button" accessibilityLabel="сменить вкладку" onPress={() => setFocused(!focused)} />
+        <Insights now={clock} focused={focused} />
+      </>
+    );
+  }
+  const switchTab = () => fireEvent.press(screen.getByRole("button", { name: "сменить вкладку" }));
+  beforeEach(() => {
+    day = "2027-01-02";
+  });
+
+  for (const first of ["2027-01-01", "2027-01-02", "2027-01-03"]) {
+    it(`${first}: opens on the month before, the running one is one line over it`, async () => {
+      await renderWith(<Insights now={() => at(first)} />, fakeApi({ insights: months() }));
+      expect(await screen.findByText("Декабрь 2026")).toBeTruthy();
+      expect(await screen.findByRole("button", { name: LINE })).toBe(line());
+      expect(rows()).toEqual(["Продукты: 25\u00A0000\u00A0₴"]);
+      const t = texts();
+      expect(t.indexOf(LINE)).toBeGreaterThan(t.indexOf("Итоги"));
+      expect(t.indexOf(LINE)).toBeLessThan(t.indexOf("Декабрь 2026"));
+    });
+  }
+
+  it("the 4th: opens on the running month, with no line and no other month asked for", async () => {
+    const insights = months(() => january({ through: "2027-01-04" }));
+    await renderWith(<Insights now={() => at("2027-01-04")} />, fakeApi({ insights }));
+    expect(await screen.findByText("Январь, 1–4")).toBeTruthy();
+    await screen.findByText("потрачено · в декабре за те же дни 900\u00A0₴");
+    expect(line()).toBeNull();
+    expect(insights.mock.calls).toEqual([[undefined]]);
+  });
+
+  it("the line is text, not a card, and a full touch target", async () => {
+    await renderWith(<Insights now={clock} />, fakeApi({ insights: months() }));
+    await screen.findByText(LINE);
+    const s = StyleSheet.flatten(line()!.props.style) as Record<string, unknown>;
+    expect(s.minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
+    expect(s.backgroundColor).toBeUndefined();
+    expect(s.borderWidth).toBeUndefined();
+    expect((StyleSheet.flatten(screen.getByText(LINE).props.style) as { color?: string }).color).toBe(tokens.color.fg.muted);
+  });
+
+  it("the line leads to the running month and goes away there; the arrows go on from the month shown", async () => {
+    await renderWith(<Insights now={clock} />, fakeApi({ insights: months() }));
+    await fireEvent.press(await screen.findByRole("button", { name: LINE }));
+    expect(await screen.findByText("Январь, 1–2")).toBeTruthy();
+    expect(rows()).toEqual(["Кафе и рестораны: 1\u00A0240\u00A0₴"]);
+    expect(line()).toBeNull();
+    expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(true);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+    expect(await screen.findByText("Декабрь 2026")).toBeTruthy();
+    expect(line()).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+    expect(await screen.findByText("Ноябрь 2026")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Следующий месяц" }));
+    expect(await screen.findByText("Январь, 1–2")).toBeTruthy();
+  });
+
+  it("the ways to «Операции» carry the days of the month shown", async () => {
+    const onOpenCategory = jest.fn();
+    const onOpenWanted = jest.fn();
+    await renderWith(
+      <Insights now={clock} onOpenCategory={onOpenCategory} onOpenWanted={onOpenWanted} />,
+      fakeApi({ insights: months(january, () => december({ wanted: 100_000 })) }),
+    );
+    await fireEvent.press(await screen.findByRole("button", { name: "Продукты: 25\u00A0000\u00A0₴" }));
+    expect(onOpenCategory).toHaveBeenCalledWith("groceries", "2026-12-01", "2026-12-31");
+    await fireEvent.press(screen.getByTestId("wanted-row"));
+    expect(onOpenWanted).toHaveBeenCalledWith("2026-12-01", "2026-12-31");
+  });
+
+  it("«Скрыть суммы» covers the line too", async () => {
+    await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Insights now={clock} /></PrivacyProvider>, fakeApi({ insights: months() }));
+    expect(await screen.findByRole("button", { name: "Январь: потрачено •••\u00A0₴" })).toBeTruthy();
+    await screen.findByText("Декабрь 2026");
+    expect(amountsWithDigits()).toEqual([]);
+  });
+
+  describe("what the line says without a sum", () => {
+    it("nothing spent yet: in words, not a zero", async () => {
+      await renderWith(<Insights now={clock} />, fakeApi({ insights: months(() => january(EMPTY)) }));
+      expect(await screen.findByRole("button", { name: "Январь: трат пока нет" })).toBeTruthy();
+    });
+
+    it("its request out or failed: the month's name alone, no sum; the month before is whole", async () => {
+      const waiting = await renderWith(<Insights now={clock} />, fakeApi({ insights: months(never) }));
+      await screen.findByText("потрачено · в ноябре 24\u00A0000\u00A0₴");
+      expect(line()!.props.accessibilityLabel).toBe("Январь");
+      await waiting.unmount();
+
+      await renderWith(<Insights now={clock} />, fakeApi({ insights: months(refuse) }));
+      await screen.findByText("потрачено · в ноябре 24\u00A0000\u00A0₴");
+      await settle();
+      expect(line()!.props.accessibilityLabel).toBe("Январь");
+      expect(screen.queryByText(/Не получилось/)).toBeNull();
+      // There the failure is said, with a way to ask again.
+      await fireEvent.press(line()!);
+      expect(await screen.findByText("Не получилось загрузить итоги. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
+      expect(screen.getByText("Январь, 1–2")).toBeTruthy();
+    });
+
+    it("the running month kept from December is not January's sum, nor January's screen", async () => {
+      const client = makeClient();
+      client.setQueryData(["insights", "current"], december({ through: "2026-12-30", spent: 777_700 }));
+      await renderWith(<Insights now={clock} />, fakeApi({ insights: months(never) }), client);
+      await screen.findByText("потрачено · в ноябре 24\u00A0000\u00A0₴");
+      expect(line()!.props.accessibilityLabel).toBe("Январь");
+      await fireEvent.press(line()!);
+      expect(screen.getByText("Январь, 1–2")).toBeTruthy();
+      expect(screen.queryByText("7\u00A0777\u00A0₴")).toBeNull();
+    });
+  });
+
+  describe("the month before", () => {
+    it("nothing in it (a new person): the running month, as on any day; no other month is named on the way", async () => {
+      let answer: (d: InsightsMonthDto) => void = () => undefined;
+      const insights = months(january, () => new Promise<InsightsMonthDto>((r) => (answer = r)));
+      await renderWith(<Insights now={clock} />, fakeApi({ insights }));
+      await settle();
+      expect(screen.queryByText(/Декабрь|Январь/)).toBeNull();
+      await act(async () => answer(december(EMPTY)));
+      expect(await screen.findByText("Январь, 1–2")).toBeTruthy();
+      expect(rows()).toEqual(["Кафе и рестораны: 1\u00A0240\u00A0₴"]);
+      expect(line()).toBeNull();
+      // The arrow still leads there, and the empty month is not left by itself.
+      await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+      expect(await screen.findByText("Трат не было.")).toBeTruthy();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+    });
+
+    it("did not load: said under its name with «Повторить», and the running month is a tap away", async () => {
+      let fails = true;
+      await renderWith(<Insights now={clock} />, fakeApi({ insights: months(january, () => (fails ? refuse() : december())) }));
+      expect(await screen.findByText("Не получилось загрузить итоги. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+      expect(await screen.findByRole("button", { name: LINE })).toBeTruthy();
+      fails = false;
+      await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+      expect(await screen.findByText("потрачено · в ноябре 24\u00A0000\u00A0₴")).toBeTruthy();
+    });
+
+    it("an older server without «Итоги»: its one calm line, no month and no line over it", async () => {
+      await renderWith(<Insights now={clock} />, fakeApi({ insights: jest.fn(async () => null) }));
+      expect(await screen.findByText("Итоги появятся после обновления сервера.")).toBeTruthy();
+      await settle();
+      expect(line()).toBeNull();
+    });
+  });
+
+  it("today's observation is not over the month before; it is there, and marked shown, on the running one", async () => {
+    const o: ObservationDto = { kind: "spike", period: "week", category: "cafe", spent: 214_000, usual: 140_000, amount: null, from: "2026-12-27", to: "2027-01-02" };
+    const api = fakeApi({ insights: months(), observation: jest.fn(async () => o), observationShown: jest.fn(async () => o) });
+    await renderWith(<Insights now={clock} />, api);
+    await screen.findByText(LINE);
+    await waitFor(() => expect(api.observation).toHaveBeenCalled());
+    await settle();
+    expect(screen.queryByTestId("insights-observation")).toBeNull();
+    expect(api.observationShown).not.toHaveBeenCalled();
+    await fireEvent.press(line()!);
+    expect(await screen.findByTestId("insights-observation")).toBeTruthy();
+    await waitFor(() => expect(api.observationShown).toHaveBeenCalledTimes(1));
+  });
+
+  it("a pull asks for the line's month as well", async () => {
+    let spent = 124_000;
+    await renderWith(<Insights now={clock} />, fakeApi({ insights: months(() => january({ spent })) }));
+    await screen.findByText(LINE);
+    spent = 200_000;
+    await act(async () => screen.getByTestId("insights-scroll").props.refreshControl.props.onRefresh());
+    expect(await screen.findByText("Январь: потрачено 2\u00A0000\u00A0₴")).toBeTruthy();
+  });
+
+  describe("the day changes while the app stays open", () => {
+    let app: ReturnType<typeof watchApp>;
+    beforeEach(() => {
+      app = watchApp();
+    });
+    afterEach(() => app.restore());
+    /** A server that goes by the test's own day. */
+    const serving = () =>
+      jest.fn(async (m?: string) => {
+        const running = day.slice(0, 7);
+        if ((m ?? running) === "2027-01") return january({ through: day });
+        if ((m ?? running) === "2026-12") return december(running === "2026-12" ? { through: day } : {});
+        return november();
+      });
+    const earlier = () => fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+
+    it("into the 1st: December stays, now as a finished month, and gets the line over it", async () => {
+      day = "2026-12-31";
+      await renderWith(<Tab />, fakeApi({ insights: serving() }));
+      await screen.findByText("потрачено · в ноябре 24\u00A0000\u00A0₴");
+      expect(line()).toBeNull();
+      day = "2027-01-01";
+      await app.comeBack();
+      expect(await screen.findByText(LINE)).toBeTruthy();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Следующий месяц" }).props.accessibilityState.disabled).toBe(false);
+    });
+
+    it("from the 3rd to the 4th in front of the person: nothing moves; opened again, the running month", async () => {
+      day = "2027-01-03";
+      const { client } = await renderWith(<Tab />, fakeApi({ insights: serving() }));
+      await screen.findByText(LINE);
+      day = "2027-01-04";
+      await act(async () => void client.invalidateQueries({ queryKey: ["insights"] }));
+      await settle();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+      expect(line()).toBeTruthy();
+      await switchTab();
+      await switchTab();
+      expect(await screen.findByText("Январь, 1–4")).toBeTruthy();
+      expect(line()).toBeNull();
+    });
+
+    it("back from the background on the 4th: the running month", async () => {
+      day = "2027-01-03";
+      await renderWith(<Tab />, fakeApi({ insights: serving() }));
+      await screen.findByText(LINE);
+      day = "2027-01-04";
+      await app.comeBack();
+      expect(await screen.findByText("Январь, 1–4")).toBeTruthy();
+    });
+
+    it("mounted behind another tab in December, opened on the 2nd: December with the line", async () => {
+      day = "2026-12-30";
+      await renderWith(<Tab open={false} />, fakeApi({ insights: serving() }));
+      await screen.findByText("Декабрь, 1–30");
+      day = "2027-01-02";
+      await switchTab();
+      expect(await screen.findByText(LINE)).toBeTruthy();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+    });
+
+    it("a month the person chose stays: the tab left and opened, a new day, a new month", async () => {
+      await renderWith(<Tab />, fakeApi({ insights: serving() }));
+      await fireEvent.press(await screen.findByText(LINE));
+      await screen.findByText("Январь, 1–2");
+      await switchTab();
+      await switchTab();
+      expect(screen.getByText("Январь, 1–2")).toBeTruthy();
+      day = "2027-01-03";
+      await app.comeBack();
+      expect(await screen.findByText(/^Январь, 1–/)).toBeTruthy();
+
+      await earlier();
+      await earlier();
+      await screen.findByText("Ноябрь 2026");
+      day = "2027-02-10";
+      await app.comeBack();
+      expect(screen.getByText("Ноябрь 2026")).toBeTruthy();
+    });
   });
 });
