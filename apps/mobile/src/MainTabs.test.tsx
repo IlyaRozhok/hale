@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react-nativ
 import { tokens } from "@hale/tokens";
 import { MainTabs } from "./MainTabs";
 import { Pressable } from "react-native";
-import { fakeApi, memoryStore, renderWith } from "./testing";
+import { fakeApi, memoryStore, passTime, renderWith } from "./testing";
 import { PrivacyProvider, usePrivacy } from "./privacy";
 
 // The screens themselves are tested on their own; here only which one is shown and with what.
@@ -45,10 +45,12 @@ jest.mock("./screens/Insights", () => {
       onOpenCategory,
       onOpenObservation,
       focused,
+      runningAt,
     }: {
       onOpenCategory: (category: string, from: string, to: string) => void;
       onOpenObservation?: (category: string, from: string, to: string) => void;
       focused?: boolean;
+      runningAt?: number;
     }) => (
       <>
         <Pressable accessibilityRole="button" onPress={() => onOpenCategory("cafe", "2026-11-01", "2026-11-20")}>
@@ -56,6 +58,7 @@ jest.mock("./screens/Insights", () => {
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="наблюдение" onPress={() => onOpenObservation?.("groceries", "2026-11-14", "2026-11-20")} />
         <Text>{focused ? "Итоги на экране" : "Итоги не на экране"}</Text>
+        <Text>{`Итоги: текущий месяц ${runningAt ?? "не просили"}`}</Text>
       </>
     ),
   };
@@ -131,6 +134,27 @@ describe("MainTabs: the native tab bar", () => {
     await fireEvent.press(screen.getByRole("button", { name: "месяц" }));
     expect(await screen.findByText("экран Итоги")).toBeTruthy();
     expect(tab("Итоги").props.accessibilityState.selected).toBe(true);
+  });
+
+  it("the month's header asks «Итоги» for the running month, as a new arrival each time; their own tab does not (Н4)", async () => {
+    const asked = () => screen.getByText(/^Итоги: текущий месяц /, { includeHiddenElements: true }).props.children as string;
+    const at = () => Number(asked().replace("Итоги: текущий месяц ", ""));
+    await renderWith(<MainTabs />, cash());
+    await fireEvent.press(tab("Итоги"));
+    expect(asked()).toBe("Итоги: текущий месяц не просили");
+    await fireEvent.press(tab("Обзор"));
+    await fireEvent.press(screen.getByRole("button", { name: "месяц" }));
+    await waitFor(() => expect(at()).toBeGreaterThan(0));
+    expect(tab("Итоги").props.accessibilityState.selected).toBe(true);
+    const first = at();
+    // The tab touched later is no new arrival.
+    await fireEvent.press(tab("Обзор"));
+    await passTime(5);
+    await fireEvent.press(tab("Итоги"));
+    expect(at()).toBe(first);
+    await fireEvent.press(tab("Обзор"));
+    await fireEvent.press(screen.getByRole("button", { name: "месяц" }));
+    await waitFor(() => expect(at()).toBeGreaterThan(first));
   });
 
   it("«Добавить» opens the add sheet over the current tab and does not leave it (Д5)", async () => {

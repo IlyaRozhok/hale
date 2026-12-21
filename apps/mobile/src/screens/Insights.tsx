@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { InsightsMonthDto, ObservationRef, TransactionDto } from "@hale/contracts";
@@ -19,6 +19,7 @@ import { usePullRefresh } from "../usePullRefresh";
 import { formatMoney, inMonth, kyivDate, monthTitle } from "../format";
 import { categoryName, type CategoryList, wantLabel } from "../labels";
 import { categoryIconOf } from "../categoryIcon";
+import { firstAsked, isMonthStart, isShown, monthOf, openedOn, openingMonth, pickMonth, reopened, shiftMonth } from "../insightsMonth";
 import { observationRef, observationText } from "../observation";
 import { CategoriesSheet } from "../components/CategoriesSheet";
 import { ErrorText } from "../components/ErrorText";
@@ -46,12 +47,6 @@ const { color, radius, space, touchMin, type } = tokens;
 type Category = InsightsMonthDto["categories"][number];
 type Tab = "categories" | "places" | "subscriptions";
 
-/** "2026-11" and a number of months later. */
-function shiftMonth(month: string, by: number): string {
-  const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1));
-  return d.toISOString().slice(0, 7);
-}
-
 const lastDayOf = (month: string): number => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 const monthNumber = (month: string): number => Number(month.slice(5, 7));
 const dayNumber = (iso: string): number => Number(iso.slice(8, 10));
@@ -72,6 +67,21 @@ function comparison(d: InsightsMonthDto): string {
   return `потрачено · в ${inMonth(monthNumber(before))}${whole ? "" : " за те же дни"} ${formatMoney(d.previousSpent)}`;
 }
 
+/** The running month over an earlier one in its first days (Н4): whole phrases, so they can be translated as they are. */
+const RUNNING_SPENT = "{month}: потрачено {sum}";
+const RUNNING_NOTHING = "{month}: трат пока нет";
+
+/** «Январь: потрачено 1 240 ₴»; the name alone while the sum is not known, never a zero in its place. */
+function runningText(month: string, d: InsightsMonthDto | undefined): string {
+  const name = subtitle(month, null, month.slice(0, 4));
+  if (!d) return name;
+  if (!d.categories.some(isShown)) return RUNNING_NOTHING.replace("{month}", name);
+  return RUNNING_SPENT.replace("{month}", name).replace("{sum}", formatMoney(d.spent));
+}
+
+/** One function for every render: the effect that listens to the app follows it. */
+const clock = () => new Date();
+
 type Props = {
   /** Test seam for the current moment. */
   now?: () => Date;
@@ -90,6 +100,11 @@ type Props = {
    * long before anyone sees it: the server is told it was shown only while this is true. On its own the screen is seen.
    */
   focused?: boolean;
+  /**
+   * A lead to the running month, from its panel on «Обзор» (Н4). The moment of the arrival: each new one is followed
+   * once, over whatever month is shown, as if the person had gone there; the same one seen again means nothing.
+   */
+  runningAt?: number;
 };
 
 /**
@@ -97,21 +112,43 @@ type Props = {
  * month under it with its arrows, the month's sum, then a switch «Категории · Места · Подписки» over one list.
  * Earlier months are a step back with the arrows.
  *
+ * In the first days of a month (task Н4) the screen opens on the month before, with the running one as a line of text
+ * over it; a month before with nothing in it is not opened on. Only an opening finds the month: the first draw, the
+ * tab or the app coming back on another day. In between, midnight included, the month shown stays.
+ *
  * Today's observation (task В7) is said here, not on «Сегодня» (task Н1д): one line between the month and its sum,
  * only on the current month and only once the month is on the screen. It is drawn whatever kind of day «Сегодня» has.
  * A spike leads to its category's operations over its own days; the subscriptions to come open their list in a sheet
  * that ends with «Не показывать такое». No observation, an older server, a request still out or failed: no line.
  */
-export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true }: Props) {
+export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true, runningAt }: Props) {
   const insets = useSafeAreaInsets();
   const today = kyivDate(now());
-  const thisMonth = today.slice(0, 7);
-  // Months back from the current one; the current one is asked for without a month, as the server counts it.
-  const [back, setBack] = useState(0);
+  const thisMonth = monthOf(today);
+  const [lastOpened, setOpened] = useState(() => openedOn(today));
+  const [wasFocused, setWasFocused] = useState(focused);
+  // Done while rendering, so the month of the last opening is not shown for a frame.
+  if (wasFocused !== focused) setWasFocused(focused);
+  const [followed, setFollowed] = useState<number | undefined>(undefined);
+  const led = runningAt !== undefined && runningAt !== followed;
+  if (led) setFollowed(runningAt);
+  const opened = led ? pickMonth(thisMonth, today) : focused && wasFocused ? lastOpened : reopened(lastOpened, today);
+  if (opened !== lastOpened) setOpened(opened);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") setOpened((o) => reopened(o, kyivDate(now())));
+    });
+    return () => sub.remove();
+  }, [now]);
+  const month = opened.month ?? firstAsked(opened.day);
+  const past = month < thisMonth;
   const [tab, setTab] = useState<Tab>("categories");
   const [editing, setEditing] = useState(false);
-  const asked = back === 0 ? undefined : shiftMonth(thisMonth, -back);
+  // The current month is asked for without a month, as the server counts it.
+  const asked = past ? month : undefined;
   const query = useInsights(asked);
+  const monthStart = isMonthStart(opened.day);
+  const running = useInsights(undefined, monthStart && past);
   const categories = useCategories();
   const list = categories.data;
   // Task ЯВ9: «Править» stays when the list did not load; its sheet asks for it again. `isFetched` rather than
@@ -124,7 +161,20 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   // A pull asks for the categories as well (ЯВ9); the spinner waits for both, and neither failing stops the other.
   const refetchMonth = query.refetch;
   const refetchCategories = categories.refetch;
-  const data = query.data;
+  // In the first days the phone may still keep last month under "current": it is not the month asked for, so it is
+  // loading, or did not load. An answer just come is shown as it is, whatever month the server is in.
+  const outdated = monthStart && !past && !!query.data && query.data.month !== thisMonth && (query.isFetching || query.isError);
+  const data = outdated ? undefined : query.data;
+  // Settled once an opening, so the month does not change under the person when its figures do.
+  const settled = opened.month ?? openingMonth(opened.day, data);
+  if (opened.month === null && settled !== null) setOpened({ ...opened, month: settled });
+  // Until it is known whether the month before has anything in it, no month is named: a new person is shown the
+  // running one, and the name would change before their eyes.
+  const named = settled !== null || loadFailed(query);
+  const runningLine =
+    monthStart && past && named && data !== null && running.data !== null
+      ? runningText(thisMonth, running.data?.month === thisMonth ? running.data : undefined)
+      : null;
   // Task Н2: the operations with no category of the month shown, as «Операции» list them under that filter. The row
   // counts them itself: the category's own `count` leaves out those outside the limit (a shortage of cash found by a
   // count), which are on that list and are sorted too. Asked for only while «Итоги» are on the screen.
@@ -139,21 +189,24 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   useFrequentCategories(unsorted !== null);
   const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter; refreshing: boolean } | null>(null);
   const refetchToSort = toSort.refetch;
+  const refetchRunning = running.refetch;
+  const hasRunning = runningLine !== null;
   const hasUnsorted = unsorted !== null;
   const refetchAll = useCallback(
-    () => Promise.allSettled([refetchMonth(), refetchCategories(), ...(hasUnsorted ? [refetchToSort()] : [])]),
-    [refetchMonth, refetchCategories, refetchToSort, hasUnsorted],
+    () => Promise.allSettled([refetchMonth(), refetchCategories(), ...(hasUnsorted ? [refetchToSort()] : []), ...(hasRunning ? [refetchRunning()] : [])]),
+    [refetchMonth, refetchCategories, refetchToSort, hasUnsorted, refetchRunning, hasRunning],
   );
   const pull = usePullRefresh(refetchAll);
   const thisYear = today.slice(0, 4);
-  const go = (by: number) => setBack(Math.max(0, back - by));
+  const pick = (to: string) => setOpened({ ...pickMonth(to, today), day: opened.day });
+  const go = (by: number) => pick(shiftMonth(month, by));
 
   // Today's observation (В7, Н1д): about this week or this month, so it is said over the current month only.
   const observation = useObservation();
   const markShown = useMarkObservationShown();
   const dismissObservation = useDismissObservation();
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
-  const seen = back === 0 && data ? (observation.data ?? null) : null;
+  const seen = data?.month === thisMonth ? (observation.data ?? null) : null;
   const noticed = seen ? observationText(seen, list, today) : null;
   const noticedRef = seen && noticed !== null ? observationRef(seen) : null;
   const openObservation = () => {
@@ -220,11 +273,17 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
           )}
         </View>
         <Text style={styles.title}>Итоги</Text>
-        {data !== null && (
+        {runningLine !== null && (
+          <Pressable testID="insights-running-month" accessibilityRole="button" accessibilityLabel={runningLine} onPress={() => pick(thisMonth)} style={styles.running}>
+            <Text style={styles.runningText}>{runningLine}</Text>
+            <Icon name="chevron" color={color.list.chevron} size={14} />
+          </Pressable>
+        )}
+        {data !== null && named && (
           <View style={styles.monthLine}>
             <Arrow label="Предыдущий месяц" text="‹" onPress={() => go(-1)} />
             <Text style={styles.subtitle}>{data ? subtitle(data.month, data.through, thisYear) : subtitle(asked ?? thisMonth, asked ? null : today, thisYear)}</Text>
-            <Arrow label="Следующий месяц" text="›" disabled={back === 0} onPress={() => go(1)} />
+            <Arrow label="Следующий месяц" text="›" disabled={!past} onPress={() => go(1)} />
           </View>
         )}
         {noticed !== null && noticedRef && (
@@ -244,7 +303,7 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
         ) : data ? (
           <Month
             data={data}
-            past={back > 0}
+            past={past}
             list={list}
             tab={tab}
             onTab={setTab}
@@ -342,9 +401,6 @@ type MonthProps = {
   /** Under «Без категории» (Н2): the way to sort its operations. */
   triage: ReactNode;
 };
-
-/** A category spent on only in the month before has nothing to show for this one. */
-const isShown = (c: Category): boolean => c.count > 0 || c.spent !== 0;
 
 /**
  * Task В6, variant А: the part of «потрачено» that went «для себя». An older server does not send it; none is
@@ -481,6 +537,9 @@ const styles = StyleSheet.create({
   edit: { minHeight: touchMin, minWidth: touchMin, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: space.xs },
   editText: { ...type.body, color: color.fg.default },
   title: { ...type.display, color: color.fg.strong, paddingHorizontal: space.xs },
+  // The look of the observation's line, quieter: the month under it is the one shown.
+  running: { minHeight: touchMin, marginTop: -space.md, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.xs },
+  runningText: { ...type.body, color: color.fg.muted, flexShrink: 1, fontVariant: ["tabular-nums"] },
   // The arrows hug the month's name, as in «Экранное время».
   monthLine: { flexDirection: "row", alignItems: "center", marginTop: -space.md },
   // A full touch target; negative margins pull the glyph close to the month's name (and the first one to the edge).
