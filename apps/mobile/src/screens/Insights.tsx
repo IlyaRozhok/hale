@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
-import type { InsightsMonthDto, ObservationRef } from "@hale/contracts";
+import type { InsightsMonthDto, ObservationRef, TransactionDto } from "@hale/contracts";
+import type { TransactionsFilter } from "../api/client";
 import {
+  useAllTransactions,
   useCategories,
   useDismissObservation,
+  useFrequentCategories,
   useInsights,
   useMarkObservationShown,
   useNotSubscription,
@@ -23,6 +26,7 @@ import { Glass } from "../components/Glass";
 import { Icon } from "../components/Icon";
 import { LAYOUT } from "../components/layout";
 import { InsetList, ListRow } from "../components/ListRow";
+import { loadFailed, RetryBlock } from "../components/LoadRetry";
 import { PlacesCard } from "../components/PlacesCard";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Segmented } from "../components/Segmented";
@@ -34,6 +38,8 @@ import {
   SubscriptionsSheet,
   subscriptionsSummary,
 } from "../components/SubscriptionsSheet";
+import { TriageRow, TriageSheet } from "../components/TriageSheet";
+import { UNCATEGORIZED } from "../triage";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -118,9 +124,27 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
   // A pull asks for the categories as well (ЯВ9); the spinner waits for both, and neither failing stops the other.
   const refetchMonth = query.refetch;
   const refetchCategories = categories.refetch;
-  const refetchAll = useCallback(() => Promise.allSettled([refetchMonth(), refetchCategories()]), [refetchMonth, refetchCategories]);
-  const pull = usePullRefresh(refetchAll);
   const data = query.data;
+  // Task Н2: the operations with no category of the month shown, as «Операции» list them under that filter. The row
+  // counts them itself: the category's own `count` leaves out those outside the limit (a shortage of cash found by a
+  // count), which are on that list and are sorted too. Asked for only while «Итоги» are on the screen.
+  const unsorted: TransactionsFilter | null =
+    focused && data?.categories.some((c) => c.category === UNCATEGORIZED && isShown(c))
+      ? { group: "spend", category: UNCATEGORIZED, from: `${data.month}-01`, to: data.through }
+      : null;
+  const toSort = useAllTransactions(unsorted);
+  // Read while rendering, not at the tap: React Query draws again only for the fields a render has read.
+  const refreshing = toSort.isFetching;
+  // Known by the time an operation is opened, so its chips do not wait for them.
+  useFrequentCategories(unsorted !== null);
+  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter; refreshing: boolean } | null>(null);
+  const refetchToSort = toSort.refetch;
+  const hasUnsorted = unsorted !== null;
+  const refetchAll = useCallback(
+    () => Promise.allSettled([refetchMonth(), refetchCategories(), ...(hasUnsorted ? [refetchToSort()] : [])]),
+    [refetchMonth, refetchCategories, refetchToSort, hasUnsorted],
+  );
+  const pull = usePullRefresh(refetchAll);
   const thisYear = today.slice(0, 4);
   const go = (by: number) => setBack(Math.max(0, back - by));
 
@@ -231,6 +255,13 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
             // Task ЯМ6: only a server that says it remembers the choice; an older one has no swipe.
             onNotSubscription={data.canMarkNotSubscription === true ? markNot : undefined}
             hidden={hidden}
+            triage={
+              unsorted === null ? null : toSort.data ? (
+                <TriageRow count={toSort.data.length} onPress={() => setSorting({ rows: toSort.data, filter: unsorted, refreshing })} />
+              ) : loadFailed(toSort) ? (
+                <RetryBlock text={UNSORTED_FAILED} busy={toSort.isFetching} onRetry={() => void toSort.refetch()} />
+              ) : null
+            }
           />
         ) : query.isError ? (
           <Glass style={styles.stack}>
@@ -242,6 +273,8 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
         )}
         {editing && <CategoriesSheet onClose={() => setEditing(false)} />}
       </ScrollView>
+      {/* Held here, not by its row: the row goes away once everything is sorted, the sheet says so first. */}
+      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} refreshing={sorting.refreshing} onClose={() => setSorting(null)} />}
       {/* The same list and the same «Не показывать такое» as the phrase of «Сегодня» opened before Н1д. */}
       {subscriptionsOpen && data?.subscriptions && (
         <SubscriptionsSheet
@@ -287,6 +320,9 @@ const NOTICE_MS = 5_000;
 /** What the floating line says when «Не показывать такое» did not reach the server (task ЯВ11). */
 const DISMISS_FAILED = "Не получилось скрыть. Попробуйте ещё раз.";
 
+/** The operations with no category did not load (Н2): the words of «Операции». */
+const UNSORTED_FAILED = "Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.";
+
 /** The row of the payments that do not spend the limit, named by what is in its sum (the vocabulary, ЯВ26). */
 const OTHER_PAYMENTS = "Платежи, налоги и платежи по долгам";
 
@@ -303,7 +339,12 @@ type MonthProps = {
   onNotSubscription?: NotSubscription;
   /** Places marked «Не подписка» that the month on screen may still have. */
   hidden: ReadonlySet<string>;
+  /** Under «Без категории» (Н2): the way to sort its operations. */
+  triage: ReactNode;
 };
+
+/** A category spent on only in the month before has nothing to show for this one. */
+const isShown = (c: Category): boolean => c.count > 0 || c.spent !== 0;
 
 /**
  * Task В6, variant А: the part of «потрачено» that went «для себя». An older server does not send it; none is
@@ -312,9 +353,8 @@ type MonthProps = {
 const wantedShown = (d: InsightsMonthDto): number | null =>
   d.wanted !== undefined && d.wanted > 0 && d.wanted <= d.spent ? d.wanted : null;
 
-function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onNotSubscription, hidden }: MonthProps) {
-  // A category spent on only in the month before has nothing to show for this one.
-  const rows = data.categories.filter((c) => c.count > 0 || c.spent !== 0);
+function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onNotSubscription, hidden, triage }: MonthProps) {
+  const rows = data.categories.filter(isShown);
   // One bar per row: its share of this month's largest category; nothing below zero.
   const largest = Math.max(0, ...rows.map((c) => c.spent));
   const from = `${data.month}-01`;
@@ -356,7 +396,10 @@ function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onO
           ) : (
             <InsetList>
               {rows.map((c, i) => (
-                <CategoryRow key={c.category} c={c} list={list} largest={largest} first={i === 0} onPress={() => open(c)} />
+                <Fragment key={c.category}>
+                  <CategoryRow c={c} list={list} largest={largest} first={i === 0} onPress={() => open(c)} />
+                  {c.category === UNCATEGORIZED && triage !== null && <View style={styles.triage}>{triage}</View>}
+                </Fragment>
               ))}
             </InsetList>
           )}
@@ -428,6 +471,8 @@ function Arrow({ label, text, disabled = false, onPress }: { label: string; text
 }
 
 const BAR = 4;
+/** The icon of a `ListRow` (22) and the gap after it. */
+const ICON_COLUMN = 22 + space.md;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -454,6 +499,8 @@ const styles = StyleSheet.create({
   quiet: { ...type.body, color: color.fg.muted, paddingHorizontal: space.xs },
   stack: { gap: space.md },
   barSlot: { height: BAR },
+  // In line with the names of the rows: their icon and the gap after it.
+  triage: { marginLeft: ICON_COLUMN, paddingRight: space.md },
   notice: {
     position: "absolute",
     left: space.lg,

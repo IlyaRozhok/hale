@@ -3,8 +3,8 @@ import { Alert, StyleSheet, TextInput } from "react-native";
 import { tokens } from "@hale/tokens";
 import { TxEditSheet } from "./TxEditSheet";
 import type { CategoryDto, TransactionDto, TransactionPatch } from "@hale/contracts";
-import { balanceFixture, fakeApi, holdSheetOpenings, renderWith, txFixture } from "../testing";
-import { ApiError, type TransactionEdit } from "../api/client";
+import { balanceFixture, fakeApi, holdSheetOpenings, insightsFixture, makeClient, passTime, renderWith, txFixture } from "../testing";
+import { type Api, ApiError, type TransactionEdit } from "../api/client";
 
 const noop = () => undefined;
 /** 10 November, 14:32 in Kyiv (UTC+2): an exact moment, the same whatever zone the tests run in. */
@@ -202,15 +202,80 @@ describe("TxEditSheet: the category as one chip, the list behind «Измени�
     expect(await screen.findByRole("button", { name: "Продукты" })).toBeTruthy();
     expect(chip("Свернуть")).toBeTruthy();
   });
+});
 
-  it("no category yet: the list is open, with nothing to fold back to", async () => {
-    await renderWith(<TxEditSheet tx={{ ...cafe, category: null }} onClose={noop} />, fakeApi({ categories: jest.fn(async () => LIST) }));
-    // «Кафе» is the server's name: the built-in list shown while it loads has «Кафе и рестораны».
-    expect(await screen.findByRole("button", { name: "Кафе" })).toBeTruthy();
-    expect(chip("Продукты")).toBeTruthy();
-    expect(selected("Кафе")).toBe(false);
+describe("TxEditSheet: no category yet — five frequent ones at once (Н2)", () => {
+  const LIST: CategoryDto[] = [
+    { key: "cafe", name: "Кафе", icon: "coffee", system: false },
+    { key: "groceries", name: "Продукты", icon: "cart", system: false },
+    { key: "transport", name: "Транспорт", icon: "car", system: false },
+    { key: "health", name: "Здоровье", icon: "heart", system: false },
+    { key: "leisure", name: "Досуг", icon: "ticket", system: false },
+    { key: "c_cat", name: "Кот", icon: "paw", system: false },
+    { key: "refund", name: "Возвраты", icon: "arrowIn", system: true },
+    { key: "uncategorized", name: "Без категории", icon: "circle", system: true },
+  ];
+  const silpo = txFixture({ id: 7, description: "SILPO KYIV UA", counterName: "Сільпо", category: "uncategorized" });
+  const names = [...LIST.map((c) => c.name), "Все", "Новая"];
+  const offered = () => screen.getAllByRole("button").map((b) => String(b.props.accessibilityLabel)).filter((l) => names.includes(l));
+  const month = (counts: Record<string, number>) =>
+    insightsFixture({ categories: Object.entries(counts).map(([category, count]) => ({ category, count, spent: 1, previousSpent: 0 })) });
+  /** The categories and this month are known by the time a card is opened, as in the app. */
+  const warm = (counts?: Record<string, number>) => {
+    const client = makeClient();
+    client.setQueryData(["categories"], LIST);
+    if (counts) client.setQueryData(["insights", "current"], month(counts));
+    return client;
+  };
+  const api = (over: Partial<Api> = {}) =>
+    fakeApi({
+      categories: jest.fn(async () => LIST),
+      editTransaction: jest.fn(async (_id: number, patch: TransactionEdit) => ({ transaction: { ...silpo, ...patch } as TransactionDto, updated: 1 })),
+      ...over,
+    });
+
+  it.each([["the server's key", "uncategorized"], ["empty", null]])("the most used stand first, then «Все» (category: %s)", async (_name, category) => {
+    await renderWith(<TxEditSheet tx={{ ...silpo, category }} onClose={noop} />, api(), warm({ c_cat: 9, leisure: 4, uncategorized: 30 }));
+    expect(offered()).toEqual(["Кот", "Досуг", "Кафе", "Продукты", "Транспорт", "Все"]);
     expect(chip("Изменить")).toBeNull();
-    expect(chip("Свернуть")).toBeNull();
+    expect(selected("Кот")).toBe(false);
+  });
+
+  it("one tap saves the category for this operation, then asks «Всегда так» as before", async () => {
+    const a = api({ similarCount: jest.fn(async () => 4) });
+    await renderWith(<TxEditSheet tx={silpo} onClose={noop} />, a, warm({ transport: 3 }));
+    await fireEvent.press(screen.getByRole("button", { name: "Транспорт" }));
+    await waitFor(() => expect(a.editTransaction).toHaveBeenCalledWith(7, { category: "transport", applyToSimilar: false }));
+    expect(await screen.findByText("Всегда так для «Сільпо»?")).toBeTruthy();
+    expect(await screen.findByText("Ещё 3 операции станут «Транспорт»")).toBeTruthy();
+    expect(offered()).toEqual(["Транспорт"]);
+    expect(chip("Изменить")).toBeTruthy();
+  });
+
+  it("«Все» opens the whole list with «Новая», «Свернуть» folds it back", async () => {
+    await renderWith(<TxEditSheet tx={silpo} onClose={noop} />, api(), warm());
+    await fireEvent.press(screen.getByRole("button", { name: "Все" }));
+    expect(offered()).toEqual([...LIST.map((c) => c.name), "Новая"]);
+    await fireEvent.press(screen.getByRole("button", { name: "Свернуть" }));
+    expect(offered()).toEqual(["Кафе", "Продукты", "Транспорт", "Здоровье", "Досуг", "Все"]);
+  });
+
+  it("the chips do not wait for «Итоги», ask for nothing, and stay put when the months come", async () => {
+    const a = api();
+    const { client } = await renderWith(<TxEditSheet tx={silpo} onClose={noop} />, a, warm());
+    const before = offered();
+    expect(before).toEqual(["Кафе", "Продукты", "Транспорт", "Здоровье", "Досуг", "Все"]);
+    await act(async () => void client.setQueryData(["insights", "current"], month({ c_cat: 50 })));
+    await passTime(10);
+    expect(offered()).toEqual(before);
+    expect(a.insights).not.toHaveBeenCalled();
+  });
+
+  it("a refusal is said, and the chips stay to be pressed again", async () => {
+    await renderWith(<TxEditSheet tx={silpo} onClose={noop} />, api({ editTransaction: jest.fn().mockRejectedValue(new ApiError(500)) }), warm());
+    await fireEvent.press(screen.getByRole("button", { name: "Кафе" }));
+    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(offered()).toHaveLength(6);
   });
 });
 

@@ -161,6 +161,13 @@ export function alwaysCountText(similar: number, name: string): string | null {
   return ALWAYS_MORE[pluralIndex(n)].replace("{n}", String(n)).replace("{name}", name);
 }
 
+/** The row that opens the sorting of operations with no category (Н2). Whole phrases, so they can be translated. */
+const TRIAGE = ["Разобрать {n} операцию", "Разобрать {n} операции", "Разобрать {n} операций"] as const;
+export const triageText = (n: number): string => TRIAGE[pluralIndex(n)].replace("{n}", String(n));
+
+/** Which operation of how many is being sorted: "Разбор · 3 из 12". */
+export const triageTitle = (place: number, of: number): string => "Разбор · {n} из {of}".replace("{n}", String(place)).replace("{of}", String(of));
+
 /** The confirmation of a category's deletion: its operations go to «Без категории» (named as the server names it). */
 export function deleteCategoryText(count: number | null, uncategorized: string): string {
   if (count === 0) return "В этой категории нет операций.";

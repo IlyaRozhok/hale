@@ -52,6 +52,7 @@ const FILES = [
   "components/RulesSheet.tsx",
   "screens/Insights.tsx",
   "screens/Activity.tsx",
+  "components/TriageSheet.tsx",
 ];
 
 /** Old words, as the vocabulary's left column has them, each with the row it comes from. */

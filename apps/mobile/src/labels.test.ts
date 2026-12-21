@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recipientLabelName, txType } from "@hale/contracts";
 import {
   accountChoices, accountLabel, limitFact, alwaysCountText, balanceFieldLabel, NEW_ACCOUNT_CURRENCIES, answerChoices, answerText, categoryChoices, categoryLabel, categoryName, deleteCategoryText, FREQUENT_ANSWERS, LABEL_CHOICES, recipientLine, SPEND_CATEGORIES, TYPE_CHOICES, typeChips,
-  typeLabel, usualWantText, wantLabel,
+  triageText, triageTitle, typeLabel, usualWantText, wantLabel,
 } from "./labels";
 
 describe("labels", () => {
@@ -219,5 +219,13 @@ describe("«нужное» и «желаемое» (В6)", () => {
       expect(row({ inLimit: undefined })).toBeNull();
       expect(row({ type: "own_transfer", inLimit: undefined })).toBeNull();
     });
+  });
+
+  it("names the sorting of operations with no category in whole phrases (Н2)", () => {
+    expect([1, 2, 5, 11, 12, 21, 104].map(triageText)).toEqual([
+      "Разобрать 1 операцию", "Разобрать 2 операции", "Разобрать 5 операций", "Разобрать 11 операций", "Разобрать 12 операций",
+      "Разобрать 21 операцию", "Разобрать 104 операции",
+    ]);
+    expect(triageTitle(3, 12)).toBe("Разбор · 3 из 12");
   });
 });

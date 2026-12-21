@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { CashAnswerDto, CashDepositAnswerName, TransactionDto, TransactionPatch } from "@hale/contracts";
-import { useCategoryList, useChangeDepositAnswer, useEditTransaction, useSetCardCash, useSimilarCount } from "../api/queries";
+import { useCategoryList, useChangeDepositAnswer, useEditTransaction, useFrequentCategories, useSetCardCash, useSimilarCount } from "../api/queries";
 import { categoryIconOf } from "../categoryIcon";
 import { cardTransferTitle, formatMoney, formatSignedMoney, formatSignedOriginal, kyivDateTime } from "../format";
 import { AmountForm } from "./AmountForm";
-import { accountLabel, alwaysCountText, answerText, categoryChoices, categoryName, limitFact, typeChips, typeLabel, usualWantText } from "../labels";
+import { accountLabel, alwaysCountText, answerText, categoryChoices, categoryName, type CategoryList, limitFact, typeChips, typeLabel, usualWantText } from "../labels";
+import { isUncategorized } from "../triage";
 import { canExchange, exchangeCardLine } from "../exchange";
 import { CategoryFormSheet, WantSwitch } from "./CategoryFormSheet";
 import { ExchangeSheet } from "./ExchangeSheet";
@@ -29,10 +30,13 @@ type Props = {
 };
 
 /** Which operation this is: the figure its list row shows, when it happened by the Kyiv clock and on which account. */
-function facts(tx: TransactionDto): string {
+export function facts(tx: TransactionDto): string {
   const amount = tx.amountUah !== null ? formatSignedMoney(tx.amountUah) : formatSignedOriginal(tx.amount, tx.currency);
   return [amount, kyivDateTime(tx.occurredAt), accountLabel(tx.accountKind)].filter((part) => part !== null).join(" · ");
 }
+
+/** The operation's name in a heading: a masked card number reads as words (Я3). */
+export const operationTitle = (tx: TransactionDto): string => tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
 
 /** How much of a spend came from the credit limit: a reference line, not a warning. Null when none. */
 function creditText(tx: TransactionDto): string | null {
@@ -48,7 +52,8 @@ type Change = Pick<TransactionPatch, "type" | "category">;
 /**
  * The operation on top with its facts first (ЯМ3): whether the bank still processes it and whether the day's limit
  * counts it. Then its category — the chosen one alone, the whole list behind «Изменить» — and its type, folded into
- * one row «Ещё: тип операции»; each is changed with one tap for this operation alone. After a change a quiet card
+ * one row «Ещё: тип операции»; each is changed with one tap for this operation alone. One with no category yet has the
+ * five frequent ones at once instead, the whole list behind «Все» (Н2). After a change a quiet card
  * asks «Всегда так для …?» (task В5): «Да, всегда» sends the same change for the similar ones, exactly what the
  * «Применить к похожим» switch did; no answer leaves only this operation changed. The rare types wait behind "Ещё".
  * A purchase in a category with a side has «Эта покупка» (task В6): «нужное» or «для себя» for it alone, saved at
@@ -71,7 +76,10 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   const [asked, setAsked] = useState<Change | null>(null);
   const [allTypes, setAllTypes] = useState(false);
   const [showTypes, setShowTypes] = useState(false);
-  // The whole category list, opened by «Изменить»; a row with no category yet has nothing to fold back to.
+  // Chosen once, when the card opens: nothing that loads later moves a chip under the finger (Н2).
+  const known = useFrequentCategories(false);
+  const [frequent] = useState(known);
+  // The whole category list, opened by «Изменить», or by «Все» for a row with no category yet.
   const [choosing, setChoosing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [exchanging, setExchanging] = useState(false);
@@ -137,15 +145,14 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
   };
 
   const named = tx.counterName ?? tx.description;
-  // A masked card number reads as words in the heading (Я3); the note and the rule question keep the bank's name.
-  const title = tx.counterName ?? cardTransferTitle(tx.description, tx.amount) ?? tx.description;
+  // The note and the rule question keep the bank's name, not the heading's words (Я3).
+  const title = operationTitle(tx);
   const types = typeChips(row.amount, row.type);
   const credit = creditText(tx);
   const askedName = asked === null ? "" : asked.type !== undefined ? typeLabel(asked.type) : categoryName(asked.category ?? null, list);
   const more = asked !== null && count.data !== undefined ? alwaysCountText(count.data, askedName) : null;
   // The saved row: a new type can move it in or out of the limit, and the server's answer says which.
   const limit = limitFact(row);
-  const listed = choosing || row.category === null;
   // What came for an exchange is held nowhere: the account was deleted since, or the cash came before the wallet started.
   const uncounted =
     row.exchangeTo == null || row.exchangeTo.counted
@@ -174,9 +181,9 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
       {row.cashAnswer != null && <CashSource id={row.id} answer={row.cashAnswer} change={source} busy={busy} onChanged={onClose} />}
       <View style={styles.header}>
         <Text style={styles.heading}>Категория</Text>
-        {choosing && row.category !== null && <Link label="Свернуть" onPress={() => setChoosing(false)} />}
+        {choosing && <Link label="Свернуть" onPress={() => setChoosing(false)} />}
       </View>
-      {listed ? (
+      {choosing ? (
         <View style={styles.chips}>
           {categoryChoices(list).map((c) => (
             <CategoryChip
@@ -191,6 +198,8 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
           {/* Only a server that keeps categories can add one. */}
           {list && <CategoryChip label="Новая" icon="plus" disabled={busy} onPress={() => setCreating(true)} />}
         </View>
+      ) : isUncategorized(row.category) ? (
+        <FrequentChips keys={frequent} list={list} disabled={busy} onPick={pickCategory} onAll={() => setChoosing(true)} />
       ) : (
         <View style={styles.chosen}>
           <CategoryChip label={categoryName(row.category, list)} icon={categoryIconOf(row.category, list)} selected onPress={() => setChoosing(true)} />
@@ -198,14 +207,7 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
         </View>
       )}
       {asked !== null && (
-        <View style={styles.ask}>
-          <Text style={styles.text}>{"Всегда так для «{name}»?".replace("{name}", named)}</Text>
-          {more !== null && <Text style={styles.note}>{more}</Text>}
-          <View style={styles.answers}>
-            <Answer label="Да, всегда" strong disabled={busy} onPress={yes} />
-            <Answer label="Только эта" disabled={busy} onPress={() => setAsked(null)} />
-          </View>
-        </View>
+        <AlwaysAsk name={named} more={more} disabled={busy} onYes={yes} onOnly={() => setAsked(null)} />
       )}
       {sided && (
         <View style={styles.stack}>
@@ -251,6 +253,67 @@ export function TxEditSheet({ tx, onClose, onAnswer, onSaved }: Props) {
         />
       )}
     </Sheet>
+  );
+}
+
+/**
+ * The frequent categories, one tap each, and «Все» for the whole list (Н2). One deleted since the window opened is
+ * not offered.
+ */
+export function FrequentChips({
+  keys,
+  list,
+  selected = null,
+  disabled,
+  onPick,
+  onAll,
+}: {
+  keys: readonly string[];
+  list: CategoryList;
+  selected?: string | null;
+  disabled: boolean;
+  onPick: (key: string) => void;
+  onAll: () => void;
+}) {
+  const live = new Set(categoryChoices(list).map((c) => c.key));
+  return (
+    <View style={styles.chips}>
+      {keys
+        .filter((key) => live.has(key))
+        .map((key) => (
+          <CategoryChip key={key} label={categoryName(key, list)} icon={categoryIconOf(key, list)} selected={selected === key} disabled={disabled} onPress={() => onPick(key)} />
+        ))}
+      {/* Outlined, as in the mockup: it opens the list, it is no category. */}
+      <Pressable accessibilityRole="button" accessibilityLabel="Все" disabled={disabled} onPress={onAll} style={[styles.all, disabled && styles.off]}>
+        <Text style={styles.allText}>Все</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** «Всегда так для …?» after a change (В5), with how many operations it reaches. */
+export function AlwaysAsk({
+  name,
+  more,
+  disabled,
+  onYes,
+  onOnly,
+}: {
+  name: string;
+  more: string | null;
+  disabled: boolean;
+  onYes: () => void;
+  onOnly: () => void;
+}) {
+  return (
+    <View style={styles.ask}>
+      <Text style={styles.text}>{"Всегда так для «{name}»?".replace("{name}", name)}</Text>
+      {more !== null && <Text style={styles.note}>{more}</Text>}
+      <View style={styles.answers}>
+        <Answer label="Да, всегда" strong disabled={disabled} onPress={onYes} />
+        <Answer label="Только эта" disabled={disabled} onPress={onOnly} />
+      </View>
+    </View>
   );
 }
 
@@ -404,6 +467,16 @@ const styles = StyleSheet.create({
   fact: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   factIcon: { paddingTop: 2 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  all: {
+    minHeight: touchMin,
+    justifyContent: "center",
+    paddingHorizontal: space.lg,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: color.card.edge,
+  },
+  allText: { ...type.label, color: color.fg.muted },
+  off: { opacity: 0.6 },
   chosen: { flexDirection: "row", alignItems: "center", gap: space.lg },
   more: {
     minHeight: touchMin,

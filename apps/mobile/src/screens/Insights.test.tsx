@@ -5,7 +5,7 @@ import * as Haptics from "expo-haptics";
 import { tokens } from "@hale/tokens";
 import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
 import { Insights } from "./Insights";
-import { amountsWithDigits, fakeApi, insightsFixture, makeClient, memoryStore, passTime, renderWith } from "../testing";
+import { amountsWithDigits, fakeApi, insightsFixture, makeClient, memoryStore, passTime, renderWith, txFixture } from "../testing";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { ApiError } from "../api/client";
 import { TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
@@ -1214,6 +1214,131 @@ describe("Insights", () => {
         expect(screen.getByText(SUBS_TEXT)).toBeTruthy();
       });
     });
+  });
+});
+
+describe("Insights: sorting the operations with no category (Н2)", () => {
+  const categories = [
+    { category: "uncategorized", spent: 480_000, previousSpent: 0, count: 2 },
+    { category: "groceries", spent: 80_000, previousSpent: 0, count: 1 },
+  ];
+  const one = (id: number, over = {}) => txFixture({ id, description: `Покупка ${id}`, counterKey: `k${id}`, category: null, ...over });
+  /** Two pages; one row is a shortage of cash, which the category's own count leaves out. */
+  const pages = () =>
+    jest.fn(async ({ cursor }: { cursor?: string }) =>
+      cursor === undefined
+        ? { items: [one(1), one(2)], nextCursor: "next", dayTotals: {} }
+        : { items: [one(3, { manual: true, accountKind: "cash", inLimit: false })], nextCursor: null, dayTotals: {} },
+    );
+  const month = () => jest.fn(async (m?: string) => (m === "2026-10" ? { ...october(), categories } : insightsFixture({ categories })));
+
+  it("under «Без категории» stands «Разобрать N операций», counted by the operations themselves, every page", async () => {
+    const transactions = pages();
+    await renderWith(<Insights now={now} />, fakeApi({ insights: month(), transactions }));
+    expect(await screen.findByRole("button", { name: "Разобрать 3 операции" })).toBeTruthy();
+    expect(transactions).toHaveBeenCalledWith({ cursor: undefined, group: "spend", category: "uncategorized", from: "2026-11-01", to: "2026-11-16" });
+    const order = screen.getAllByText(/^(Без категории|Разобрать 3 операции|Продукты)$/).map((t) => t.props.children);
+    expect(order).toEqual(["Без категории", "Разобрать 3 операции", "Продукты"]);
+    await fireEvent.press(screen.getByRole("button", { name: "Разобрать 3 операции" }));
+    expect(await screen.findByText("Разбор · 1 из 3")).toBeTruthy();
+  });
+
+  it("a finished month sorts its own days", async () => {
+    const transactions = pages();
+    await renderWith(<Insights now={now} />, fakeApi({ insights: month(), transactions }));
+    await screen.findByRole("button", { name: "Разобрать 3 операции" });
+    await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+    await waitFor(() =>
+      expect(transactions).toHaveBeenCalledWith({ cursor: undefined, group: "spend", category: "uncategorized", from: "2026-10-01", to: "2026-10-31" }),
+    );
+    expect(await screen.findByRole("button", { name: "Разобрать 3 операции" })).toBeTruthy();
+  });
+
+  it("nothing with no category: no line, and the operations are not asked for", async () => {
+    const api = fakeApi();
+    await renderWith(<Insights now={now} />, api);
+    await screen.findByText("18\u00A0220\u00A0₴");
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+    expect(api.transactions).not.toHaveBeenCalled();
+  });
+
+  it("not on the screen: the operations are not asked for", async () => {
+    const api = fakeApi({ insights: month(), transactions: pages() });
+    await renderWith(<Insights now={now} focused={false} />, api);
+    await screen.findByText("4\u00A0800\u00A0₴");
+    expect(api.transactions).not.toHaveBeenCalled();
+  });
+
+  it("a page that did not load is said with «Повторить», never a count of a part", async () => {
+    const good = pages();
+    const transactions = jest.fn(async (q: { cursor?: string }) => {
+      if (q.cursor !== undefined && transactions.mock.calls.length <= 2) throw new ApiError(500);
+      return good(q);
+    });
+    await renderWith(<Insights now={now} />, fakeApi({ insights: month(), transactions }));
+    expect(await screen.findByText("Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByRole("button", { name: "Разобрать 3 операции" })).toBeTruthy();
+  });
+
+  describe("tapped while its list is being asked for again (back from «Операции», one sorted there)", () => {
+    const LOADING = { name: "Разобрать 2 операции" };
+    /** The cache has 1 and 2; the fresh list waits for the test, and the line stays in place meanwhile. */
+    const back = async () => {
+      let answer: (ids: number[] | null) => void = () => undefined;
+      const transactions = jest.fn(async () => ({ items: [one(1), one(2)], nextCursor: null as string | null, dayTotals: {} }));
+      const { client } = await renderWith(<Insights now={now} />, fakeApi({ insights: month(), transactions }));
+      await screen.findByRole("button", LOADING);
+      transactions.mockImplementation(
+        () => new Promise((r, fail) => (answer = (ids) => (ids ? r({ items: ids.map((id) => one(id)), nextCursor: null, dayTotals: {} }) : fail(new ApiError(500))))),
+      );
+      await act(async () => void client.invalidateQueries({ queryKey: ["transactions"] }));
+      await passTime(1);
+      await fireEvent.press(screen.getByRole("button", LOADING));
+      expect(screen.getByText("Разбор")).toBeTruthy();
+      expect(screen.queryByTestId("triage-operation")).toBeNull();
+      return { answer: (ids: number[] | null) => act(async () => answer(ids)) };
+    };
+
+    it("opens on what the server has now, never on one sorted already", async () => {
+      const { answer } = await back();
+      await answer([2]);
+      expect(await screen.findByText("Разбор · 1 из 1")).toBeTruthy();
+      expect(screen.getByText("Покупка 2")).toBeTruthy();
+      expect(screen.queryByText("Покупка 1")).toBeNull();
+    });
+
+    it("nothing left: the end at once", async () => {
+      const { answer } = await back();
+      await answer([]);
+      expect(await screen.findByText("Всё разобрано")).toBeTruthy();
+    });
+
+    it("the list not loading does not hold it: it opens on the operations known", async () => {
+      const { answer } = await back();
+      await answer(null);
+      expect(await screen.findByText("Разбор · 1 из 2")).toBeTruthy();
+    });
+  });
+
+  it("the end stays on the screen after the line under the category is gone", async () => {
+    let sorted = false;
+    const api = fakeApi({
+      insights: jest.fn(async () => insightsFixture({ categories: sorted ? categories.slice(1) : categories })),
+      transactions: jest.fn(async () => ({ items: sorted ? [] : [one(1)], nextCursor: null, dayTotals: {} })),
+      editTransaction: jest.fn(async () => {
+        sorted = true;
+        return { transaction: one(1, { category: "cafe" }), updated: 1 };
+      }),
+    });
+    await renderWith(<Insights now={now} />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: "Разобрать 1 операцию" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Кафе и рестораны" }));
+    expect(await screen.findByText("Всё разобрано")).toBeTruthy();
+    expect(screen.queryByTestId("triage-row", { includeHiddenElements: true })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Готово" }));
+    expect(screen.queryByText("Всё разобрано")).toBeNull();
   });
 });
 
