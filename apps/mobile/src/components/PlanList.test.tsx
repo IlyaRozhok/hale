@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { act, render, screen, within } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import { DateRow, ListRow, ListRows, PlanSection } from "./PlanList";
 
@@ -81,5 +81,46 @@ describe("PlanList, soft graphite (variant «Б»)", () => {
     const [first, second] = screen.getAllByTestId("date-row");
     expect(flat(first!).borderTopWidth ?? 0).toBe(0);
     expect(flat(second!)).toMatchObject({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.card.edge });
+  });
+});
+
+describe("a row of «Разделы» (Н3)", () => {
+  const textSize = (fontScale: number) => act(() => Dimensions.set({ window: { ...Dimensions.get("window"), fontScale }, screen: Dimensions.get("screen") }));
+  const jestScale = Dimensions.get("window").fontScale;
+  afterEach(() => textSize(jestScale));
+  const goal = () => <ListRow part label="Цели" subtitle="Отпуск" value={"1\u00A0200\u00A0$ из 5\u00A0000\u00A0$"} hint="как вслух" onPress={() => {}} />;
+
+  it("at the usual text size the value stands on the right and cannot push the name off the row", async () => {
+    await textSize(1);
+    await render(goal());
+    expect(within(screen.getByTestId("row-text")).queryByText(/из/)).toBeNull();
+    expect(flat(screen.getByText(/из/))).toMatchObject({ maxWidth: "60%", textAlign: "right" });
+  });
+
+  it("at a large text size the value goes under the name, whole, with the row's full width", async () => {
+    await textSize(2);
+    await render(goal());
+    const value = within(screen.getByTestId("row-text")).getByText(/из/);
+    expect(flat(value).maxWidth).toBeUndefined();
+    for (const text of [value, screen.getByText("Цели"), screen.getByText("Отпуск")]) expect(text.props.numberOfLines).toBeUndefined();
+  });
+
+  it("other rows keep the value on the right at any text size", async () => {
+    await textSize(2);
+    await render(<ListRow label="Наличные" value={"15\u00A0600\u00A0₴"} />);
+    expect(within(screen.getByTestId("row-text")).queryByText(/₴/)).toBeNull();
+    expect(flat(screen.getByText(/₴/)).maxWidth).toBeUndefined();
+  });
+
+  it("is read by its own words when it has them", async () => {
+    await render(goal());
+    expect(screen.getByRole("button", { name: "Цели" }).props.accessibilityHint).toBe("как вслух");
+  });
+
+  it("a quiet row is drawn in the secondary grey and wraps instead of being cut", async () => {
+    await render(<ListRow quietLabel label="Добавить: доход, платёж, рассрочку, налог, займ, цель" onPress={() => {}} />);
+    const label = screen.getByText(/^Добавить/);
+    expect(flat(label).color).toBe(color.list.secondary);
+    expect(label.props.numberOfLines).toBeUndefined();
   });
 });

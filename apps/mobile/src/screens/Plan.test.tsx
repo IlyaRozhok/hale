@@ -6,10 +6,11 @@ import { Plan } from "./Plan";
 import { Today } from "./Today";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { amountsWithDigits, memoryStore } from "../testing";
-import { balanceFixture, fakeApi, goalFixture, loanFixture, loanHistoryFixture, makeClient, openPlanPart, ownItemsFixture, pickDate, renderWith, taxFixture, todayFixture, todayWithItems } from "../testing";
+import { addPlanPart, balanceFixture, fakeApi, goalFixture, loanFixture, loanHistoryFixture, makeClient, openPlanPart, ownItemsFixture, pickDate, renderWith, taxFixture, todayFixture, todayWithItems } from "../testing";
 import { dateLabel, formatMoney, kyivDate, shiftDate } from "../format";
 import { LAYOUT } from "../components/layout";
 import { LoansSheet } from "../components/LoansSheet";
+import { TaxSheet } from "../components/TaxPayments";
 import { NetworkError } from "../api/client";
 import { TODAY_KEY } from "../api/queries";
 import { tokens } from "@hale/tokens";
@@ -30,7 +31,7 @@ const press = async (name: string) =>
   ["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели", "Наличные", "Binance"].includes(name)
     ? openPlanPart(name)
     : fireEvent.press(await screen.findByRole("button", { name }));
-/** One open loan: «Займы» then shows a count. */
+/** One open loan: «Займы» is then a row. */
 const withOpenLoan = () => ({ loanHistory: jest.fn(async () => loanHistoryFixture({ stats: { borrowed: 500_000, repaid: 0, serviceCost: 0, stillOpen: 500_000 }, open: [loanFixture()] })) });
 /** The texts on the screen in their order, among those given. */
 const inOrder = (pattern: RegExp) => screen.getAllByText(pattern).map((t) => t.props.children);
@@ -64,57 +65,9 @@ describe("Plan, the iOS list (variant А)", () => {
     expect(screen.queryByText(/останется/)).toBeNull();
   });
 
-  it("puts every part in «Разделы» with a short count, and no amounts or dates under the rows", async () => {
-    const api = fakeApi({
-      expectedIncomes: jest.fn(async () => [{ id: 1, source: "fop" as const, amount: 1_000_000, currency: "UAH", window_start_day: 25, window_end_day: 25 }]),
-      incomeEvents: jest.fn(async () => [{ id: 5, expected_income_id: 1, period: "2026-11", expected_on: "2026-11-25", status: "expected" }]),
-      recurring: jest.fn(async () => [{ id: 3, kind: "obligation" as const, name: "Квартира", amount: 100_000, currency: "UAH", day_of_month: 26, active: true }]),
-      payments: jest.fn(async () => [
-        taxFixture({ id: 1, kind: "obligation", name: "Квартира", amount: 100_000, due_on: "2026-11-26", recurring_id: 3 }),
-        taxFixture({ id: 4, kind: "obligation", name: "Страховка", amount: 50_000, due_on: "2026-12-10" }),
-        taxFixture({ id: 2, kind: "installment", name: "Телефон", amount: 200_000, due_on: "2026-12-02" }),
-        taxFixture({ id: 6, kind: "installment", name: "Телефон", amount: 200_000, due_on: "2027-01-02" }),
-        taxFixture({ id: 3 }),
-      ]),
-      goals: jest.fn(async () => [goalFixture(), goalFixture({ id: 2, name: "Машина" })]),
-      ...withOpenLoan(),
-    });
-    await renderWith(<Plan />, api);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Платежи" }).props.accessibilityHint).toBe("2"));
-    expect(screen.getByRole("button", { name: "Доходы" }).props.accessibilityHint).toBe("1");
-    expect(screen.getByRole("button", { name: "Рассрочки" }).props.accessibilityHint).toBe("1");
-    expect(screen.getByRole("button", { name: "Налоги" }).props.accessibilityHint).toBe("1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Займы" }).props.accessibilityHint).toBe("1"));
-    expect(screen.getByRole("button", { name: "Цели" }).props.accessibilityHint).toBe("2");
-    expect(inOrder(/^(Доходы|Платежи|Рассрочки|Налоги|Займы|Цели)$/)).toEqual(["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели"]);
-    for (const old of [/ближайший/, /^осталось/, /^следующий/, /\$ из /, /^открыто/]) expect(screen.queryByText(old)).toBeNull();
-    expect(screen.queryByPlaceholderText(/./)).toBeNull();
-  });
-
-  it("shows nothing on the right of an empty part rather than «нет»", async () => {
-    await renderWith(<Plan />, fakeApi({ payments: jest.fn(async () => [taxFixture({ paid_at: "2026-11-01T00:00:00Z" })]) }));
-    await screen.findByText("Счета");
-    expect(screen.getByRole("button", { name: "Налоги" }).props.accessibilityHint).toBeUndefined();
-    expect(screen.getByRole("button", { name: "Рассрочки" }).props.accessibilityHint).toBeUndefined();
-    expect(screen.queryByText("нет")).toBeNull();
-  });
-
-  it("keeps «Займы» with no open loan, with nothing on the right, and a loan can still be added from it", async () => {
-    const repaidOnly = loanHistoryFixture({ repaid: [loanFixture({ id: 9, remaining: 0, repaidOn: "2026-10-20", repaidAmount: 500_000 })] });
-    const api = fakeApi({ loanHistory: jest.fn(async () => repaidOnly) });
-    await renderWith(<Plan />, api);
-    await screen.findByText("Счета");
-    await waitFor(() => expect(api.loanHistory).toHaveBeenCalled());
-    await act(async () => new Promise<void>((r) => setTimeout(r, 50)));
-    const row = screen.getByRole("button", { name: "Займы" });
-    expect(row.props.accessibilityHint).toBeUndefined();
-    await fireEvent.press(row);
-    expect(await screen.findByRole("button", { name: "Новый займ" })).toBeTruthy();
-  });
-
   it("has no «Налоги» and no word «ФОП» when the server says there are no taxes (Д4)", async () => {
     await renderWith(<Plan />, fakeApi({ today: jest.fn(async () => ({ ...todayWithItems(), taxes: false })) }));
-    expect(await screen.findByRole("button", { name: "Рассрочки" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Добавить: доход, платёж, рассрочку, займ, цель" })).toBeTruthy();
     await screen.findByText("Счета");
     expect(screen.queryByRole("button", { name: "Налоги" })).toBeNull();
     expect(screen.queryByText(/налог/i)).toBeNull();
@@ -126,9 +79,157 @@ describe("Plan, the iOS list (variant А)", () => {
     expect(await screen.findByRole("button", { name: "Налоги" })).toBeTruthy();
   });
 
-  it("shows «Налоги» when the server has taxes on, or does not say (Д4)", async () => {
-    await renderWith(<Plan />, fakeApi({ today: jest.fn(async () => ({ ...todayFixture(), taxes: true })) }));
-    expect(await screen.findByRole("button", { name: "Налоги" })).toBeTruthy();
+  it("offers a tax when the server has taxes on, or does not say (Д4)", async () => {
+    for (const taxes of [true, undefined]) {
+      const { unmount } = await renderWith(<Plan />, fakeApi({ today: jest.fn(async () => ({ ...todayFixture(), taxes })) }));
+      expect(await screen.findByRole("button", { name: "Добавить: доход, платёж, рассрочку, налог, займ, цель" })).toBeTruthy();
+      await unmount();
+    }
+  });
+});
+
+describe("Plan, what the rows of «Разделы» say (Н3, variant А)", () => {
+  // 01:30 on 16 December in Kyiv, still the 15th in London and further west: the rows go by the Kyiv day.
+  beforeEach(() => {
+    // Only the date is pinned; timers stay real.
+    jest.useFakeTimers({
+      now: new Date("2026-12-15T23:30:00.000Z"),
+      doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const PARTS = /^(Доходы|Платежи|Рассрочки|Налоги|Займы|Цели)$/;
+  const hint = (name: string) => screen.getByRole("button", { name }).props.accessibilityHint;
+  const incomes = () => ({
+    expectedIncomes: jest.fn(async () => [{ id: 1, source: "fop" as const, amount: 4_200_000, currency: "UAH", window_start_day: 25, window_end_day: 25 }]),
+    incomeEvents: jest.fn(async () => [
+      { id: 4, expected_income_id: 1, period: "2026-11", expected_on: "2026-12-15", status: "expected" },
+      { id: 5, expected_income_id: 1, period: "2026-12", expected_on: "2026-12-25", status: "expected" },
+    ]),
+  });
+  const monthly = { id: 3, kind: "obligation" as const, name: "Квартира", amount: 100_000, currency: "UAH", day_of_month: 18, active: true };
+  const rent = () => taxFixture({ id: 1, kind: "obligation", name: "Квартира", amount: 100_000, due_on: "2026-12-18", recurring_id: 3 });
+  const phone = () => taxFixture({ id: 2, kind: "installment", name: "Телефон", amount: 150_000, due_on: "2027-01-05" });
+  const loan = () => ({ loanHistory: jest.fn(async () => loanHistoryFixture({ stats: { borrowed: 500_000, repaid: 0, serviceCost: 0, stillOpen: 500_000 }, open: [loanFixture({ dueOn: "2027-01-10" })] })) });
+  const goal = () => ({ goals: jest.fn(async () => [goalFixture({ name: "Отпуск", saved_cents: 120_000 })]) });
+  const full = () => ({
+    ...incomes(),
+    recurring: jest.fn(async () => [monthly]),
+    payments: jest.fn(async () => [rent(), phone(), taxFixture({ id: 3, due_on: "2027-02-19" })]),
+    ...loan(),
+    ...goal(),
+  });
+
+  it("each part says the main thing, and with nothing empty there is no «Добавить»", async () => {
+    await renderWith(<Plan />, fakeApi(full()));
+    expect(await screen.findByText("следующий 25 дек")).toBeTruthy();
+    expect(await screen.findByText("ближайший 18 дек")).toBeTruthy();
+    expect(await screen.findByText("вернуть до 10 янв")).toBeTruthy();
+    expect(await screen.findByText("Отпуск")).toBeTruthy();
+    for (const text of ["42\u00A0000\u00A0₴", "1 в месяц", "1\u00A0500\u00A0₴", "следующий 5 янв", "12\u00A0000\u00A0₴", "срок 19 фев", "5\u00A0000\u00A0₴", "1\u00A0200\u00A0$ из 5\u00A0000\u00A0$"]) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+    expect(inOrder(PARTS)).toEqual(["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели"]);
+    expect(screen.queryByText(/^Добавить/)).toBeNull();
+    expect(hint("Доходы")).toBe("42\u00A0000\u00A0₴, следующий 25 декабря");
+    expect(hint("Займы")).toBe("5\u00A0000\u00A0₴, вернуть до 10 января");
+  });
+
+  it("the empty parts are one quiet row; it opens their list, and from it the form", async () => {
+    const api = fakeApi({ ...full(), payments: jest.fn(async () => [rent()]) });
+    await renderWith(<Plan />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: "Добавить: рассрочку, налог" }));
+    expect(inOrder(PARTS)).toEqual(["Доходы", "Платежи", "Займы", "Цели"]);
+    expect(screen.getByRole("button", { name: "Новая рассрочка" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Новый налог" })).toBeTruthy();
+    for (const other of ["Новый доход", "Новый платёж", "Новый займ", "Новая цель"]) expect(screen.queryByRole("button", { name: other })).toBeNull();
+    await press("Новый налог");
+    expect(await screen.findByRole("button", { name: "Добавить налог" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Новая рассрочка" })).toBeNull();
+  });
+
+  it("a single empty part opens its form at once; once added, it stands in its place", async () => {
+    let added = false;
+    const api = fakeApi({
+      ...full(),
+      goals: jest.fn(async () => (added ? [goalFixture({ name: "Машина", saved_cents: 0, target_cents: 1_000_000 })] : [])),
+      createGoal: jest.fn(async () => {
+        added = true;
+        return goalFixture();
+      }),
+    });
+    await renderWith(<Plan />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: "Добавить: цель" }));
+    await fireEvent.changeText(await screen.findByLabelText("Название цели"), "Машина");
+    await fireEvent.changeText(screen.getByLabelText("Сумма цели, $"), "10 000");
+    await press("Добавить цель");
+    await waitFor(() => expect(screen.queryByLabelText("Название цели")).toBeNull());
+    expect(await screen.findByText("0\u00A0$ из 10\u00A0000\u00A0$")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Цели" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
+  });
+
+  it("a new person has every part in «Добавить», and each opens its own form", async () => {
+    const forms: [string, string, string][] = [
+      ["доход", "Новый доход", "Сохранить доход"],
+      ["платёж", "Новый платёж", "Сохранить платёж"],
+      ["рассрочку", "Новая рассрочка", "Сохранить рассрочку"],
+      ["налог", "Новый налог", "Добавить налог"],
+      ["займ", "Новый займ", "Добавить займ"],
+      ["цель", "Новая цель", "Добавить цель"],
+    ];
+    for (const [word, form, save] of forms) {
+      const { unmount } = await renderWith(<Plan />, fakeApi());
+      expect(await screen.findByRole("button", { name: "Добавить: доход, платёж, рассрочку, налог, займ, цель" })).toBeTruthy();
+      expect(screen.queryAllByText(PARTS)).toHaveLength(0);
+      await addPlanPart(word, form);
+      expect(await screen.findByRole("button", { name: save })).toBeTruthy();
+      await unmount();
+    }
+  });
+
+  it("while a part loads its row stands with nothing on the right, not in «Добавить»", async () => {
+    const never = () => new Promise<never>(() => undefined);
+    await renderWith(<Plan />, fakeApi({ ...full(), goals: jest.fn(never), payments: jest.fn(never), expectedIncomes: jest.fn(never), loanHistory: jest.fn(never) }));
+    await screen.findByText("Счета");
+    expect(inOrder(PARTS)).toEqual(["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели"]);
+    for (const part of ["Доходы", "Платежи", "Рассрочки", "Налоги", "Займы", "Цели"]) expect(hint(part)).toBeUndefined();
+    expect(screen.queryByText(/^Добавить/)).toBeNull();
+  });
+
+  it("a part that did not load keeps its row, and its window offers to ask again", async () => {
+    const failed = async () => {
+      throw new NetworkError();
+    };
+    const api = fakeApi({ ...full(), payments: jest.fn(async () => [rent()]), goals: jest.fn(failed) });
+    await renderWith(<Plan />, api);
+    expect(await screen.findByRole("button", { name: "Добавить: рассрочку, налог" })).toBeTruthy();
+    expect(hint("Цели")).toBeUndefined();
+    await press("Цели");
+    expect(await screen.findByText("Не получилось загрузить цели.")).toBeTruthy();
+  });
+
+  it("keeps «Займы» with only repaid loans, and «Налоги» with only paid ones: their history is there", async () => {
+    const api = fakeApi({
+      loanHistory: jest.fn(async () => loanHistoryFixture({ repaid: [loanFixture({ id: 9, remaining: 0, repaidOn: "2026-10-20", repaidAmount: 500_000 })] })),
+      payments: jest.fn(async () => [taxFixture({ paid_at: "2026-11-01T00:00:00Z" })]),
+    });
+    await renderWith(<Plan />, api);
+    expect(await screen.findByRole("button", { name: "Добавить: доход, платёж, рассрочку, цель" })).toBeTruthy();
+    expect(hint("Займы")).toBeUndefined();
+    expect(hint("Налоги")).toBeUndefined();
+    await press("Займы");
+    expect(await screen.findByRole("button", { name: "Погашенные, 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Новый займ" })).toBeTruthy();
+  });
+
+  it("with «Скрыть суммы» the rows write their amounts as dots", async () => {
+    await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Plan /></PrivacyProvider>, fakeApi(full()));
+    expect(await screen.findByText("•••\u00A0$ из •••\u00A0$")).toBeTruthy();
+    expect(await screen.findByText("вернуть до 10 янв")).toBeTruthy();
+    expect(amountsWithDigits()).toEqual([]);
+    for (const part of ["Доходы", "Рассрочки", "Налоги", "Займы", "Цели"]) expect(hint(part)).toContain("•••");
   });
 });
 
@@ -656,8 +757,7 @@ describe("Plan, incomes", () => {
   it("adds an income, from where it comes and when", async () => {
     const api = fakeApi();
     await renderWith(<Plan />, api);
-    await press("Доходы");
-    await press("Новый доход");
+    await addPlanPart("доход", "Новый доход");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Основная работа");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "100 000");
     await fireEvent.changeText(screen.getByLabelText("С какого числа"), "20");
@@ -675,8 +775,7 @@ describe("Plan, incomes", () => {
   it("refuses days that do not make a window", async () => {
     const api = fakeApi();
     await renderWith(<Plan />, api);
-    await press("Доходы");
-    await press("Новый доход");
+    await addPlanPart("доход", "Новый доход");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Основная работа");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "100");
     await fireEvent.changeText(screen.getByLabelText("С какого числа"), "25");
@@ -747,8 +846,7 @@ describe("Plan, obligatory payments", () => {
   it("adds a monthly payment in dollars", async () => {
     const api = fakeApi();
     await renderWith(<Plan />, api);
-    await press("Платежи");
-    await press("Новый платёж");
+    await addPlanPart("платёж", "Новый платёж");
     await fireEvent.changeText(screen.getByLabelText("Название"), " Девушке ");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "800");
     await fireEvent.press(screen.getByRole("button", { name: "$" }));
@@ -762,8 +860,7 @@ describe("Plan, obligatory payments", () => {
     const api = fakeApi();
     const due = shiftDate(kyivDate(), 10);
     await renderWith(<Plan />, api);
-    await press("Платежи");
-    await press("Новый платёж");
+    await addPlanPart("платёж", "Новый платёж");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Страховка");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "500");
     await fireEvent(screen.getByRole("switch", { name: "Каждый месяц" }), "valueChange", false);
@@ -775,8 +872,7 @@ describe("Plan, obligatory payments", () => {
   it("refuses an incomplete payment or a day outside the month", async () => {
     const api = fakeApi();
     await renderWith(<Plan />, api);
-    await press("Платежи");
-    await press("Новый платёж");
+    await addPlanPart("платёж", "Новый платёж");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Квартира");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "100");
     await fireEvent.changeText(screen.getByLabelText("Какого числа"), "32");
@@ -846,8 +942,7 @@ describe("Plan, obligatory payments", () => {
 
   it("offers no «Удалить платёж» in the form of a new payment", async () => {
     await renderWith(<Plan />, fakeApi());
-    await press("Платежи");
-    await press("Новый платёж");
+    await addPlanPart("платёж", "Новый платёж");
     await screen.findByLabelText("Название");
     expect(screen.queryByRole("button", { name: "Удалить платёж" })).toBeNull();
   });
@@ -855,8 +950,7 @@ describe("Plan, obligatory payments", () => {
   it("says so when a save fails, and keeps the form", async () => {
     const api = fakeApi({ createRecurring: jest.fn(async () => { throw new NetworkError(); }) });
     await renderWith(<Plan />, api);
-    await press("Платежи");
-    await press("Новый платёж");
+    await addPlanPart("платёж", "Новый платёж");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Квартира");
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "100");
     await fireEvent.changeText(screen.getByLabelText("Какого числа"), "5");
@@ -884,8 +978,7 @@ describe("Plan, installments", () => {
     const api = fakeApi();
     const first = shiftDate(kyivDate(), 20);
     await renderWith(<Plan />, api);
-    await press("Рассрочки");
-    await press("Новая рассрочка");
+    await addPlanPart("рассрочку", "Новая рассрочка");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Ноутбук");
     await fireEvent.changeText(screen.getByLabelText("Платёж в месяц"), "3000");
     await fireEvent.changeText(screen.getByLabelText("Сколько платежей осталось"), "6");
@@ -897,8 +990,7 @@ describe("Plan, installments", () => {
   it("refuses an incomplete series", async () => {
     const api = fakeApi();
     await renderWith(<Plan />, api);
-    await press("Рассрочки");
-    await press("Новая рассрочка");
+    await addPlanPart("рассрочку", "Новая рассрочка");
     await fireEvent.changeText(screen.getByLabelText("Название"), "Ноутбук");
     await press("Сохранить рассрочку");
     expect(await screen.findByText("Проверьте название, сумму, количество и дату.")).toBeTruthy();
@@ -950,16 +1042,14 @@ describe("Plan, calendar", () => {
 
 describe("Plan, goals", () => {
   const withGoal = (over = {}) => ({ goals: jest.fn(async () => [goalFixture(over)]) });
-  const openNew = async () => {
-    await press("Цели");
-    await press("Новая цель");
-  };
+  const openNew = () => addPlanPart("цель", "Новая цель");
 
   it("lists a goal with saved of target and progress", async () => {
     await renderWith(<Plan />, fakeApi(withGoal()));
     await press("Цели");
-    expect(await screen.findByText("Подушка")).toBeTruthy();
-    expect(screen.getAllByText("500\u00A0$ из 5\u00A0000\u00A0$").length).toBeGreaterThan(0);
+    const sheet = within(await screen.findByTestId("sheet-panel"));
+    expect(await sheet.findByText("Подушка")).toBeTruthy();
+    expect(sheet.getByText("500\u00A0$ из 5\u00A0000\u00A0$")).toBeTruthy();
     const bar = screen.getByLabelText("Прогресс: 10%");
     expect(StyleSheet.flatten((bar.children[0] as unknown as { props: { style: never } }).props.style)).toMatchObject({ width: "10%" });
   });
@@ -1083,7 +1173,7 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
   it("a goal whose place is gone looks like one without a place", async () => {
     await renderWith(<Plan />, fakeApi(newer([goalFixture({ currency: "UAH", place: null, saved_cents: 0, target_cents: 9_000_000 })])));
     await press("Цели");
-    expect(await screen.findByText("0\u00A0₴ из 90\u00A0000\u00A0₴")).toBeTruthy();
+    expect(within(await screen.findByTestId("sheet-panel")).getByText("0\u00A0₴ из 90\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("asks «Где копите?» for a new goal: the places with their balances, not the wallet; the target in the place's currency", async () => {
@@ -1112,8 +1202,7 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
 
   it("offers «Где копите?» for the first goal too, when there are no goals to tell the server by", async () => {
     await renderWith(<Plan />, fakeApi(newer([])));
-    await press("Цели");
-    await press("Новая цель");
+    await addPlanPart("цель", "Новая цель");
     expect(await screen.findByText("Где копите?")).toBeTruthy();
     expect(radio("Депозит")).toBeTruthy();
     expect(radio("Binance")).toBeTruthy();
@@ -1191,8 +1280,7 @@ describe("Plan, a goal kept in a place (ЯМ5, variant А)", () => {
       }),
     });
     await renderWith(<Plan />, api);
-    await press("Цели");
-    await press("Новая цель");
+    await addPlanPart("цель", "Новая цель");
     expect(await screen.findByText("Где копите?")).toBeTruthy();
     expect(screen.getAllByRole("radio").map((r) => r.props.accessibilityLabel)).toEqual(["Без места"]);
     await fireEvent.press(screen.getByRole("button", { name: "Другое место" }));
@@ -1444,7 +1532,8 @@ describe("Plan, tax payments", () => {
     await renderWith(<Plan />, fakeApi({ payments: payments() }));
     await press("Налоги");
     expect(await screen.findByText("Налог за 3 кв.")).toBeTruthy();
-    expect(screen.getByText("12\u00A0000\u00A0₴")).toBeTruthy();
+    // In the window; the row of «План» behind it says the same amount (Н3).
+    expect(within(screen.getByTestId("sheet-panel")).getByText("12\u00A0000\u00A0₴")).toBeTruthy();
     expect(screen.getByText("срок 20 ноя")).toBeTruthy();
     expect(screen.getByText("Налог за 2 кв.")).toBeTruthy();
     expect(screen.getByText("9\u00A0000\u00A0₴")).toBeTruthy();
@@ -1462,8 +1551,7 @@ describe("Plan, tax payments", () => {
   });
 
   it("says no tax is left to pay when there are no tax payments at all (Я5)", async () => {
-    await renderWith(<Plan />, fakeApi({ payments: jest.fn(async () => []) }));
-    await press("Налоги");
+    await renderWith(<TaxSheet onClose={noop} />, fakeApi({ payments: jest.fn(async () => []) }));
     expect(await screen.findByText("Налогов к оплате нет.")).toBeTruthy();
   });
 

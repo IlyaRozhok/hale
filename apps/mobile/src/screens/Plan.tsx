@@ -6,6 +6,7 @@ import { usePullRefresh } from "../usePullRefresh";
 import { tokens } from "@hale/tokens";
 import { useCash, useExpectedIncomes, useGoals, useIncomeEvents, useLoanHistory, useManualBalances, usePayments, useRecurring, useToday } from "../api/queries";
 import { AccountSheet, NewAccountSheet } from "../components/AccountSheet";
+import { AddPartSheet, PART_ICON } from "../components/AddPartSheet";
 import { AsideSheet } from "../components/AsideSheet";
 import { BinanceSheet } from "../components/BinanceBalance";
 import { CashSheet } from "../components/CashSheet";
@@ -18,9 +19,9 @@ import { PaymentsSheet } from "../components/PaymentsSheet";
 import { DateRow, ListRow, PlanSection } from "../components/PlanList";
 import { SetAsideSheet } from "../components/SetAsideSheet";
 import { TaxSheet } from "../components/TaxPayments";
-import { formatDollars, formatMoney, formatOriginal } from "../format";
+import { formatDollars, formatMoney, formatOriginal, kyivDate } from "../format";
 import { placeIcon, placeName, placeNote, placeOpens, setAsideDetail, setAsideTotal, wholeShares } from "../ownMoney";
-import { incomeOnDay, installmentGroups, paymentsCount, signedMoneyIn, taxesShown, unpaidTaxCount } from "../planSummary";
+import { type PartLine, type PlanPart, addPartsText, goalsLine, incomeOnDay, incomesLine, installmentsLine, loansLine, paymentsLine, signedMoneyIn, taxLine, taxesShown } from "../planSummary";
 
 const { color, space, type } = tokens;
 
@@ -29,14 +30,14 @@ function balanceDetail(b: ManualBalanceDto): string {
   return b.currency === "USD" ? formatDollars(b.amount) : formatOriginal(b.amount, b.currency);
 }
 
-/** A short count on the right of a part; nothing when there is nothing, rather than a word. */
-const count = (n: number | undefined): string | undefined => (n ? String(n) : undefined);
+const PART_NAME: Record<PlanPart, string> = { incomes: "Доходы", payments: "Платежи", installments: "Рассрочки", tax: "Налоги", loans: "Займы", goals: "Цели" };
 
-type Part = "incomes" | "payments" | "installments" | "tax" | "loans" | "goals" | "binance" | "cash";
+type Part = PlanPart | "add" | "binance" | "cash";
 
 /**
  * «План» as an iOS list (variant А, the owner's «Оба А» of 22 November): own money at the top, what happens before the
- * income by date, the accounts with «Отложено» as one row, and the parts of the plan that open their windows.
+ * income by date, the accounts with «Отложено» as one row, and the parts of the plan that open their windows. A part's
+ * row says the main thing about it, and the empty ones share one quiet row, «Добавить: …» (Н3).
  */
 export function Plan() {
   const insets = useSafeAreaInsets();
@@ -61,7 +62,6 @@ export function Plan() {
 
   const data = today.data;
   const binance = balances.data?.find((b) => b.name === "Binance");
-  const stillOpen = history.data?.stats.stillOpen;
   // A newer server (Д2а) lists what is set aside itself; with an older one the set-aside balances kept by hand stand
   // in «Отложено» as they did, each opening its own window.
   const setAside = data?.accounts.setAside;
@@ -130,7 +130,17 @@ export function Plan() {
 
   // Not before «Сегодня» is known, or a person without taxes would see «Налоги» come and go (Д4).
   const taxes = !today.isPending && taxesShown(data?.taxes, payments.data);
-  const openLoans = history.data ? history.data.open.length + history.data.old.length : undefined;
+  // null is a part that has loaded and is empty; one still loading, or failed, keeps its row with nothing on the right.
+  const day = kyivDate();
+  const parts: [PlanPart, PartLine | null][] = [
+    ["incomes", incomesLine(incomes.data, events.data, day)],
+    ["payments", paymentsLine(recurring.data, payments.data, day)],
+    ["installments", installmentsLine(payments.data, day)],
+    ...(taxes ? [["tax", taxLine(payments.data, day)] satisfies [PlanPart, PartLine | null]] : []),
+    ["loans", loansLine(history.data, day)],
+    ["goals", goalsLine(goals.data)],
+  ];
+  const emptyParts = parts.flatMap(([part, line]) => (line === null ? [part] : []));
 
   // Windows opened from a row: inside «Отложено» when they were opened from it, so they show over it.
   const windows = (
@@ -171,20 +181,22 @@ export function Plan() {
         </PlanSection>
       )}
       <PlanSection title="Разделы">
-        <ListRow key="incomes" icon="arrowDown" label="Доходы" value={count(incomes.data?.length)} quiet onPress={() => setOpen("incomes")} />
-        <ListRow
-          key="payments"
-          icon="calendar"
-          label="Платежи"
-          value={payments.data && recurring.data ? count(paymentsCount(recurring.data, payments.data)) : undefined}
-          quiet
-          onPress={() => setOpen("payments")}
-        />
-        <ListRow key="installments" icon="repeat" label="Рассрочки" value={payments.data ? count(installmentGroups(payments.data).length) : undefined} quiet onPress={() => setOpen("installments")} />
-        {taxes && <ListRow key="tax" icon="receipt" label="Налоги" value={payments.data ? count(unpaidTaxCount(payments.data)) : undefined} quiet onPress={() => setOpen("tax")} />}
-        {/* Always there: its window is also where a loan is added by hand. The count only while one is open. */}
-        <ListRow key="loans" icon="transfer" label="Займы" value={stillOpen !== undefined && stillOpen > 0 ? count(openLoans) : undefined} quiet onPress={() => setOpen("loans")} />
-        <ListRow key="goals" icon="flag" label="Цели" value={count(goals.data?.length)} quiet onPress={() => setOpen("goals")} />
+        {parts.map(([part, line]) =>
+          line === null ? null : (
+            <ListRow
+              key={part}
+              part
+              icon={PART_ICON[part]}
+              label={PART_NAME[part]}
+              subtitle={line.subtitle}
+              value={line.value}
+              quiet={line.count}
+              hint={line.spoken}
+              onPress={() => setOpen(part)}
+            />
+          ),
+        )}
+        {emptyParts.length > 0 && <ListRow key="add" icon="plus" label={addPartsText(emptyParts)} quietLabel onPress={() => setOpen("add")} />}
       </PlanSection>
       {open === "incomes" && <IncomesSheet onClose={close} />}
       {open === "payments" && <PaymentsSheet onClose={close} />}
@@ -192,6 +204,7 @@ export function Plan() {
       {open === "tax" && <TaxSheet onClose={close} />}
       {open === "loans" && <LoansSheet onClose={close} />}
       {open === "goals" && <GoalsSheet onClose={close} />}
+      {open === "add" && <AddPartSheet parts={emptyParts} onClose={close} />}
       {asideOpen ? (
         <AsideSheet rows={asideRows} empty={emptyRows} add={addAside} onClose={() => setAsideOpen(false)}>
           {windows}

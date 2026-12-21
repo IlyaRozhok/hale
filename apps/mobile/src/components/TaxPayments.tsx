@@ -47,7 +47,7 @@ export function TaxSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TaxForm({ onClose }: { onClose: () => void }) {
+export function TaxForm({ onClose }: { onClose: () => void }) {
   const create = useCreatePayment();
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
