@@ -1537,6 +1537,83 @@ describe("Activity: arriving from a question the app cannot ask (ЯВ6)", () => 
   });
 });
 
+describe("Activity: sorting the operations with no category (Н2)", () => {
+  const params = { category: "uncategorized", from: "2026-10-01", to: "2026-10-31", at: 1 };
+  const one = (id: number) => txFixture({ id, description: `Покупка ${id}`, counterKey: `k${id}`, category: null, localDate: "2026-10-05" });
+  const answer = (items: TransactionDto[], nextCursor: string | null = null) => ({ items, nextCursor, dayTotals: {}, summary: { total: -100, count: items.length } });
+
+  it("above the list with «Без категории» stands «Разобрать N операций», and opens them one by one", async () => {
+    const api = fakeApi({ transactions: jest.fn(async () => answer([one(1), one(2)])) });
+    await renderWith(<Activity route={{ params }} />, api);
+    await fireEvent.press(await screen.findByRole("button", { name: "Разобрать 2 операции" }));
+    expect(await screen.findByText("Разбор · 1 из 2")).toBeTruthy();
+  });
+
+  it("a list of more pages is counted and sorted whole", async () => {
+    const transactions = jest.fn(async ({ cursor }: { cursor?: string }) => (cursor === undefined ? answer([one(1), one(2)], "next") : answer([one(3), one(4), one(5)])));
+    await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Разобрать 5 операций" }));
+    expect(await screen.findByText("Разбор · 1 из 5")).toBeTruthy();
+  });
+
+  it("a search narrows it to the rows of the list", async () => {
+    const transactions = jest.fn(async ({ q }: { q?: string }) => answer(q ? [one(1)] : [one(1), one(2)]));
+    await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+    await screen.findByRole("button", { name: "Разобрать 2 операции" });
+    await fireEvent.press(screen.getByRole("button", { name: "Поиск" }));
+    await fireEvent.changeText(screen.getByLabelText("Поиск по операциям"), "Покупка 1");
+    await fireEvent.press(await screen.findByRole("button", { name: "Разобрать 1 операцию" }));
+    expect(await screen.findByText("Разбор · 1 из 1")).toBeTruthy();
+    await waitFor(() =>
+      expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, group: "spend", category: "uncategorized", from: "2026-10-01", to: "2026-10-31", q: "Покупка 1" }),
+    );
+  });
+
+  it("no line under «Все», with another category, or with nothing to sort", async () => {
+    const transactions = jest.fn(async () => answer([one(1)]));
+    const first = await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+    await screen.findByTestId("triage-row");
+    await fireEvent.press(screen.getByRole("button", { name: "Все" }));
+    await waitFor(() => expect(screen.queryByTestId("triage-row")).toBeNull());
+    await first.unmount();
+    const second = await renderWith(<Activity route={{ params: { ...params, category: "cafe" } }} />, fakeApi({ transactions }));
+    await screen.findByText("Покупка 1");
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+    await second.unmount();
+    await renderWith(<Activity route={{ params }} />, fakeApi({ transactions: jest.fn(async () => answer([])) }));
+    await screen.findByText("Ничего не нашлось.");
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+  });
+
+  it("the rest of the list not loading is said above it with «Повторить»", async () => {
+    let broken = true;
+    const transactions = jest.fn(async ({ cursor }: { cursor?: string }) => {
+      if (cursor === undefined) return answer([one(1)], "next");
+      if (broken) throw new NetworkError();
+      return answer([one(2)]);
+    });
+    await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+    expect(await screen.findByText("Не получилось загрузить операции. Проверьте связь и попробуйте ещё раз.")).toBeTruthy();
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+    broken = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByRole("button", { name: "Разобрать 2 операции" })).toBeTruthy();
+  });
+
+  it("the months behind the frequent categories are asked for only when a row has none", async () => {
+    const plain = fakeApi();
+    const first = await renderWith(<Activity />, plain);
+    await screen.findByText("Кофейня");
+    expect(plain.insights).not.toHaveBeenCalled();
+    await first.unmount();
+    const api = fakeApi({ transactions: page([one(1)]) });
+    await renderWith(<Activity />, api);
+    await waitFor(() => expect(api.insights).toHaveBeenCalledTimes(2));
+    expect(api.insights).toHaveBeenCalledWith(undefined);
+    expect(api.insights).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/));
+  });
+});
+
 describe("Activity with «Скрыть суммы» (Н5)", () => {
   it("writes every amount as dots: the rows, their own currencies and the day totals", async () => {
     const items = [

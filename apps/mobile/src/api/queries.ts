@@ -4,10 +4,12 @@ import type { CategoryDto, CategoryInput, CategoryPatch, ObservationDto, Observa
 import type { CategoryList } from "../labels";
 import type { CashOperationInput, CashOperationPatch, CashStartInput, ExpectedIncomeInput, ExpectedIncomePatch, InstallmentInput, InstallmentPatch, LoanInput, LoanPatch, LoanRepayInput, RecipientLabelName, RecurringInput, RecurringPatch, ScheduledPaymentInput, ScheduledPaymentPatch, SettingsDto, SettingsPatch, TodayDto } from "@hale/contracts";
 import type { CashCardAnswer, CashDepositAnswerName, GoalInput, GoalPatch, TxTypeDto } from "@hale/contracts";
-import type { AccountPatch, ExchangeInput, ManualBalanceInput, TransactionFilterName } from "@hale/contracts";
+import type { AccountPatch, ExchangeInput, ManualBalanceInput, TransactionDto, TransactionFilterName } from "@hale/contracts";
 import { ApiError, type ManualBalancePatch, type TransactionEdit, type TransactionsFilter } from "./client";
 import { useApi } from "./context";
 import { HAPTIC } from "../haptics";
+import { kyivDate } from "../format";
+import { frequentCategories, monthBefore } from "../triage";
 
 export const TODAY_KEY = ["today"] as const;
 export const GOALS_KEY = ["goals"] as const;
@@ -255,6 +257,28 @@ export function useTransactions(filter: TransactionsFilter) {
       return page;
     },
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * Every operation under a filter, all its pages in one answer (task Н2): what the sorting of «Без категории» counts
+ * and goes through. A page that fails fails the whole, so a count is never of a part. Null: nothing to ask for.
+ */
+export function useAllTransactions(filter: TransactionsFilter | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...TRANSACTIONS_KEY, "whole", filter],
+    queryFn: async () => {
+      const rows: TransactionDto[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.transactions({ cursor, ...filter! });
+        rows.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return rows;
+    },
+    enabled: enabled && filter !== null,
   });
 }
 
@@ -743,6 +767,18 @@ export function useCategories() {
 /** For names and icons: undefined while loading or after an error, null from an older server — all fall back. */
 export function useCategoryList(): CategoryList {
   return useCategories().data;
+}
+
+/**
+ * The categories offered first for an operation with none (task Н2): the most used of this month and the one before,
+ * which is what «Итоги» can say. With `load` the two months are asked for if they are not known; without it the answer
+ * is made of what is known already, so a window opens with its chips at once and asks for nothing.
+ */
+export function useFrequentCategories(load: boolean): string[] {
+  const list = useCategoryList();
+  const current = useInsights(undefined, load).data;
+  const before = useInsights(monthBefore(kyivDate().slice(0, 7)), load).data;
+  return frequentCategories(list, [current, before]);
 }
 
 /**

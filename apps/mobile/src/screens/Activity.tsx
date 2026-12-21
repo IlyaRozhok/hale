@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { RouteProp } from "@react-navigation/native";
 import { tokens } from "@hale/tokens";
 import type { AccountFilterKind, TransactionDto } from "@hale/contracts";
-import { useCategoryList, useDismissObservation, useObservation, useTransactionFilters, useTransactions } from "../api/queries";
+import type { TransactionsFilter } from "../api/client";
+import { useAllTransactions, useCategoryList, useDismissObservation, useFrequentCategories, useObservation, useTransactionFilters, useTransactions } from "../api/queries";
 import { usePullRefresh } from "../usePullRefresh";
 import { dayHeader, formatSignedMoney, kyivDate, operationsText, periodLabel } from "../format";
 import { accountChoices, accountLabel, categoryLabel, categoryName, wantLabel } from "../labels";
 import { observationText } from "../observation";
 import { FiltersSheet, type Filters, type Period } from "../components/FiltersSheet";
 import { ErrorText } from "../components/ErrorText";
-import { RetryBlock } from "../components/LoadRetry";
+import { loadFailed, RetryBlock } from "../components/LoadRetry";
 import { Field } from "../components/Field";
 import { Glass } from "../components/Glass";
 import { Icon } from "../components/Icon";
@@ -21,6 +22,8 @@ import { Segmented } from "../components/Segmented";
 import { CashOperationSheet } from "../components/CashOperationSheet";
 import { TxEditSheet } from "../components/TxEditSheet";
 import { TxRow } from "../components/TxRow";
+import { TriageRow, TriageSheet } from "../components/TriageSheet";
+import { isUncategorized, UNCATEGORIZED } from "../triage";
 
 const { color, radius, space, touchMin, type } = tokens;
 
@@ -130,6 +133,8 @@ export function Activity({ now = () => new Date(), route }: Props) {
     setOpen(null);
     setSheet(null);
   };
+  // Sorting the operations with no category (Н2): the rows and the filter it was opened with.
+  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter } | null>(null);
   const showAnswer = open !== null && !open.manual && sheet === "answer";
 
   useEffect(() => {
@@ -176,6 +181,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
     setFiltering(false);
     setOpen(null);
     setSheet(null);
+    setSorting(null);
     setFromObservation(target !== null && params?.observation === true && target.category !== null);
     if (target !== null && params?.observation === true) setWatchObservation(true);
   }
@@ -227,7 +233,17 @@ export function Activity({ now = () => new Date(), route }: Props) {
   // A pull belongs to the list it was made on (Я1): another filter ends it, and the list gets a refresh control of
   // its own, so one iOS left spinning (it ends badly while the tab is out of sight) goes with the old list.
   const listKey = JSON.stringify(filter);
-  const pull = usePullRefresh(list.refetch, listKey);
+  const refetchList = list.refetch;
+  // Task Н2: under «Траты» with «Без категории» chosen, every row of this very list can be sorted one by one, whatever
+  // else narrows it. A list with more pages is read whole first: the count and the queue are of all its rows, those
+  // outside the limit too, which the summary's own count leaves out.
+  const unsorted: TransactionsFilter | null = tab === "spend" && chosenCategory === UNCATEGORIZED ? filter : null;
+  const hasMore = list.data !== undefined && list.hasNextPage;
+  const whole = useAllTransactions(unsorted, hasMore);
+  const refetchWhole = whole.refetch;
+  const countsWhole = unsorted !== null && hasMore;
+  const refetchAll = useCallback(() => Promise.allSettled([refetchList(), ...(countsWhole ? [refetchWhole()] : [])]), [refetchList, refetchWhole, countsWhole]);
+  const pull = usePullRefresh(refetchAll, listKey);
   const categories = useCategoryList();
   const observation = useObservation(watchObservation);
   const dismissObservation = useDismissObservation();
@@ -244,6 +260,9 @@ export function Activity({ now = () => new Date(), route }: Props) {
     if (namedKinds) setAccountKinds(namedKinds);
   }, [namedKinds]);
   const items = pages.flatMap((p) => p.items);
+  const toSort = unsorted === null || !list.data ? undefined : hasMore ? whole.data : items;
+  // Known by the time an operation with no category is opened, so its chips do not wait for them.
+  useFrequentCategories(items.some((t) => isUncategorized(t.category)));
   const totals = Object.assign({}, ...pages.map((p) => p.dayTotals)) as Record<string, number | undefined>;
   const today = kyivDate(now());
   const sections = items.reduce<{ date: string; data: TransactionDto[] }[]>((acc, tx) => {
@@ -378,31 +397,39 @@ export function Activity({ now = () => new Date(), route }: Props) {
           }}
           refreshControl={<RefreshControl key={listKey} {...pull} />}
           ListHeaderComponent={
-            noticed && noticedCategory ? (
-              <View style={styles.notice}>
-                <Text style={styles.noticeText}>{noticed}</Text>
-                <Text style={styles.noticeCaption}>Обычно — середина трёх прошлых месяцев за те же дни</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setFromObservation(false);
-                    // A refusal or no connection: the card comes back, so it can be pressed again, and the line says so.
-                    dismissObservation.mutate(
-                      { kind: "spike", category: noticedCategory },
-                      {
-                        onError: () => {
-                          setFromObservation(true);
-                          sayFailed(DISMISS_FAILED);
+            <>
+              {noticed && noticedCategory ? (
+                <View style={styles.notice}>
+                  <Text style={styles.noticeText}>{noticed}</Text>
+                  <Text style={styles.noticeCaption}>Обычно — середина трёх прошлых месяцев за те же дни</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setFromObservation(false);
+                      // A refusal or no connection: the card comes back, so it can be pressed again, and the line says so.
+                      dismissObservation.mutate(
+                        { kind: "spike", category: noticedCategory },
+                        {
+                          onError: () => {
+                            setFromObservation(true);
+                            sayFailed(DISMISS_FAILED);
+                          },
                         },
-                      },
-                    );
-                  }}
-                  style={styles.noticeButton}
-                >
-                  <Text style={styles.noticeButtonText}>Не показывать такое</Text>
-                </Pressable>
-              </View>
-            ) : undefined
+                      );
+                    }}
+                    style={styles.noticeButton}
+                  >
+                    <Text style={styles.noticeButtonText}>Не показывать такое</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {unsorted !== null &&
+                (toSort ? (
+                  <TriageRow count={toSort.length} onPress={() => setSorting({ rows: toSort, filter: unsorted })} />
+                ) : loadFailed(whole) ? (
+                  <RetryBlock text={LOAD_FAILED} busy={whole.isFetching} onRetry={() => void whole.refetch()} />
+                ) : null)}
+            </>
           }
           ListEmptyComponent={list.isPending ? <ActivityIndicator color={color.fg.muted} /> : <Text style={styles.muted}>{emptyText}</Text>}
           ListFooterComponent={
@@ -441,6 +468,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
           onEditType={() => setSheet("edit")}
         />
       )}
+      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} onClose={() => setSorting(null)} />}
       {open?.manual && <CashOperationSheet tx={open} onClose={close} />}
       {filtering && (
         <FiltersSheet
