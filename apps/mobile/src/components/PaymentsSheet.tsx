@@ -55,7 +55,7 @@ export function PaymentsSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PaymentForm({ editing, onClose }: { editing: Editing; onClose: () => void }) {
+export function PaymentForm({ editing, onClose }: { editing: Editing; onClose: () => void }) {
   const row = editing === "new" ? null : "monthly" in editing ? editing.monthly : editing.once;
   const dayOfMonth = editing !== "new" && "monthly" in editing ? editing.monthly.day_of_month : null;
   const dueOn = editing !== "new" && "once" in editing ? editing.once.due_on : "";

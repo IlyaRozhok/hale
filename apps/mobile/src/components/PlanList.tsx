@@ -1,5 +1,5 @@
 import { Children, createContext, isValidElement, useContext, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { tokens } from "@hale/tokens";
 import { dayMonth, dayMonthLong } from "../format";
 import { Icon, type IconName } from "./Icon";
@@ -55,13 +55,21 @@ type RowProps = {
   value?: string;
   /** A count or a word rather than money: drawn quieter. */
   quiet?: boolean;
+  /** The name itself is quiet and wraps: the row that offers to add what is not there yet. */
+  quietLabel?: boolean;
+  /** A part of «План»: its value may be long, so it never pushes the name out, and with large text it goes under it. */
+  part?: boolean;
+  /** What VoiceOver reads after the name, when the value and the subtitle do not read well as written. */
+  hint?: string;
   /** Without it the row opens nothing and has no chevron. */
   onPress?: () => void;
 };
 
 /** A row: the icon as a bare glyph, the name, the value on the right and a chevron when it opens something. */
-export function ListRow({ icon, label, subtitle, value, quiet, onPress }: RowProps) {
+export function ListRow({ icon, label, subtitle, value, quiet, quietLabel, part, hint, onPress }: RowProps) {
   const { divided, padRight } = useContext(Place);
+  const stacked = useWindowDimensions().fontScale >= LARGE_TEXT && part;
+  const amount = value ? <Text style={[quiet ? styles.count : styles.value, part && !stacked && styles.bounded]}>{value}</Text> : null;
   const body = (
     <>
       {icon ? (
@@ -70,13 +78,14 @@ export function ListRow({ icon, label, subtitle, value, quiet, onPress }: RowPro
         </View>
       ) : null}
       <View testID="row-line" style={[styles.line, { paddingRight: padRight }, divided && styles.divided]}>
-        <View style={styles.text}>
-          <Text style={styles.label} numberOfLines={1}>
+        <View testID="row-text" style={styles.text}>
+          <Text style={[styles.label, quietLabel && styles.quietLabel]} numberOfLines={quietLabel || part ? undefined : 1}>
             {label}
           </Text>
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {stacked ? amount : null}
         </View>
-        {value ? <Text style={quiet ? styles.count : styles.value}>{value}</Text> : null}
+        {stacked ? null : amount}
         {onPress ? (
           <View testID="row-chevron">
             <Icon name="chevron" color={color.list.chevron} size={16} />
@@ -87,9 +96,9 @@ export function ListRow({ icon, label, subtitle, value, quiet, onPress }: RowPro
   );
   if (!onPress) return <View testID="plan-row" style={styles.row}>{body}</View>;
   // The value is read after the name, then the line under it.
-  const hint = [value, subtitle].filter(Boolean).join(", ") || undefined;
+  const read = hint ?? ([value, subtitle].filter(Boolean).join(", ") || undefined);
   return (
-    <Pressable testID="plan-row" accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} onPress={onPress} style={styles.row}>
+    <Pressable testID="plan-row" accessibilityRole="button" accessibilityLabel={label} accessibilityHint={read} onPress={onPress} style={styles.row}>
       {body}
     </Pressable>
   );
@@ -115,6 +124,8 @@ export function DateRow({ date, label, value, income }: { date: string; label: s
 }
 
 const ICON = 22;
+/** From this text size on, a part's name and its value do not fit side by side. */
+const LARGE_TEXT = 1.3;
 
 const styles = StyleSheet.create({
   section: { gap: space.sm },
@@ -130,6 +141,8 @@ const styles = StyleSheet.create({
   dateRow: { minHeight: touchMin + space.sm, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm },
   text: { flex: 1 },
   label: { ...type.body, color: color.fg.default },
+  quietLabel: { color: color.list.secondary },
+  bounded: { maxWidth: "60%", textAlign: "right" },
   subtitle: { ...type.caption, color: color.list.secondary },
   value: { ...type.body, color: color.list.value, fontVariant: ["tabular-nums"] },
   amount: { ...type.body, color: color.fg.default, fontVariant: ["tabular-nums"] },

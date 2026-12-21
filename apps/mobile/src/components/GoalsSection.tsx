@@ -236,7 +236,7 @@ export function GoalSheet({ goalId, onClose }: { goalId: number; onClose: () => 
 }
 
 /** A new goal: its name, «Где копите?» on a newer server, and the target in the chosen place's currency. */
-function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () => void }) {
+export function GoalForm({ withPlaces, onClose }: { withPlaces: boolean; onClose: () => void }) {
   const create = useCreateGoal();
   const listed = useGoalPlaces();
   const [name, setName] = useState("");

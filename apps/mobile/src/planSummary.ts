@@ -1,7 +1,7 @@
 // What the Plan screen's lines say, from the same rows its windows list. No native imports: runs in node tests.
-import type { ExpectedIncomeDto, IncomeAccount, IncomeEventDto, OwnMoneyItemDto, RecurringDto, ScheduledPaymentDto } from "@hale/contracts";
-import { formatDollars, formatMoney, formatSignedDollars, formatSignedMoney } from "./format";
-import { placeName } from "./ownMoney";
+import type { ExpectedIncomeDto, GoalDto, IncomeAccount, IncomeEventDto, LoanHistoryDto, OwnMoneyItemDto, RecurringDto, ScheduledPaymentDto } from "@hale/contracts";
+import { dateLabel, dayMonthLong, formatDollars, formatMoney, formatSignedDollars, formatSignedMoney, pluralIndex, shiftDate, shortDate } from "./format";
+import { goalMoney, placeName } from "./ownMoney";
 
 /** An amount in its own currency, whole units: the lines are a summary. */
 export const moneyIn = (minor: number, currency: string): string => (currency === "USD" ? formatDollars(minor) : formatMoney(minor));
@@ -108,3 +108,122 @@ export function incomeOnDay(expected: readonly ExpectedIncomeDto[], events: read
   }
   return undefined;
 }
+
+/** The parts of «Разделы», in the order of their rows. */
+export type PlanPart = "incomes" | "payments" | "installments" | "tax" | "loans" | "goals";
+
+/** What a part's row says besides its name (Н3); nothing at all while its data is not there. */
+export interface PartLine {
+  value?: string;
+  subtitle?: string;
+  /** Value and subtitle as VoiceOver reads them: months in full, no dot between. */
+  spoken?: string;
+  /** The value is only a count, drawn quieter than an amount. */
+  count?: boolean;
+}
+
+/** A part's line, or null for a part that has loaded and is empty: it goes into «Добавить» instead of a row. */
+type PartState = PartLine | null;
+
+/** Whole phrases, so they can be translated as they are. */
+const NEXT = "следующий {date}";
+const NEAREST = "ближайший {date}";
+const DUE = "срок {date}";
+const RETURN_BY = "вернуть до {date}";
+/** As «Сегодня» says of a payment past its day (ЧЛ6). */
+const WAITS_SINCE = "ждёт с {date}";
+const A_MONTH = "{n} в месяц";
+const SAVED_OF = "{saved} из {target}";
+const LOANS = ["{n} займ · {sum}", "{n} займа · {sum}", "{n} займов · {sum}"] as const;
+const LOANS_SPOKEN = ["{n} займ, {sum}", "{n} займа, {sum}", "{n} займов, {sum}"] as const;
+const ADD = "Добавить: {parts}";
+const ADD_PART: Record<PlanPart, string> = { incomes: "доход", payments: "платёж", installments: "рассрочку", tax: "налог", loans: "займ", goals: "цель" };
+
+const fill = (template: string, values: Record<string, string>): string => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "");
+
+interface Words {
+  text: string;
+  spoken: string;
+}
+
+/** A phrase with a date, for the eye and for VoiceOver; the year only on a day a year away or more. */
+function dated(template: string, iso: string, today: string): Words {
+  const far = iso > shiftDate(today, 364);
+  return { text: fill(template, { date: far ? shortDate(iso, today) : shortDate(iso) }), spoken: fill(template, { date: far ? dateLabel(iso) : dayMonthLong(iso) }) };
+}
+
+/** The day of the earliest thing still to pay; one past its day is never called the next one. */
+const toPay = (template: string, iso: string, today: string): Words => dated(iso < today ? WAITS_SINCE : template, iso, today);
+
+function said(value: string, under?: Words, spokenValue = value): PartLine {
+  return { value, ...(under && { subtitle: under.text }), spoken: under ? `${spokenValue}, ${under.spoken}` : spokenValue };
+}
+
+const counted = (n: number, under?: Words): PartLine => ({ ...said(String(n), under), count: true });
+
+/** «Доходы»: the nearest income not received, from today on, with its amount; with none ahead, how many there are. */
+export function incomesLine(incomes: readonly ExpectedIncomeDto[] | undefined, events: readonly IncomeEventDto[] | undefined, today: string): PartState {
+  if (incomes?.length === 0) return null;
+  if (!incomes || !events) return {};
+  const next = nextEvent(events.filter((e) => e.expected_on >= today && incomes.some((i) => i.id === e.expected_income_id)));
+  const income = next && incomes.find((i) => i.id === next.expected_income_id);
+  return income ? said(goalMoney(income.amount, income.currency), dated(NEXT, next.expected_on, today)) : counted(incomes.length);
+}
+
+/** «Платежи»: how many, «в месяц» only when every one is monthly, and the earliest still to pay. */
+export function paymentsLine(recurring: readonly RecurringDto[] | undefined, payments: readonly ScheduledPaymentDto[] | undefined, today: string): PartState {
+  if (!recurring || !payments) return {};
+  const n = paymentsCount(recurring, payments);
+  if (n === 0) return null;
+  const left = unpaid(payments, "obligation");
+  const under = left[0] && toPay(NEAREST, left[0].due_on, today);
+  return left.some((p) => p.recurring_id === null) ? counted(n, under) : said(fill(A_MONTH, { n: String(n) }), under);
+}
+
+/** «Рассрочки»: one series says its payment and next date, several how many and the nearest date. */
+export function installmentsLine(payments: readonly ScheduledPaymentDto[] | undefined, today: string): PartState {
+  if (!payments) return {};
+  const groups = installmentGroups(payments);
+  const first = groups[0];
+  if (!first) return null;
+  return groups.length === 1 ? said(goalMoney(first.amount, first.currency), toPay(NEXT, first.nextDue, today)) : counted(groups.length, toPay(NEAREST, first.nextDue, today));
+}
+
+/** «Налоги»: one still to pay says its amount and day, several how many and the nearest. Paid ones keep the row: they are seen in its window. */
+export function taxLine(payments: readonly ScheduledPaymentDto[] | undefined, today: string): PartState {
+  if (!payments) return {};
+  const left = unpaid(payments, "tax");
+  const first = left[0];
+  if (!first) return payments.some((p) => p.kind === "tax") ? {} : null;
+  return left.length === 1 ? said(goalMoney(first.amount, first.currency), toPay(DUE, first.due_on, today)) : counted(left.length, toPay(NEAREST, first.due_on, today));
+}
+
+/**
+ * «Займы»: one open loan says what is left of it and when to return it; several, how many and the server's total. The
+ * total leaves out loans from before tracking, so next to those there is only the count. Repaid ones keep the row.
+ */
+export function loansLine(history: LoanHistoryDto | undefined, today: string): PartState {
+  if (!history) return {};
+  const { open, old, repaid, stats } = history;
+  const n = open.length + old.length;
+  if (n + repaid.length === 0) return null;
+  if (open.length === 0) return {};
+  if (old.length > 0) return counted(n);
+  const only = open.length === 1 ? open[0] : undefined;
+  if (only) return said(formatMoney(only.remaining), only.dueOn ? dated(RETURN_BY, only.dueOn, today) : undefined);
+  const values = { n: String(n), sum: formatMoney(stats.stillOpen) };
+  return said(fill(LOANS[pluralIndex(n)], values), undefined, fill(LOANS_SPOKEN[pluralIndex(n)], values));
+}
+
+/** «Цели»: one says how much is saved of its target, in its currency, and its name; several, how many. */
+export function goalsLine(goals: readonly GoalDto[] | undefined): PartState {
+  if (!goals) return {};
+  const first = goals[0];
+  if (!first) return null;
+  if (goals.length > 1) return counted(goals.length);
+  const progress = fill(SAVED_OF, { saved: goalMoney(first.saved_cents, first.currency), target: goalMoney(first.target_cents, first.currency) });
+  return said(progress, { text: first.name, spoken: first.name });
+}
+
+/** The last row of «Разделы»: «Добавить: рассрочку, налог». */
+export const addPartsText = (parts: readonly PlanPart[]): string => fill(ADD, { parts: parts.map((p) => ADD_PART[p]).join(", ") });

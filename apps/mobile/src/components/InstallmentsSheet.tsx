@@ -39,7 +39,7 @@ export function InstallmentsSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function InstallmentForm({ group, onClose }: { group: InstallmentGroup | null; onClose: () => void }) {
+export function InstallmentForm({ group, onClose }: { group: InstallmentGroup | null; onClose: () => void }) {
   const create = useCreateInstallment();
   const patch = usePatchInstallment();
   const remove = useDeleteInstallment();

@@ -311,9 +311,19 @@ export async function renderWith(ui: ReactElement, api: Api, client: QueryClient
   return { ...view, client };
 }
 
-/** Opens a part of Plan by its row, once the row is there: every part is a row of its own (variant А, no «Ещё»). */
+/** Opens a part of Plan by its row, once the row is there. A part with nothing in it has no row (Н3): `addPlanPart`. */
 export async function openPlanPart(name: string | RegExp): Promise<void> {
   await fireEvent.press(await screen.findByRole("button", { name }));
+}
+
+/**
+ * Opens the form of a part of Plan that is still empty (Н3), by the part's word in «Добавить: …» and the form's title:
+ * through the list of the empty parts, or at once when it is the only one.
+ */
+export async function addPlanPart(word: string, form: string): Promise<void> {
+  await fireEvent.press(await screen.findByRole("button", { name: new RegExp(`^Добавить: .*${word}`) }));
+  const row = screen.queryByRole("button", { name: form });
+  if (row) await fireEvent.press(row);
 }
 
 /**

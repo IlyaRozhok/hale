@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-
 import { SessionProvider } from "../session";
 import { Settings } from "./Settings";
 import { Plan } from "./Plan";
-import { fakeApi, makeClient, memoryStore, openPlanPart, renderWith, taxFixture, todayFixture } from "../testing";
+import { fakeApi, loanFixture, loanHistoryFixture, makeClient, memoryStore, openPlanPart, renderWith, taxFixture, todayFixture } from "../testing";
 import * as LocalAuthentication from "expo-local-authentication";
 import { FACE_ID_KEY, HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { NetworkError } from "../api/client";
@@ -105,7 +105,10 @@ describe("Settings, preview accuracy", () => {
   });
 
   it("recalculates the preview after a loan or a tax payment is saved", async () => {
-    const api = fakeApi({ payments: jest.fn(async () => [taxFixture({ id: 2 })]) });
+    const api = fakeApi({
+      payments: jest.fn(async () => [taxFixture({ id: 2 })]),
+      loanHistory: jest.fn(async () => loanHistoryFixture({ stats: { borrowed: 500_000, repaid: 0, serviceCost: 0, stillOpen: 500_000 }, open: [loanFixture()] })),
+    });
     // Settings opens over the Plan screen, and both stay mounted while the sheet is up.
     await renderWith(
       <>
