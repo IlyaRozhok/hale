@@ -52,7 +52,7 @@ const show = async (rows: TransactionDto[], api: ReturnType<typeof fakeApi>, onC
   const client = makeClient();
   client.setQueryData(["categories"], LIST);
   client.setQueryData(["insights", "current"], insightsFixture());
-  return renderWith(<TriageSheet rows={rows} filter={FILTER} onClose={onClose} />, api, client);
+  return renderWith(<TriageSheet rows={rows} filter={FILTER} refreshing={false} onClose={onClose} />, api, client);
 };
 const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
 const button = (name: string) => screen.queryByRole("button", { name });
@@ -285,7 +285,7 @@ describe("TriageSheet (Н2)", () => {
     client.setQueryData(["categories"], LIST);
     await renderWith(
       <PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}>
-        <TriageSheet rows={rows} filter={FILTER} onClose={() => undefined} />
+        <TriageSheet rows={rows} filter={FILTER} refreshing={false} onClose={() => undefined} />
       </PrivacyProvider>,
       server(rows).api,
       client,

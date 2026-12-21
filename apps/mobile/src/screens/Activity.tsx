@@ -134,7 +134,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
     setSheet(null);
   };
   // Sorting the operations with no category (Н2): the rows and the filter it was opened with.
-  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter } | null>(null);
+  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter; refreshing: boolean } | null>(null);
   const showAnswer = open !== null && !open.manual && sheet === "answer";
 
   useEffect(() => {
@@ -260,6 +260,8 @@ export function Activity({ now = () => new Date(), route }: Props) {
     if (namedKinds) setAccountKinds(namedKinds);
   }, [namedKinds]);
   const items = pages.flatMap((p) => p.items);
+  // Read while rendering, not at the tap: React Query draws again only for the fields a render has read.
+  const refreshing = hasMore ? whole.isFetching : list.isFetching;
   const toSort = unsorted === null || !list.data ? undefined : hasMore ? whole.data : items;
   // Known by the time an operation with no category is opened, so its chips do not wait for them.
   useFrequentCategories(items.some((t) => isUncategorized(t.category)));
@@ -425,7 +427,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
               ) : null}
               {unsorted !== null &&
                 (toSort ? (
-                  <TriageRow count={toSort.length} onPress={() => setSorting({ rows: toSort, filter: unsorted })} />
+                  <TriageRow count={toSort.length} onPress={() => setSorting({ rows: toSort, filter: unsorted, refreshing })} />
                 ) : loadFailed(whole) ? (
                   <RetryBlock text={LOAD_FAILED} busy={whole.isFetching} onRetry={() => void whole.refetch()} />
                 ) : null)}
@@ -468,7 +470,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
           onEditType={() => setSheet("edit")}
         />
       )}
-      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} onClose={() => setSorting(null)} />}
+      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} refreshing={sorting.refreshing} onClose={() => setSorting(null)} />}
       {open?.manual && <CashOperationSheet tx={open} onClose={close} />}
       {filtering && (
         <FiltersSheet

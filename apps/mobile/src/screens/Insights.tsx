@@ -133,9 +133,11 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
       ? { group: "spend", category: UNCATEGORIZED, from: `${data.month}-01`, to: data.through }
       : null;
   const toSort = useAllTransactions(unsorted);
+  // Read while rendering, not at the tap: React Query draws again only for the fields a render has read.
+  const refreshing = toSort.isFetching;
   // Known by the time an operation is opened, so its chips do not wait for them.
   useFrequentCategories(unsorted !== null);
-  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter } | null>(null);
+  const [sorting, setSorting] = useState<{ rows: TransactionDto[]; filter: TransactionsFilter; refreshing: boolean } | null>(null);
   const refetchToSort = toSort.refetch;
   const hasUnsorted = unsorted !== null;
   const refetchAll = useCallback(
@@ -255,7 +257,7 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
             hidden={hidden}
             triage={
               unsorted === null ? null : toSort.data ? (
-                <TriageRow count={toSort.data.length} onPress={() => setSorting({ rows: toSort.data, filter: unsorted })} />
+                <TriageRow count={toSort.data.length} onPress={() => setSorting({ rows: toSort.data, filter: unsorted, refreshing })} />
               ) : loadFailed(toSort) ? (
                 <RetryBlock text={UNSORTED_FAILED} busy={toSort.isFetching} onRetry={() => void toSort.refetch()} />
               ) : null
@@ -272,7 +274,7 @@ export function Insights({ now = () => new Date(), onOpenCategory, onOpenWanted,
         {editing && <CategoriesSheet onClose={() => setEditing(false)} />}
       </ScrollView>
       {/* Held here, not by its row: the row goes away once everything is sorted, the sheet says so first. */}
-      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} onClose={() => setSorting(null)} />}
+      {sorting && <TriageSheet rows={sorting.rows} filter={sorting.filter} refreshing={sorting.refreshing} onClose={() => setSorting(null)} />}
       {/* The same list and the same «Не показывать такое» as the phrase of «Сегодня» opened before Н1д. */}
       {subscriptionsOpen && data?.subscriptions && (
         <SubscriptionsSheet

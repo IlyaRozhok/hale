@@ -1282,6 +1282,46 @@ describe("Insights: sorting the operations with no category (Н2)", () => {
     expect(await screen.findByRole("button", { name: "Разобрать 3 операции" })).toBeTruthy();
   });
 
+  describe("tapped while its list is being asked for again (back from «Операции», one sorted there)", () => {
+    const LOADING = { name: "Разобрать 2 операции" };
+    /** The cache has 1 and 2; the fresh list waits for the test, and the line stays in place meanwhile. */
+    const back = async () => {
+      let answer: (ids: number[] | null) => void = () => undefined;
+      const transactions = jest.fn(async () => ({ items: [one(1), one(2)], nextCursor: null as string | null, dayTotals: {} }));
+      const { client } = await renderWith(<Insights now={now} />, fakeApi({ insights: month(), transactions }));
+      await screen.findByRole("button", LOADING);
+      transactions.mockImplementation(
+        () => new Promise((r, fail) => (answer = (ids) => (ids ? r({ items: ids.map((id) => one(id)), nextCursor: null, dayTotals: {} }) : fail(new ApiError(500))))),
+      );
+      await act(async () => void client.invalidateQueries({ queryKey: ["transactions"] }));
+      await passTime(1);
+      await fireEvent.press(screen.getByRole("button", LOADING));
+      expect(screen.getByText("Разбор")).toBeTruthy();
+      expect(screen.queryByTestId("triage-operation")).toBeNull();
+      return { answer: (ids: number[] | null) => act(async () => answer(ids)) };
+    };
+
+    it("opens on what the server has now, never on one sorted already", async () => {
+      const { answer } = await back();
+      await answer([2]);
+      expect(await screen.findByText("Разбор · 1 из 1")).toBeTruthy();
+      expect(screen.getByText("Покупка 2")).toBeTruthy();
+      expect(screen.queryByText("Покупка 1")).toBeNull();
+    });
+
+    it("nothing left: the end at once", async () => {
+      const { answer } = await back();
+      await answer([]);
+      expect(await screen.findByText("Всё разобрано")).toBeTruthy();
+    });
+
+    it("the list not loading does not hold it: it opens on the operations known", async () => {
+      const { answer } = await back();
+      await answer(null);
+      expect(await screen.findByText("Разбор · 1 из 2")).toBeTruthy();
+    });
+  });
+
   it("the end stays on the screen after the line under the category is gone", async () => {
     let sorted = false;
     const api = fakeApi({

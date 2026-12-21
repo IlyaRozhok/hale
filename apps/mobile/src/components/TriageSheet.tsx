@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@hale/tokens";
 import type { TransactionDto } from "@hale/contracts";
 import { useAllTransactions, useCategoryList, useEditTransaction, useFrequentCategories, usePatchCashOperation, useSimilarCount } from "../api/queries";
@@ -23,6 +23,8 @@ type Props = {
   rows: TransactionDto[];
   /** What they were asked for with, so what is left at the server can be asked for again. */
   filter: TransactionsFilter;
+  /** `rows` were being asked for again at the tap: some may be sorted already, so the queue waits for the answer. */
+  refreshing: boolean;
   onClose: () => void;
 };
 
@@ -32,12 +34,16 @@ type Props = {
  * для …?» is asked only while another one like it is still ahead; after «Да, всегда» the queue leaves out what the
  * server really changed, by its fresh list, never by a guess.
  *
- * The queue is the list the sheet opened with, and a place in it only moves forward: lists loading again after each
+ * The queue is the list the sheet opened with (the fresh one, if it was loading at the tap; the known one, if that
+ * fails), and a place in it only moves forward: lists loading again after each
  * change neither reshuffle it nor take the operation on the screen away.
  */
-export function TriageSheet({ rows, filter, onClose }: Props) {
-  const [queue] = useState(rows);
+export function TriageSheet({ rows, filter, refreshing, onClose }: Props) {
   const left = useAllTransactions(filter);
+  // Null while it waits; once set it never changes.
+  const [fixed, setFixed] = useState<TransactionDto[] | null>(refreshing ? null : rows);
+  if (fixed === null && left.isFetchedAfterMount) setFixed(left.isError || !left.data ? rows : left.data);
+  const queue = fixed ?? rows;
   const list = useCategoryList();
   // The same chips in the same places for the whole sorting, whatever loads meanwhile.
   const known = useFrequentCategories(false);
@@ -125,6 +131,14 @@ export function TriageSheet({ rows, filter, onClose }: Props) {
       }),
     );
   };
+
+  if (fixed === null) {
+    return (
+      <Sheet title="Разбор" onClose={onClose}>
+        <ActivityIndicator color={color.fg.muted} />
+      </Sheet>
+    );
+  }
 
   if (at !== null && !row) {
     // One skipped and then sorted by a later «Да, всегда» is not left over.

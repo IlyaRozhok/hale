@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native";
 import type { AccountFilterKind, CategoryDto, TransactionDto, TransactionFilterName, TransactionPatch } from "@hale/contracts";
 import { tokens } from "@hale/tokens";
 import { Activity } from "./Activity";
-import { amountsWithDigits, fakeApi, memoryStore, pickDate, renderWith, txFixture } from "../testing";
+import { amountsWithDigits, fakeApi, memoryStore, passTime, pickDate, renderWith, txFixture } from "../testing";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { NetworkError, type TransactionEdit } from "../api/client";
 
@@ -1569,20 +1569,49 @@ describe("Activity: sorting the operations with no category (Н2)", () => {
     );
   });
 
-  it("no line under «Все», with another category, or with nothing to sort", async () => {
-    const transactions = jest.fn(async () => answer([one(1)]));
-    const first = await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+  it.each([
+    // «Все» lists income and transfers with no category too: not only spending, so not for sorting.
+    ["Все", { group: "all", category: "uncategorized", from: "2026-10-01", to: "2026-10-31" }],
+    ["Доходы", { group: "income", from: "2026-10-01", to: "2026-10-31" }],
+  ])("no line under «%s», once its list has loaded", async (tab, asked) => {
+    const transactions = jest.fn(async ({ group }: { group?: string }) => answer(group === "spend" ? [one(1)] : [one(2)]));
+    await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
     await screen.findByTestId("triage-row");
-    await fireEvent.press(screen.getByRole("button", { name: "Все" }));
-    await waitFor(() => expect(screen.queryByTestId("triage-row")).toBeNull());
-    await first.unmount();
-    const second = await renderWith(<Activity route={{ params: { ...params, category: "cafe" } }} />, fakeApi({ transactions }));
+    await fireEvent.press(screen.getByRole("button", { name: tab }));
+    expect(await screen.findByText("Покупка 2")).toBeTruthy();
+    expect(transactions).toHaveBeenLastCalledWith({ cursor: undefined, ...asked });
+    expect(screen.queryByTestId("triage-row")).toBeNull();
+  });
+
+  it("no line with another category, or with nothing to sort", async () => {
+    const other = await renderWith(<Activity route={{ params: { ...params, category: "cafe" } }} />, fakeApi({ transactions: jest.fn(async () => answer([one(1)])) }));
     await screen.findByText("Покупка 1");
     expect(screen.queryByTestId("triage-row")).toBeNull();
-    await second.unmount();
+    await other.unmount();
     await renderWith(<Activity route={{ params }} />, fakeApi({ transactions: jest.fn(async () => answer([])) }));
     await screen.findByText("Ничего не нашлось.");
     expect(screen.queryByTestId("triage-row")).toBeNull();
+  });
+
+  it("tapped while the list is being asked for again, it opens on what the server has now", async () => {
+    let rows = [one(1), one(2)];
+    let hold: Promise<void> | null = null;
+    const transactions = jest.fn(async () => {
+      await hold;
+      return answer(rows);
+    });
+    const { client } = await renderWith(<Activity route={{ params }} />, fakeApi({ transactions }));
+    await screen.findByRole("button", { name: "Разобрать 2 операции" });
+    let release: () => void = () => undefined;
+    hold = new Promise((r) => (release = r));
+    rows = [one(2)];
+    await act(async () => void client.invalidateQueries({ queryKey: ["transactions"] }));
+    await passTime(1);
+    await fireEvent.press(screen.getByRole("button", { name: "Разобрать 2 операции" }));
+    expect(screen.queryByTestId("triage-operation")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText("Разбор · 1 из 1")).toBeTruthy();
+    expect(within(screen.getByTestId("triage-operation")).getByText("Покупка 2")).toBeTruthy();
   });
 
   it("the rest of the list not loading is said above it with «Повторить»", async () => {
