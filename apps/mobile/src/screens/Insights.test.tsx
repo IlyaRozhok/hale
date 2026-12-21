@@ -1583,6 +1583,97 @@ describe("Insights in the first days of a month (Н4)", () => {
     expect(await screen.findByText("Январь: потрачено 2\u00A0000\u00A0₴")).toBeTruthy();
   });
 
+  describe("led to from the month of «Обзор», which is the running one", () => {
+    /** «Итоги» as a tab, with a lead from «Обзор» and a plain touch on the tab, as `MainTabs` has them. */
+    function Led({ mountedBy }: { mountedBy?: number }) {
+      const [at, setAt] = useState(mountedBy);
+      const [focused, setFocused] = useState(mountedBy !== undefined);
+      const button = (name: string, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={onPress} />;
+      return (
+        <>
+          {button("месяц", () => {
+            setAt((n) => (n ?? 0) + 1);
+            setFocused(true);
+          })}
+          {button("Обзор", () => setFocused(false))}
+          {button("вкладка Итоги", () => setFocused(true))}
+          <Insights now={clock} focused={focused} runningAt={at} />
+        </>
+      );
+    }
+    const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+    const onJanuary = async () => {
+      expect(await screen.findByText(/^Январь, 1–\d$/)).toBeTruthy();
+      expect(line()).toBeNull();
+    };
+
+    it("opens it every time, whatever month «Итоги» stand on", async () => {
+      await renderWith(<Led />, fakeApi({ insights: months() }));
+      await screen.findByText("Декабрь 2026");
+      await press("месяц");
+      await onJanuary();
+      await press("Предыдущий месяц");
+      await press("Предыдущий месяц");
+      await screen.findByText("Ноябрь 2026");
+      await press("Обзор");
+      await press("месяц");
+      await onJanuary();
+    });
+
+    it("the first thing they are given: straight to it", async () => {
+      await renderWith(<Led mountedBy={1} />, fakeApi({ insights: months() }));
+      await onJanuary();
+    });
+
+    it("a plain touch on the tab still opens the month before", async () => {
+      await renderWith(<Led />, fakeApi({ insights: months() }));
+      await press("вкладка Итоги");
+      expect(await screen.findByText(LINE)).toBeTruthy();
+      expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+    });
+
+    it("used once: a month chosen after it stays when the tab or the app comes back", async () => {
+      const app = watchApp();
+      try {
+        await renderWith(<Led />, fakeApi({ insights: months() }));
+        await press("месяц");
+        await onJanuary();
+        await press("Предыдущий месяц");
+        await screen.findByText("Декабрь 2026");
+        await press("Обзор");
+        await press("вкладка Итоги");
+        await settle();
+        expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+        day = "2027-01-03";
+        await app.comeBack();
+        await settle();
+        expect(screen.getByText("Декабрь 2026")).toBeTruthy();
+      } finally {
+        app.restore();
+      }
+    });
+
+    it("is the person's own choice of the running month: it stays the next day, and does not hold once that month is over", async () => {
+      const app = watchApp();
+      try {
+        await renderWith(<Led />, fakeApi({ insights: months() }));
+        await press("месяц");
+        await onJanuary();
+        day = "2027-01-03";
+        await app.comeBack();
+        await onJanuary();
+        day = "2027-02-02";
+        await press("Обзор");
+        await press("вкладка Итоги");
+        // The first days of February: the month before with February over it.
+        expect(await screen.findByTestId("insights-running-month")).toBeTruthy();
+        expect(line()!.props.accessibilityLabel).toMatch(/^Февраль/);
+      } finally {
+        app.restore();
+      }
+    });
+  });
+
   describe("the day changes while the app stays open", () => {
     let app: ReturnType<typeof watchApp>;
     beforeEach(() => {

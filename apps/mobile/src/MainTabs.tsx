@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { StyleSheet } from "react-native";
-import { DarkTheme, NavigationContainer, type NavigationProp, type ParamListBase, useIsFocused } from "@react-navigation/native";
+import { DarkTheme, NavigationContainer, type NavigationProp, type ParamListBase, type RouteProp, useIsFocused } from "@react-navigation/native";
 import { createNativeBottomTabNavigator } from "@bottom-tabs/react-navigation";
 import { tokens } from "@hale/tokens";
 import { Activity } from "./screens/Activity";
@@ -34,13 +34,15 @@ function TodayTab({ navigation }: { navigation: NavigationProp<ParamListBase> })
       onOpenActivity={(day) => navigation.navigate("Activity", day ? { day, at: Date.now() } : { all: true, at: Date.now() })}
       // «Ещё N» under the payments (ЧЛ6): the tab opens as it was left, with no scroll to its «До дохода».
       onOpenPlan={() => navigation.navigate("Plan")}
-      // The header of the month (ЧЛ7): «Итоги» open as they were left.
-      onOpenInsights={() => navigation.navigate("Insights")}
+      // The month (ЧЛ7) is the running one, so «Итоги» open on it, not on the month before as in its first days (Н4).
+      onOpenInsights={() => navigation.navigate("Insights", { runningAt: Date.now() })}
     />
   );
 }
 
-function InsightsTab({ navigation }: { navigation: NavigationProp<ParamListBase> }) {
+type InsightsRoute = RouteProp<{ Insights: { runningAt?: number } | undefined }, "Insights">;
+
+function InsightsTab({ navigation, route }: { navigation: NavigationProp<ParamListBase>; route: InsightsRoute }) {
   // A category's spending over the shown days of its month, as the filters of «Операции» put it.
   // «Желаемое» (В6): the purchases of «желаемое» over the same days. «Платежи вне лимита» (Я8): those payments over
   // the same days; a subscription (Я8): every operation of its place, named as «Итоги» name it.
@@ -51,6 +53,7 @@ function InsightsTab({ navigation }: { navigation: NavigationProp<ParamListBase>
   return (
     <Insights
       focused={focused}
+      runningAt={route.params?.runningAt}
       // The observation's category over its days, and that it came from the observation (В7, Н1д).
       onOpenObservation={(category, from, to) => navigation.navigate("Activity", { category, from, to, observation: true, at: Date.now() })}
       onOpenCategory={(category, from, to) => navigation.navigate("Activity", { category, from, to, at: Date.now() })}

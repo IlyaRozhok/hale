@@ -50,6 +50,11 @@ export function reopened(o: Opened, today: string): Opened {
   return stays ? { ...o, day: today } : openedOn(today);
 }
 
+/** The person goes to a month by themselves: with an arrow, the line of the running month, or its lead from «Обзор». */
+export function pickMonth(month: string, today: string): Opened {
+  return { day: today, month, picked: month < monthOf(today) ? "earlier" : "running" };
+}
+
 /** The month to ask for first at an opening: the one before in the first days, otherwise the running one. */
 export const firstAsked = (day: string): string => shiftMonth(monthOf(day), isMonthStart(day) ? -1 : 0);
 

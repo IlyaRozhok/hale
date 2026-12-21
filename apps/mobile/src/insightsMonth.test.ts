@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InsightsMonthDto } from "@hale/contracts";
-import { firstAsked, isMonthStart, openedOn, openingMonth, reopened, shiftMonth } from "./insightsMonth";
+import { firstAsked, isMonthStart, openedOn, openingMonth, pickMonth, reopened, shiftMonth } from "./insightsMonth";
 
 const december = (over: Partial<InsightsMonthDto> = {}): InsightsMonthDto => ({
   month: "2026-12",
@@ -51,6 +51,11 @@ describe("«Итоги» on the screen again (Н4)", () => {
 
   it("a new day with nothing chosen: the month is found anew", () => {
     expect(reopened({ day: "2027-01-03", month: "2026-12", picked: null }, "2027-01-04")).toEqual(openedOn("2027-01-04"));
+  });
+
+  it("a month picked is told apart: the running one or an earlier one", () => {
+    expect(pickMonth("2027-01", "2027-01-02")).toEqual({ day: "2027-01-02", month: "2027-01", picked: "running" });
+    expect(pickMonth("2026-12", "2027-01-02")).toEqual({ day: "2027-01-02", month: "2026-12", picked: "earlier" });
   });
 
   it("an earlier month the person chose stays", () => {

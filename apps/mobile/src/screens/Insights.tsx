@@ -19,7 +19,7 @@ import { usePullRefresh } from "../usePullRefresh";
 import { formatMoney, inMonth, kyivDate, monthTitle } from "../format";
 import { categoryName, type CategoryList, wantLabel } from "../labels";
 import { categoryIconOf } from "../categoryIcon";
-import { firstAsked, isMonthStart, isShown, monthOf, openedOn, openingMonth, reopened, shiftMonth } from "../insightsMonth";
+import { firstAsked, isMonthStart, isShown, monthOf, openedOn, openingMonth, pickMonth, reopened, shiftMonth } from "../insightsMonth";
 import { observationRef, observationText } from "../observation";
 import { CategoriesSheet } from "../components/CategoriesSheet";
 import { ErrorText } from "../components/ErrorText";
@@ -100,6 +100,11 @@ type Props = {
    * long before anyone sees it: the server is told it was shown only while this is true. On its own the screen is seen.
    */
   focused?: boolean;
+  /**
+   * A lead to the running month, from its panel on «Обзор» (Н4). The moment of the arrival: each new one is followed
+   * once, over whatever month is shown, as if the person had gone there; the same one seen again means nothing.
+   */
+  runningAt?: number;
 };
 
 /**
@@ -116,7 +121,7 @@ type Props = {
  * A spike leads to its category's operations over its own days; the subscriptions to come open their list in a sheet
  * that ends with «Не показывать такое». No observation, an older server, a request still out or failed: no line.
  */
-export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true }: Props) {
+export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true, runningAt }: Props) {
   const insets = useSafeAreaInsets();
   const today = kyivDate(now());
   const thisMonth = monthOf(today);
@@ -124,7 +129,10 @@ export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOthe
   const [wasFocused, setWasFocused] = useState(focused);
   // Done while rendering, so the month of the last opening is not shown for a frame.
   if (wasFocused !== focused) setWasFocused(focused);
-  const opened = focused && wasFocused ? lastOpened : reopened(lastOpened, today);
+  const [followed, setFollowed] = useState<number | undefined>(undefined);
+  const led = runningAt !== undefined && runningAt !== followed;
+  if (led) setFollowed(runningAt);
+  const opened = led ? pickMonth(thisMonth, today) : focused && wasFocused ? lastOpened : reopened(lastOpened, today);
   if (opened !== lastOpened) setOpened(opened);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => {
@@ -190,7 +198,7 @@ export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOthe
   );
   const pull = usePullRefresh(refetchAll);
   const thisYear = today.slice(0, 4);
-  const pick = (to: string) => setOpened({ ...opened, month: to, picked: to < thisMonth ? "earlier" : "running" });
+  const pick = (to: string) => setOpened({ ...pickMonth(to, today), day: opened.day });
   const go = (by: number) => pick(shiftMonth(month, by));
 
   // Today's observation (В7, Н1д): about this week or this month, so it is said over the current month only.
