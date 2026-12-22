@@ -15,6 +15,8 @@ import {
   matchPayment,
   matchTaxPayment,
   matchTaxShare,
+  firstOfSeries,
+  leftOfSeries,
   monthlyEvents,
   monthlyDueDates,
   paidQuestions,
@@ -733,6 +735,29 @@ describe("monthlyDueDates", () => {
     expect(monthlyDueDates(31, "2027-01-15")).toEqual(["2027-01-31", "2027-02-28"]);
     expect(monthlyDueDates(30, "2028-02-01")).toEqual(["2028-02-29", "2028-03-30"]);
     expect(monthlyDueDates(6, "2026-12-30")).toEqual(["2026-12-06", "2027-01-06"]);
+  });
+});
+
+describe("leftOfSeries (ЯВ22)", () => {
+  const left = (dues: string[], today = "2026-11-16") => leftOfSeries(dues.map((due_on, i) => ({ id: i + 1, due_on })), today);
+
+  it("the nearest from today on takes the form, overdue ones stay, later ones go, in any order", () => {
+    expect(left(["2026-12-28", "2026-10-28", "2026-11-28"])).toEqual({ target: 3, drop: [1] });
+    expect(left(["2026-11-16", "2026-12-16"])).toEqual({ target: 1, drop: [2] });
+  });
+  it("with overdue ones only, the latest takes the form and nothing goes", () => {
+    expect(left(["2026-09-28", "2026-10-28"])).toEqual({ target: 2, drop: [] });
+  });
+  it("with nothing unpaid there is no row to take it", () => {
+    expect(left([])).toEqual({ target: null, drop: [] });
+  });
+});
+
+describe("firstOfSeries (ЯВ22)", () => {
+  it("moves to the chosen day within its month and starts there, or today when that is past", () => {
+    expect(firstOfSeries("2026-11-28", 25, "2026-11-16")).toEqual({ due_on: "2026-11-25", starts_on: "2026-11-25" });
+    expect(firstOfSeries("2027-02-10", 31, "2026-11-16")).toEqual({ due_on: "2027-02-28", starts_on: "2027-02-28" });
+    expect(firstOfSeries("2026-11-28", 10, "2026-11-16")).toEqual({ due_on: "2026-11-10", starts_on: "2026-11-16" });
   });
 });
 

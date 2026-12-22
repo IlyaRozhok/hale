@@ -17,6 +17,8 @@ import {
   type AccountDto,
   type ExpectedIncomeDto,
   type GoalDto,
+  type RecurringDto,
+  type ScheduledPaymentDto,
   accountPatch,
   confirmIncomeInput,
   expectedIncomeInput,
@@ -29,6 +31,8 @@ import {
   loanInput,
   loanPatch,
   loanRepayInput,
+  makeMonthlyInput,
+  makeOneOffInput,
   manualBalanceInput,
   manualBalancePatch,
   matchTransactionInput,
@@ -164,12 +168,14 @@ export class PlanController {
   }
 
   // --- payments -------------------------------------------------------------
+  /** `can_turn` (ЯВ22): makeMonthly takes this row. An older server names none, and the app then offers no switch. */
   @Get("payments")
-  listPayments(@Query("unpaid") unpaid?: string): Promise<ScheduledPayment[]> {
-    return this.ds.getRepository(ScheduledPayment).find({
+  async listPayments(@Query("unpaid") unpaid?: string): Promise<(ScheduledPayment & Pick<ScheduledPaymentDto, "can_turn">)[]> {
+    const rows = await this.ds.getRepository(ScheduledPayment).find({
       where: unpaid === "1" ? { paid_at: null as never } : {},
       order: { due_on: "ASC", id: "ASC" },
     });
+    return rows.map((p) => ({ ...p, can_turn: p.kind === "obligation" && p.paid_at === null && p.recurring_id === null }));
   }
 
   @Post("payments")
@@ -188,6 +194,11 @@ export class PlanController {
     });
     await this.entries.freshLimit();
     return row;
+  }
+
+  @Post("payments/:id/make-monthly")
+  makeMonthly(@Param("id", ParseIntPipe) id: number, @Body() body: unknown): Promise<RecurringPayment> {
+    return this.entries.makeMonthly(id, parse(makeMonthlyInput, body));
   }
 
   @Delete("payments/:id")
@@ -223,9 +234,11 @@ export class PlanController {
   }
 
   // --- recurring payments ---------------------------------------------------
+  /** `can_turn` (ЯВ22): makeOneOff takes this series. */
   @Get("recurring")
-  listRecurring(): Promise<RecurringPayment[]> {
-    return this.ds.getRepository(RecurringPayment).find({ order: { id: "ASC" } });
+  async listRecurring(): Promise<(RecurringPayment & Pick<RecurringDto, "can_turn">)[]> {
+    const rows = await this.ds.getRepository(RecurringPayment).find({ order: { id: "ASC" } });
+    return rows.map((r) => ({ ...r, can_turn: r.kind === "obligation" }));
   }
 
   @Post("recurring")
@@ -236,6 +249,11 @@ export class PlanController {
   @Patch("recurring/:id")
   patchRecurring(@Param("id", ParseIntPipe) id: number, @Body() body: unknown): Promise<RecurringPayment> {
     return this.entries.patchRecurring(id, parse(recurringPatch, body));
+  }
+
+  @Post("recurring/:id/make-one-off")
+  makeOneOff(@Param("id", ParseIntPipe) id: number, @Body() body: unknown): Promise<ScheduledPayment> {
+    return this.entries.makeOneOff(id, parse(makeOneOffInput, body));
   }
 
   @Delete("recurring/:id")

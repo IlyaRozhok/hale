@@ -146,6 +146,16 @@ export const recurringPatch = partial(z.object(recurringShape));
 export type RecurringInput = z.infer<typeof recurringInput>;
 export type RecurringPatch = z.infer<typeof recurringPatch>;
 
+/**
+ * Task ЯВ22: a payment turned from monthly to one-off, or back, with what its form holds. Everything else of the
+ * payment (its kind, its hint) stays. Sent only when the server marked the row `can_turn`: an older one has no such route.
+ */
+const turnShape = { name: paymentShape.name, amount: paymentShape.amount, currency };
+export const makeOneOffInput = z.object({ ...turnShape, due_on: isoDate }).strict();
+export const makeMonthlyInput = z.object({ ...turnShape, day_of_month: day }).strict();
+export type MakeOneOffInput = z.infer<typeof makeOneOffInput>;
+export type MakeMonthlyInput = z.infer<typeof makeMonthlyInput>;
+
 export interface RecurringDto {
   id: number;
   kind: "obligation" | "installment" | "tax";
@@ -154,6 +164,8 @@ export interface RecurringDto {
   currency: string;
   day_of_month: number;
   active: boolean;
+  /** Task ЯВ22: this payment can be made one-off (POST /plan/recurring/:id/make-one-off). Absent from an older server. */
+  can_turn?: boolean;
 }
 
 // --- installments -----------------------------------------------------------
@@ -382,6 +394,8 @@ export interface ScheduledPaymentDto {
   tax_quarter: string | null;
   /** The app's own estimate for an ended quarter; replaced once the owner enters real figures. */
   is_estimate: boolean;
+  /** Task ЯВ22: this payment can be made monthly (POST /plan/payments/:id/make-monthly). Absent from an older server. */
+  can_turn?: boolean;
 }
 
 // --- private/seed.json ------------------------------------------------------

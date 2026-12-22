@@ -39,6 +39,8 @@ import type {
   RecipientLabelName,
   RecipientLabelResultDto,
   RecipientSummaryDto,
+  MakeMonthlyInput,
+  MakeOneOffInput,
   RecurringDto,
   RecurringInput,
   RecurringPatch,
@@ -138,6 +140,9 @@ export interface Api {
   createRecurring(input: RecurringInput): Promise<void>;
   patchRecurring(id: number, patch: RecurringPatch): Promise<void>;
   deleteRecurring(id: number): Promise<void>;
+  /** Task ЯВ22: a monthly payment made one-off, and a one-off one made monthly. Only for a row the server marked `can_turn`. */
+  makeOneOff(recurringId: number, input: MakeOneOffInput): Promise<void>;
+  makeMonthly(paymentId: number, input: MakeMonthlyInput): Promise<void>;
   patchPayment(id: number, patch: ScheduledPaymentPatch): Promise<void>;
   deletePayment(id: number): Promise<void>;
   createInstallment(input: InstallmentInput): Promise<void>;
@@ -340,6 +345,8 @@ export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch
     createRecurring: async (input) => void (await request("POST", "/plan/recurring", input)),
     patchRecurring: async (id, patch) => void (await request("PATCH", `/plan/recurring/${id}`, patch)),
     deleteRecurring: async (id) => void (await request("DELETE", `/plan/recurring/${id}`)),
+    makeOneOff: async (recurringId, input) => void (await request("POST", `/plan/recurring/${recurringId}/make-one-off`, input)),
+    makeMonthly: async (paymentId, input) => void (await request("POST", `/plan/payments/${paymentId}/make-monthly`, input)),
     patchPayment: async (id, patch) => void (await request("PATCH", `/plan/payments/${id}`, patch)),
     deletePayment: async (id) => void (await request("DELETE", `/plan/payments/${id}`)),
     createInstallment: async (input) => void (await request("POST", "/plan/installments", input)),

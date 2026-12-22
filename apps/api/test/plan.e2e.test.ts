@@ -587,6 +587,279 @@ describe("editing the plan from the phone", () => {
     });
   });
 
+  describe("a payment turned from monthly to one-off and back (ЯВ22)", () => {
+    const form = { name: "Аренда", amount: 120_000, currency: "UAH", due_on: "2026-11-25" };
+    const monthlyForm = { name: "Аренда", amount: 120_000, currency: "UAH", day_of_month: 25 };
+    const toOneOff = (id: number, over: object = {}) => api.post(`/plan/recurring/${id}/make-one-off`, { ...form, ...over });
+    const toMonthly = (id: number, over: object = {}) => api.post(`/plan/payments/${id}/make-monthly`, { ...monthlyForm, ...over });
+    const oneOff = async (over: object = {}) =>
+      (await api.post("/plan/payments", { kind: "obligation", name: "Квартира", amount: 100_000, currency: "UAH", due_on: "2026-11-28", ...over }).expect(201)).body.id as number;
+    /** Every column of the planned payments, as stored. */
+    const all = () => ds.query(`SELECT p.*, due_on::text AS due_on FROM scheduled_payments p ORDER BY p.due_on, p.id`) as Promise<{ id: number; due_on: string; recurring_id: number | null }[]>;
+    const at = async (dueOn: string) => (await row(`SELECT id FROM scheduled_payments WHERE due_on=$1`, [dueOn])).id as number;
+    const dues = async () => (await all()).map((r) => r.due_on);
+    const overdue = async (id: number, dueOn: string) =>
+      (await row(`INSERT INTO scheduled_payments (kind, name, amount, currency, due_on, recurring_id) VALUES ('obligation','Квартира',100000,'UAH',$2,$1) RETURNING id`, [id, dueOn])).id as number;
+    /** An operation that paid a part of the payment. */
+    const part = async (paymentId: number) => {
+      const t = await tx(await account("white"), { amount: -30_000, description: "Квартира, часть" });
+      await ds.query(`INSERT INTO payment_links (payment_id, transaction_id) VALUES ($1,$2)`, [paymentId, t]);
+      return t;
+    };
+    const links = () => ds.query(`SELECT payment_id, transaction_id FROM payment_links ORDER BY transaction_id`);
+    /** Resolves once some query of this database waits for a lock. */
+    const blocked = async () => {
+      for (let i = 0; i < 200; i++) {
+        const r = await ds.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`);
+        if (r.length > 0) return;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      throw new Error("nothing waits for a lock");
+    };
+
+    /** Sends the request while the payment is being marked paid, not yet committed; the answer comes after that. */
+    const whilePaying = async (paymentId: number, send: () => request.Test) => {
+      const q = ds.createQueryRunner();
+      await q.startTransaction();
+      try {
+        await q.query(`UPDATE scheduled_payments SET paid_at=$2 WHERE id=$1`, [paymentId, moment]);
+        const answer = send().then((r) => r);
+        await blocked();
+        await q.commitTransaction();
+        return await answer;
+      } finally {
+        await q.release();
+      }
+    };
+
+    describe("monthly to one-off", () => {
+      it("keeps the nearest payment with the form's values and its part paid; the later one goes, the series ends", async () => {
+        const id = await series({ match_hint: "flat" });
+        const near = await at("2026-11-28");
+        const t = await part(near);
+        await snapshot();
+        const res = await toOneOff(id).expect(201);
+        expect(res.body).toMatchObject({ id: near, ...form, recurring_id: null, paid_at: null });
+        expect(await all()).toEqual([expect.objectContaining({ id: near, name: "Аренда", due_on: "2026-11-25", recurring_id: null, paid_at: null, match_hint: "flat" })]);
+        expect(await links()).toEqual([{ payment_id: near, transaction_id: t }]);
+        expect((await api.get("/plan/recurring").expect(200)).body).toEqual([]);
+        await refixed();
+        await app.get(PlanService).generateRecurring();
+        await app.get(PlanService).generateRecurring("2026-12-16");
+        expect(await dues()).toEqual(["2026-11-25"]);
+      });
+
+      it("a paid month stays as it was paid, and the next one is the nearest", async () => {
+        const id = await series();
+        const paid = await at("2026-11-28");
+        const t = await tx(await account("white"), { amount: -100_000, description: "Квартира" });
+        await ds.query(`UPDATE scheduled_payments SET paid_at=$2, transaction_id=$3 WHERE id=$1`, [paid, moment, t]);
+        const [before] = await all();
+        const next = await at("2026-12-28");
+        await toOneOff(id, { due_on: "2026-12-20" }).expect(201);
+        expect(await all()).toEqual([{ ...before, recurring_id: null }, expect.objectContaining({ id: next, name: "Аренда", due_on: "2026-12-20", recurring_id: null })]);
+      });
+
+      it("an overdue payment stays with its own values and part paid, next to the nearest one", async () => {
+        const id = await series();
+        const old = await overdue(id, "2026-10-28");
+        const t = await part(old);
+        const near = await at("2026-11-28");
+        await toOneOff(id).expect(201);
+        expect(await all()).toEqual([
+          expect.objectContaining({ id: old, name: "Квартира", amount: "100000", due_on: "2026-10-28", recurring_id: null }),
+          expect.objectContaining({ id: near, name: "Аренда", amount: "120000", due_on: "2026-11-25", recurring_id: null }),
+        ]);
+        expect(await links()).toEqual([{ payment_id: old, transaction_id: t }]);
+      });
+
+      it("a payment due today is the nearest, not an overdue one", async () => {
+        const id = await series({ day_of_month: 16 });
+        const now = await at(today());
+        expect((await toOneOff(id).expect(201)).body.id).toBe(now);
+        expect(await dues()).toEqual(["2026-11-25"]);
+      });
+
+      it("with overdue payments only, the latest takes the form's values and no second one is made", async () => {
+        const id = await series();
+        await ds.query(`DELETE FROM scheduled_payments`);
+        const older = await overdue(id, "2026-09-28");
+        const latest = await overdue(id, "2026-10-28");
+        await toOneOff(id).expect(201);
+        expect(await all()).toEqual([
+          expect.objectContaining({ id: older, name: "Квартира", due_on: "2026-09-28", recurring_id: null }),
+          expect.objectContaining({ id: latest, name: "Аренда", due_on: "2026-11-25", recurring_id: null }),
+        ]);
+      });
+
+      it("with nothing unpaid left, makes one from the form", async () => {
+        const id = await series({ match_hint: "flat" });
+        await pay("2026-11-28");
+        await pay("2026-12-28");
+        const paid = await all();
+        const res = await toOneOff(id, { due_on: "2027-01-15" }).expect(201);
+        expect(res.body).toMatchObject({ kind: "obligation", name: "Аренда", amount: 120_000, due_on: "2027-01-15", match_hint: "flat", recurring_id: null, paid_at: null });
+        expect(await all()).toEqual([...paid.map((p) => ({ ...p, recurring_id: null })), expect.objectContaining({ id: res.body.id, due_on: "2027-01-15" })]);
+      });
+
+      it("refuses a missing series, another kind and a malformed form, changing nothing", async () => {
+        await toOneOff(999).expect(404);
+        const tax = await series({ kind: "tax" });
+        const installment = await series({ kind: "installment" });
+        const id = await series();
+        const before = await all();
+        await toOneOff(tax).expect(422);
+        await toOneOff(installment).expect(422);
+        await toOneOff(id, { amount: 0 }).expect(400);
+        await toOneOff(id, { due_on: "25.11.2026" }).expect(400);
+        await toOneOff(id, { kind: "tax" }).expect(400);
+        expect(await all()).toEqual(before);
+        expect((await api.get("/plan/recurring")).body).toHaveLength(3);
+      });
+
+      it("a generation caught adding a month at the same moment leaves no extra payment", async () => {
+        const id = await series();
+        const q = ds.createQueryRunner();
+        await q.startTransaction();
+        try {
+          await q.query(`INSERT INTO scheduled_payments (kind, name, amount, currency, due_on, recurring_id) VALUES ('obligation','Квартира',100000,'UAH','2027-01-28',$1)`, [id]);
+          const done = toOneOff(id).then((r) => r);
+          await blocked();
+          await q.commitTransaction();
+          expect((await done).status).toBe(201);
+        } finally {
+          await q.release();
+        }
+        expect(await dues()).toEqual(["2026-11-25"]);
+      });
+
+      it("a payment being marked paid at the same moment stays as it was, and the next one takes the form", async () => {
+        const id = await series();
+        const [near, next] = [await at("2026-11-28"), await at("2026-12-28")];
+        const res = await whilePaying(near, () => toOneOff(id));
+        expect(res).toMatchObject({ status: 201, body: { id: next } });
+        expect(await all()).toEqual([expect.objectContaining({ id: next, due_on: "2026-11-25" }), expect.objectContaining({ id: near, name: "Квартира", amount: "100000", due_on: "2026-11-28" })]);
+      });
+
+      it("a generation that had read the series before it ended skips it and still serves the others", async () => {
+        const id = await series();
+        const other = await series({ name: "Интернет", day_of_month: 20 });
+        await ds.query(`DELETE FROM scheduled_payments`);
+        const q = ds.createQueryRunner();
+        await q.startTransaction();
+        try {
+          await q.query(`SELECT 1 FROM recurring_payments WHERE id=$1 FOR UPDATE`, [id]);
+          await q.query(`DELETE FROM recurring_payments WHERE id=$1`, [id]);
+          const done = app.get(PlanService).generateRecurring();
+          await blocked();
+          await q.commitTransaction();
+          expect(await done).toBe(2);
+        } finally {
+          await q.release();
+        }
+        expect((await all()).map((r) => [r.recurring_id, r.due_on])).toEqual([[other, "2026-11-20"], [other, "2026-12-20"]]);
+      });
+    });
+
+    describe("one-off to monthly", () => {
+      it("the payment becomes the first of its series with its part paid; the next month follows, with no duplicate", async () => {
+        const id = await oneOff({ match_hint: "flat" });
+        const t = await part(id);
+        await snapshot();
+        const res = await toMonthly(id).expect(201);
+        expect(res.body).toMatchObject({ ...monthlyForm, kind: "obligation", active: true, match_hint: "flat", starts_on: "2026-11-25" });
+        const s = res.body.id as number;
+        expect(await all()).toEqual([
+          expect.objectContaining({ id, name: "Аренда", amount: "120000", due_on: "2026-11-25", recurring_id: s, paid_at: null }),
+          expect.objectContaining({ name: "Аренда", amount: "120000", due_on: "2026-12-25", recurring_id: s, match_hint: "flat" }),
+        ]);
+        expect(await links()).toEqual([{ payment_id: id, transaction_id: t }]);
+        await refixed();
+        expect(await app.get(PlanService).generateRecurring()).toBe(0);
+      });
+
+      it("the 31st falls on the last day of the payment's own month", async () => {
+        const id = await oneOff({ due_on: "2026-11-10" });
+        await toMonthly(id, { day_of_month: 31 }).expect(201);
+        expect(await all()).toEqual([expect.objectContaining({ id, due_on: "2026-11-30" }), expect.objectContaining({ due_on: "2026-12-31" })]);
+      });
+
+      it("an overdue payment stays overdue in its month, and nothing else already past appears", async () => {
+        const id = await oneOff({ due_on: "2026-09-10" });
+        const res = await toMonthly(id, { day_of_month: 10 }).expect(201);
+        expect(res.body.starts_on).toBe(today());
+        await app.get(PlanService).generateRecurring();
+        expect(await all()).toEqual([expect.objectContaining({ id, due_on: "2026-09-10" }), expect.objectContaining({ due_on: "2026-12-10" })]);
+      });
+
+      it("a payment months ahead starts the series there", async () => {
+        const id = await oneOff({ due_on: "2027-03-28" });
+        expect((await toMonthly(id).expect(201)).body.starts_on).toBe("2027-03-25");
+        expect(await dues()).toEqual(["2027-03-25"]);
+        await app.get(PlanService).generateRecurring("2027-03-01");
+        expect(await dues()).toEqual(["2027-03-25", "2027-04-25"]);
+      });
+
+      it("refuses a missing, a paid or a monthly payment, another kind and a malformed form, changing nothing", async () => {
+        await toMonthly(999).expect(404);
+        const paid = await oneOff();
+        await api.post(`/plan/payments/${paid}/mark-paid`).expect(201);
+        const tax = await oneOff({ kind: "tax" });
+        const installment = await oneOff({ kind: "installment" });
+        const open = await oneOff();
+        await series({ day_of_month: 20 });
+        const monthly = await at("2026-11-20");
+        const before = await all();
+        await toMonthly(paid).expect(409);
+        await toMonthly(monthly).expect(409);
+        await toMonthly(tax).expect(422);
+        await toMonthly(installment).expect(422);
+        await toMonthly(open, { day_of_month: 32 }).expect(400);
+        await toMonthly(open, { due_on: "2026-11-25" }).expect(400);
+        expect(await all()).toEqual(before);
+        expect((await api.get("/plan/recurring")).body).toHaveLength(1);
+      });
+
+      it("a payment being marked paid at the same moment is refused and stays as it was", async () => {
+        const id = await oneOff();
+        expect((await whilePaying(id, () => toMonthly(id))).status).toBe(409);
+        expect(await all()).toEqual([expect.objectContaining({ id, name: "Квартира", due_on: "2026-11-28", recurring_id: null })]);
+        expect((await api.get("/plan/recurring")).body).toEqual([]);
+      });
+
+      it("sent twice at once, makes one series", async () => {
+        const id = await oneOff();
+        const both = await Promise.all([toMonthly(id), toMonthly(id)]);
+        expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+        expect((await api.get("/plan/recurring")).body).toHaveLength(1);
+        expect(await dues()).toEqual(["2026-11-25", "2026-12-25"]);
+      });
+    });
+
+    it("there and back leaves one payment, the same row", async () => {
+      const id = await oneOff();
+      const s = (await toMonthly(id).expect(201)).body.id as number;
+      expect((await toOneOff(s).expect(201)).body.id).toBe(id);
+      expect(await dues()).toEqual(["2026-11-25"]);
+    });
+
+    it("the lists name what can be turned: an unpaid one-off obligation and a monthly one", async () => {
+      const open = await oneOff();
+      const paid = await oneOff();
+      await api.post(`/plan/payments/${paid}/mark-paid`).expect(201);
+      const tax = await oneOff({ kind: "tax" });
+      const s = await series({ day_of_month: 20 });
+      const taxes = await series({ kind: "tax" });
+      const turnable = (rows: { id: number; can_turn?: boolean }[]) => rows.filter((r) => r.can_turn).map((r) => r.id);
+      const payments = (await api.get("/plan/payments").expect(200)).body as { id: number }[];
+      expect(turnable(payments)).toEqual([open]);
+      expect(payments.map((p) => p.id)).toEqual(expect.arrayContaining([paid, tax]));
+      const recurring = (await api.get("/plan/recurring").expect(200)).body as { id: number }[];
+      expect(turnable(recurring)).toEqual([s]);
+      expect(recurring.map((r) => r.id)).toEqual([s, taxes]);
+    });
+  });
+
   describe("an installment", () => {
     const add = (over: object = {}) =>
       api.post("/plan/installments", { name: "Телефон", amount: 200_000, currency: "UAH", remaining: 3, first_due: monthsAhead(1, 31), ...over });

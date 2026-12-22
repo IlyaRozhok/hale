@@ -8,6 +8,8 @@ import {
   insightsMonthQuery,
   isoDate,
   limitParts,
+  makeMonthlyInput,
+  makeOneOffInput,
   observationRef,
   observationTodayDto,
   scheduledPaymentInput,
@@ -198,6 +200,15 @@ describe("observations (В7)", () => {
     expect(observationTodayDto.safeParse({ observation: { ...spike, spent: 1.5 } }).success).toBe(false);
     expect(observationTodayDto.safeParse({ observation: { ...spike, period: "day" } }).success).toBe(false);
     expect(observationTodayDto.safeParse({ observation: { ...spike, text: "x" } }).success).toBe(false);
+  });
+  it("turns a payment monthly or one-off only with its whole form and nothing else (ЯВ22)", () => {
+    const base = { name: "Квартира", amount: 100, currency: "UAH" };
+    expect(makeOneOffInput.safeParse({ ...base, due_on: "2026-12-28" }).success).toBe(true);
+    expect(makeOneOffInput.safeParse(base).success).toBe(false);
+    expect(makeOneOffInput.safeParse({ ...base, due_on: "2026-12-28", kind: "tax" }).success).toBe(false);
+    expect(makeMonthlyInput.safeParse({ ...base, day_of_month: 31 }).success).toBe(true);
+    expect(makeMonthlyInput.safeParse({ ...base, day_of_month: 32 }).success).toBe(false);
+    expect(makeMonthlyInput.safeParse({ ...base, amount: 0, day_of_month: 1 }).success).toBe(false);
   });
   it("names a spike by its category and the subscriptions without one", () => {
     expect(observationRef.safeParse({ kind: "spike", category: "cafe" }).success).toBe(true);

@@ -20,6 +20,9 @@ const noop = () => undefined;
 const press = async (name: string | RegExp) => fireEvent.press(await screen.findByRole("button", { name }));
 const type = async (label: string, text: string) => fireEvent.changeText(await screen.findByLabelText(label), text);
 
+const turn = async (monthly: boolean) => fireEvent(await screen.findByRole("switch", { name: "Каждый месяц" }), "valueChange", monthly);
+const insurance = taxFixture({ id: 11, kind: "obligation", name: "Страховка", amount: 50_000, due_on: "2027-02-20", can_turn: true });
+
 /** A window opened on its own: «Закрыть» takes it off the screen, as the screen that opened it does. */
 function Shown({ sheet }: { sheet: (close: () => void) => ReactElement }) {
   const [open, setOpen] = useState(true);
@@ -104,6 +107,26 @@ const forms: [string, Form][] = [
       open: () => press("Изменить: Квартира"),
       marker: "Сумма",
       touch: () => type("Какого числа", "27"),
+    },
+  ],
+  [
+    "a monthly payment made one-off",
+    {
+      ui: <PaymentsSheet onClose={noop} />,
+      api: { recurring: jest.fn(async () => [{ ...flat, can_turn: true }]) },
+      open: () => press("Изменить: Квартира"),
+      marker: "Сумма",
+      touch: () => turn(false),
+    },
+  ],
+  [
+    "a one-off payment made monthly",
+    {
+      ui: <PaymentsSheet onClose={noop} />,
+      api: { payments: jest.fn(async () => [insurance]) },
+      open: () => press("Изменить: Страховка"),
+      marker: "Сумма",
+      touch: () => turn(true),
     },
   ],
   ["a new tax", { ui: <TaxSheet onClose={noop} />, open: () => press("Новый налог"), marker: "Сумма платежа", touch: () => type("Сумма платежа", "1500") }],
@@ -202,6 +225,17 @@ describe("a started form of «План» is not lost silently (ЯВ15а)", () =>
     await waitFor(() => expect(shown(form.marker)).toBeNull());
   });
 
+  it("a payment's switch put back where it was is no change (ЯВ22)", async () => {
+    await renderWith(<PaymentsSheet onClose={noop} />, fakeApi({ payments: jest.fn(async () => [insurance]) }));
+    await press("Изменить: Страховка");
+    await turn(true);
+    expect((await screen.findByLabelText("Какого числа")).props.value).toBe("20");
+    await turn(false);
+    await closeForm();
+    await waitFor(() => expect(screen.queryByLabelText("Сумма")).toBeNull());
+    expect(alert).not.toHaveBeenCalled();
+  });
+
   it("a saved form closes without asking", async () => {
     const api = fakeApi();
     await renderWith(<PaymentsSheet onClose={noop} />, api);
@@ -278,6 +312,11 @@ const savings = (alert: () => jest.SpyInstance): [string, Saving][] => [
     },
   ],
   ["a monthly payment", { form: "a monthly payment", call: "patchRecurring", send: async () => (await type("Какого числа", "27"), press("Сохранить платёж")) }],
+  [
+    "a monthly payment made one-off",
+    { form: "a monthly payment made one-off", call: "makeOneOff", send: async () => (await turn(false), await pickDate("Срок", "2027-02-20"), press("Сохранить платёж")) },
+  ],
+  ["a one-off payment made monthly", { form: "a one-off payment made monthly", call: "makeMonthly", send: async () => (await turn(true), press("Сохранить платёж")) }],
   ["a monthly payment, deleted", { form: "a monthly payment", call: "deleteRecurring", send: async () => (await press("Удалить платёж"), confirmed(alert())) }],
   [
     "a new tax",
