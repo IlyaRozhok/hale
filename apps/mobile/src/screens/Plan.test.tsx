@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
-import type { OwnMoneyItemDto, TodayDto } from "@hale/contracts";
+import type { OwnMoneyItemDto, ScheduledPaymentDto, TodayDto } from "@hale/contracts";
 import { Plan } from "./Plan";
 import { Today } from "./Today";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
@@ -894,6 +894,104 @@ describe("Plan, obligatory payments", () => {
     await fireEvent.changeText(screen.getByLabelText("Сумма"), "600");
     await press("Сохранить платёж");
     await waitFor(() => expect(api.patchPayment).toHaveBeenCalledWith(11, { name: "Страховка", amount: 60_000, currency: "UAH", due_on: "2026-12-10" }));
+  });
+
+  describe("«Каждый месяц» in the form of a payment already there (ЯВ22)", () => {
+    const today = kyivDate();
+    const row = (id: number, over: object) => taxFixture({ id, kind: "obligation", name: "Квартира", amount: 1_700_000, recurring_id: 3, ...over });
+    /** «Квартира» monthly, with the given unpaid payments, and «Страховка» once, from a server that can turn both. */
+    const turnable = (rows: ScheduledPaymentDto[] = []) => ({
+      recurring: jest.fn(async () => [{ id: 3, kind: "obligation" as const, name: "Квартира", amount: 1_700_000, currency: "UAH", day_of_month: 26, active: true, can_turn: true }]),
+      payments: jest.fn(async () => [...rows, row(11, { name: "Страховка", amount: 50_000, due_on: "2027-12-10", recurring_id: null, can_turn: true })]),
+    });
+    const theSwitch = () => screen.getByRole("switch", { name: "Каждый месяц" });
+    const open = async (api: ReturnType<typeof fakeApi>, name: string) => {
+      await renderWith(<Plan />, api);
+      await press("Платежи");
+      await press(`Изменить: ${name}`);
+      await screen.findByLabelText("Название");
+    };
+    const dueShown = (iso: string) => screen.findByRole("button", { name: `Срок: ${dateLabel(iso)}` });
+
+    it("a monthly payment becomes one-off, due when its nearest payment is, not an overdue, a paid or another one's", async () => {
+      const near = shiftDate(today, 3);
+      const api = fakeApi(
+        turnable([
+          row(7, { due_on: shiftDate(today, -28) }),
+          row(8, { due_on: shiftDate(today, 1), paid_at: "2026-10-01T00:00:00Z" }),
+          row(9, { due_on: shiftDate(today, 2), recurring_id: 4 }),
+          row(10, { due_on: near }),
+          row(12, { due_on: shiftDate(today, 33) }),
+        ]),
+      );
+      await open(api, "Квартира");
+      expect(theSwitch().props.value).toBe(true);
+      await fireEvent(theSwitch(), "valueChange", false);
+      await dueShown(near);
+      expect(screen.queryByLabelText("Какого числа")).toBeNull();
+      await fireEvent.changeText(screen.getByLabelText("Сумма"), "18000");
+      await press("Сохранить платёж");
+      await waitFor(() => expect(api.makeOneOff).toHaveBeenCalledWith(3, { name: "Квартира", amount: 1_800_000, currency: "UAH", due_on: near }));
+      expect(api.patchRecurring).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+      await waitFor(() => expect(api.recurring.mock.calls.length).toBeGreaterThan(1));
+    });
+
+    it("with overdue payments only, the latest one's date is shown", async () => {
+      const late = shiftDate(today, -5);
+      await open(fakeApi(turnable([row(7, { due_on: shiftDate(today, -35) }), row(8, { due_on: late })])), "Квартира");
+      await fireEvent(theSwitch(), "valueChange", false);
+      await dueShown(late);
+    });
+
+    it("with no payment known the date is asked for", async () => {
+      const api = fakeApi(turnable());
+      await open(api, "Квартира");
+      await fireEvent(theSwitch(), "valueChange", false);
+      expect(await screen.findByRole("button", { name: "Срок: не выбрана" })).toBeTruthy();
+      await press("Сохранить платёж");
+      expect(await screen.findByText("Проверьте название, сумму и дату.")).toBeTruthy();
+      expect(api.makeOneOff).not.toHaveBeenCalled();
+    });
+
+    it("a one-off payment becomes monthly on the day it was due, or on the day typed", async () => {
+      const api = fakeApi(turnable());
+      await open(api, "Страховка");
+      expect(theSwitch().props.value).toBe(false);
+      await fireEvent(theSwitch(), "valueChange", true);
+      expect((await screen.findByLabelText("Какого числа")).props.value).toBe("10");
+      await press("Сохранить платёж");
+      await waitFor(() => expect(api.makeMonthly).toHaveBeenCalledWith(11, { name: "Страховка", amount: 50_000, currency: "UAH", day_of_month: 10 }));
+      expect(api.patchPayment).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+      await press("Изменить: Страховка");
+      await fireEvent(await screen.findByRole("switch", { name: "Каждый месяц" }), "valueChange", true);
+      await fireEvent.changeText(await screen.findByLabelText("Какого числа"), "31");
+      await press("Сохранить платёж");
+      await waitFor(() => expect(api.makeMonthly).toHaveBeenLastCalledWith(11, expect.objectContaining({ day_of_month: 31 })));
+    });
+
+    it("left alone, or put back, saves as before", async () => {
+      const api = fakeApi(turnable());
+      await open(api, "Страховка");
+      await fireEvent(theSwitch(), "valueChange", true);
+      await fireEvent(theSwitch(), "valueChange", false);
+      await press("Сохранить платёж");
+      await waitFor(() => expect(api.patchPayment).toHaveBeenCalledWith(11, { name: "Страховка", amount: 50_000, currency: "UAH", due_on: "2027-12-10" }));
+      await waitFor(() => expect(screen.queryByLabelText("Название")).toBeNull());
+      await press("Изменить: Квартира");
+      await press("Сохранить платёж");
+      await waitFor(() => expect(api.patchRecurring).toHaveBeenCalledWith(3, { name: "Квартира", amount: 1_700_000, currency: "UAH", day_of_month: 26 }));
+      expect(api.makeMonthly).not.toHaveBeenCalled();
+      expect(api.makeOneOff).not.toHaveBeenCalled();
+    });
+
+    it("an older server names nothing, and there is no switch in either form", async () => {
+      const api = fakeApi(withBoth());
+      await open(api, "Страховка");
+      expect(screen.queryByRole("switch", { name: "Каждый месяц" })).toBeNull();
+      expect(screen.getByRole("button", { name: /^Срок:/ })).toBeTruthy();
+    });
   });
 
   it("has no «Изменить / Удалить» under the rows: a row is a button with a chevron that opens its form (ЯМ5)", async () => {

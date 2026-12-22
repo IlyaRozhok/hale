@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CategoryDto, CategoryInput, CategoryPatch, ObservationDto, ObservationRef } from "@hale/contracts";
 import type { CategoryList } from "../labels";
-import type { CashOperationInput, CashOperationPatch, CashStartInput, ExpectedIncomeInput, ExpectedIncomePatch, InstallmentInput, InstallmentPatch, LoanInput, LoanPatch, LoanRepayInput, RecipientLabelName, RecurringInput, RecurringPatch, ScheduledPaymentInput, ScheduledPaymentPatch, SettingsDto, SettingsPatch, TodayDto } from "@hale/contracts";
+import type { CashOperationInput, CashOperationPatch, CashStartInput, ExpectedIncomeInput, ExpectedIncomePatch, InstallmentInput, InstallmentPatch, LoanInput, LoanPatch, LoanRepayInput, MakeMonthlyInput, MakeOneOffInput, RecipientLabelName, RecurringInput, RecurringPatch, ScheduledPaymentInput, ScheduledPaymentPatch, SettingsDto, SettingsPatch, TodayDto } from "@hale/contracts";
 import type { CashCardAnswer, CashDepositAnswerName, GoalInput, GoalPatch, TxTypeDto } from "@hale/contracts";
 import type { AccountPatch, ExchangeInput, ManualBalanceInput, TransactionDto, TransactionFilterName } from "@hale/contracts";
 import { ApiError, type ManualBalancePatch, type TransactionEdit, type TransactionsFilter } from "./client";
@@ -481,6 +481,18 @@ export function usePatchRecurring() {
 export function useDeleteRecurring() {
   const api = useApi();
   return usePlanMutation((id: number) => api.deleteRecurring(id));
+}
+
+/** A monthly payment made one-off (ЯВ22). */
+export function useMakeOneOff() {
+  const api = useApi();
+  return usePlanMutation(({ id, input }: { id: number; input: MakeOneOffInput }) => api.makeOneOff(id, input));
+}
+
+/** A one-off payment made monthly (ЯВ22). */
+export function useMakeMonthly() {
+  const api = useApi();
+  return usePlanMutation(({ id, input }: { id: number; input: MakeMonthlyInput }) => api.makeMonthly(id, input));
 }
 
 export function usePatchPayment() {

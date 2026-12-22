@@ -503,3 +503,23 @@ export function monthlyDueDates(dayOfMonth: number, today: string): string[] {
   }
   return out;
 }
+
+/**
+ * Task ЯВ22: a monthly series made one-off, over its unpaid rows. `target` takes the form's values: the nearest due
+ * from today on, else the latest overdue one (a second payment next to it would set the money aside twice), else none.
+ * `drop`: the rows after the nearest one. The overdue ones stay as they are.
+ */
+export function leftOfSeries(unpaid: readonly { id: number; due_on: string }[], today: string): { target: number | null; drop: number[] } {
+  const rows = [...unpaid].sort((a, b) => (a.due_on < b.due_on ? -1 : a.due_on > b.due_on ? 1 : a.id - b.id));
+  const [nearest, ...later] = rows.filter((r) => r.due_on >= today);
+  return { target: (nearest ?? rows.at(-1))?.id ?? null, drop: later.map((r) => r.id) };
+}
+
+/**
+ * Task ЯВ22: a one-off payment made the first of a monthly series. It moves to the chosen day within its own month;
+ * the series starts there, or today when that day is past, so that nothing else already past is generated (Б29).
+ */
+export function firstOfSeries(dueOn: string, dayOfMonth: number, today: string): { due_on: string; starts_on: string } {
+  const due = windowEndDate(dueOn.slice(0, 7), dayOfMonth);
+  return { due_on: due, starts_on: due > today ? due : today };
+}

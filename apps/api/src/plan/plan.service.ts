@@ -303,12 +303,14 @@ export class PlanService implements OnApplicationBootstrap {
     for (const r of series) {
       // A series with no rows yet (set up long ago while paused, say) gets nothing already past either.
       const fresh = (await this.ds.query(`SELECT 1 FROM scheduled_payments WHERE recurring_id=$1 LIMIT 1`, [r.id])).length === 0;
+      // A series ended since it was read above (deleted, or made one-off, ЯВ22) gets nothing: the insert waits for that and sees it.
       for (const due of monthlyDueDates(r.day_of_month, today)) {
         if (due < r.starts_on || (fresh && due < today)) continue;
         const out: unknown[] = await this.ds.query(
           `INSERT INTO scheduled_payments (kind, name, amount, currency, due_on, match_hint, recurring_id)
            SELECT $1,$2,$3,$4,$5::date,$6,$7
-            WHERE NOT EXISTS (SELECT 1 FROM recurring_skips s
+            WHERE EXISTS (SELECT 1 FROM recurring_payments r WHERE r.id = $7 FOR KEY SHARE)
+              AND NOT EXISTS (SELECT 1 FROM recurring_skips s
                                WHERE s.recurring_id = $7 AND date_trunc('month', s.due_on) = date_trunc('month', $5::date))
            ON CONFLICT (recurring_id, due_on) DO NOTHING RETURNING id`,
           [r.kind, r.name, r.amount, r.currency, due, r.match_hint, r.id],

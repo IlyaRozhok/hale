@@ -1,10 +1,10 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { InstallmentInput, InstallmentPatch, RecurringInput, RecurringPatch } from "@hale/contracts";
+import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import type { InstallmentInput, InstallmentPatch, MakeMonthlyInput, MakeOneOffInput, RecurringInput, RecurringPatch } from "@hale/contracts";
 import { DataSource } from "typeorm";
-import { ExpectedIncome, RecurringPayment } from "../db/entities";
+import { ExpectedIncome, RecurringPayment, ScheduledPayment } from "../db/entities";
 import type { IncomeRow } from "../domain/incomes";
 import { kyivDate } from "../domain/money";
-import { windowEndDate } from "../domain/recurring-match";
+import { firstOfSeries, leftOfSeries, windowEndDate } from "../domain/recurring-match";
 import { Clock } from "../time/clock";
 import { LimitService } from "../today/limit.service";
 import { PlanService } from "./plan.service";
@@ -103,6 +103,56 @@ export class PlanEntriesService {
     if (!deleted) throw new NotFoundException();
     await this.freshLimit();
     return { deleted: true };
+  }
+
+  /**
+   * A monthly payment made one-off (ЯВ22). The unpaid row leftOfSeries names takes the form's values, keeping its id
+   * and the operations linked to it; overdue ones stay as they are, later ones go. With nothing unpaid a payment is
+   * made from the form. The series goes, as when it is deleted; what was paid stays.
+   */
+  async makeOneOff(id: number, form: MakeOneOffInput): Promise<ScheduledPayment> {
+    const row = await this.ds.transaction(async (m) => {
+      // Locked first: a generation adding a month to the series is waited for, a later one finds no series.
+      const series = await m.getRepository(RecurringPayment).findOne({ where: { id }, lock: { mode: "pessimistic_write" } });
+      if (!series) throw new NotFoundException();
+      if (series.kind !== "obligation") throw new UnprocessableEntityException("only an obligatory payment can be made one-off");
+      const unpaid: { id: number; due_on: string }[] = await m.query(
+        `SELECT id, due_on::text AS due_on FROM scheduled_payments WHERE recurring_id=$1 AND paid_at IS NULL ORDER BY due_on, id FOR UPDATE`,
+        [id],
+      );
+      const { target, drop } = leftOfSeries(unpaid, kyivDate(this.clock.now()));
+      await m.query(`DELETE FROM scheduled_payments WHERE id = ANY($1::int[])`, [drop]);
+      // The rows left lose the series by its foreign key (ON DELETE SET NULL).
+      await m.getRepository(RecurringPayment).delete(id);
+      const repo = m.getRepository(ScheduledPayment);
+      if (target === null) return repo.save(repo.create({ kind: series.kind, match_hint: series.match_hint, ...form }));
+      await repo.update(target, form);
+      return repo.findOneByOrFail({ id: target });
+    });
+    await this.freshLimit();
+    return row;
+  }
+
+  /**
+   * A one-off payment made monthly (ЯВ22): the same row, with the operations linked to it, becomes the first of a new
+   * series (firstOfSeries), and the usual generation adds the months after it.
+   */
+  async makeMonthly(id: number, form: MakeMonthlyInput): Promise<RecurringPayment> {
+    const row = await this.ds.transaction(async (m) => {
+      const payments = m.getRepository(ScheduledPayment);
+      const p = await payments.findOne({ where: { id }, lock: { mode: "pessimistic_write" } });
+      if (!p) throw new NotFoundException();
+      if (p.kind !== "obligation") throw new UnprocessableEntityException("only an obligatory payment can be made monthly");
+      if (p.paid_at !== null) throw new ConflictException("the payment is already paid");
+      if (p.recurring_id !== null) throw new ConflictException("the payment is already monthly");
+      const { due_on, starts_on } = firstOfSeries(p.due_on, form.day_of_month, kyivDate(this.clock.now()));
+      const repo = m.getRepository(RecurringPayment);
+      const series = await repo.save(repo.create({ ...form, kind: p.kind, match_hint: p.match_hint, starts_on }));
+      await payments.update(id, { name: form.name, amount: form.amount, currency: form.currency, due_on, recurring_id: series.id });
+      return series;
+    });
+    await this.generated();
+    return row;
   }
 
   async createInstallment(i: InstallmentInput): Promise<{ created: number }> {
