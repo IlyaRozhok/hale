@@ -3,6 +3,7 @@ import { tokens } from "@hale/tokens";
 import type { InsightsMonthDto } from "@hale/contracts";
 import { formatMoney, pluralIndex } from "../format";
 import { InsetList, ListRow } from "./ListRow";
+import type { OpenPlace } from "./SubscriptionsSheet";
 
 const { color, radius, space, type } = tokens;
 
@@ -13,21 +14,22 @@ export const visitsText = (n: number): string => `${n} ${["раз", "раза", 
 
 /**
  * «Места» on «Итоги» (task В3; the screen's variant А shows them under the switch): the month's largest places by
- * sum, as the server sends them, up to five. The rows lead nowhere yet, so no chevron: «Операции» has no filter by
- * place. Nothing is drawn when there are no places.
+ * sum, as the server sends them, up to five. With `onOpenPlace` (only once the server takes that filter) a row leads
+ * to its place's operations, as a subscription's does (task ЯВ23); without it the rows are plain text with no chevron.
+ * Nothing is drawn when there are no places.
  */
-export function PlacesCard({ places }: { places: Place[] | undefined }) {
+export function PlacesCard({ places, onOpenPlace }: { places: Place[] | undefined; onOpenPlace?: OpenPlace }) {
   if (!places || places.length === 0) return null;
   return (
     <InsetList testID="places-card">
       {places.map((p, i) => (
-        <PlaceRow key={p.key} p={p} first={i === 0} />
+        <PlaceRow key={p.key} p={p} first={i === 0} onOpenPlace={onOpenPlace} />
       ))}
     </InsetList>
   );
 }
 
-function PlaceRow({ p, first }: { p: Place; first: boolean }) {
+function PlaceRow({ p, first, onOpenPlace }: { p: Place; first: boolean; onOpenPlace?: OpenPlace }) {
   const visits = visitsText(p.visits);
   const amount = formatMoney(p.spent);
   return (
@@ -47,6 +49,7 @@ function PlaceRow({ p, first }: { p: Place; first: boolean }) {
       amount={amount}
       accessibilityLabel={`${p.name}${p.isNew ? ", новое" : ""}, ${visits}: ${amount}`}
       first={first}
+      onPress={onOpenPlace && (() => onOpenPlace(p.key, p.name))}
     />
   );
 }

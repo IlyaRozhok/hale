@@ -438,7 +438,7 @@ function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onO
         <Text style={styles.note}>{comparison(data)}</Text>
       </View>
       {options.length > 1 && <Segmented testID="insights-switch" options={options} value={shown} onChange={onTab} />}
-      {shown === "places" && <PlacesCard places={places ?? undefined} />}
+      {shown === "places" && <PlacesCard places={places ?? undefined} onOpenPlace={onOpenPlace} />}
       {shown === "subscriptions" && subscriptions && (
         <View style={styles.stack}>
           <Text style={styles.summary}>{subscriptionsSummary(data.subscriptions!)}</Text>

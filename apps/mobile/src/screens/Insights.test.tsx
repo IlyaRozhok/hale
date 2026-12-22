@@ -460,9 +460,14 @@ describe("Insights", () => {
       }
     });
 
-    it("rows are not buttons, have no chevron and lead nowhere: «Операции» has no place filter yet", async () => {
+    it("rows are not buttons, have no chevron and lead nowhere while the server has no place filter", async () => {
       const onOpenCategory = jest.fn();
-      await renderWith(<Insights now={now} onOpenCategory={onOpenCategory} />, fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }));
+      const onOpenPlace = jest.fn();
+      await renderWith(
+        <Insights now={now} onOpenCategory={onOpenCategory} onOpenPlace={onOpenPlace} />,
+        fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }),
+        knowing(["other"]),
+      );
       await screen.findByText("18\u00A0220\u00A0₴");
       await fireEvent.press(tab("Места"));
       for (const r of screen.getAllByTestId("place-row")) {
@@ -473,6 +478,25 @@ describe("Insights", () => {
       expect(screen.queryAllByTestId("row-chevron")).toHaveLength(0);
       await fireEvent.press(screen.getByText("Сільпо"));
       expect(onOpenCategory).not.toHaveBeenCalled();
+      expect(onOpenPlace).not.toHaveBeenCalled();
+    });
+
+    it("once the server takes the place filter, a row is a button to that place's operations (ЯВ23)", async () => {
+      const onOpenPlace = jest.fn();
+      await renderWith(
+        <Insights now={now} onOpenPlace={onOpenPlace} />,
+        fakeApi({ insights: jest.fn(async () => insightsFixture({ places })) }),
+        knowing(),
+      );
+      await screen.findByText("18\u00A0220\u00A0₴");
+      await fireEvent.press(tab("Места"));
+      for (const r of screen.getAllByTestId("place-row")) expect(r.props.accessibilityRole).toBe("button");
+      expect(screen.getAllByTestId("row-chevron")).toHaveLength(5);
+      await fireEvent.press(screen.getByRole("button", { name: "АТБ, 2 раза: 4\u00A0215\u00A0₴" }));
+      expect(onOpenPlace).toHaveBeenCalledTimes(1);
+      expect(onOpenPlace).toHaveBeenLastCalledWith(places[1]!.key, "АТБ");
+      await fireEvent.press(screen.getByRole("button", { name: "Сушия, новое, 21 раз: 1\u00A0380\u00A0₴" }));
+      expect(onOpenPlace).toHaveBeenLastCalledWith(places[4]!.key, "Сушия");
     });
 
     it("a solid card, not glass", async () => {
