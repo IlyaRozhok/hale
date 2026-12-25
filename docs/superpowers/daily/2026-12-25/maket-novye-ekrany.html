@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Hale — макеты новых экранов, 25 декабря 2026</title>
+<style>
+/* Colours are the values of packages/tokens (palette.ts, semantic.ts). A mockup, not app code. */
+:root{
+  --page:#0A0B0D; --bg:#121417; --inset:#17191D; --card:#1B1E22; --raised:#1E2024; --over:#2C2F34; --track:#54585F;
+  --line:rgba(255,255,255,.07);
+  --strong:#F2F3F5; --fg:#E8EAED; --muted:#BFC3C9; --subtle:#9EA3AB; --sec:#8B9098; --chev:#4A4E55;
+  --silver:#E9EBEE; --sage:#8CC7A1; --sage-soft:rgba(140,199,161,.12); --sand:#D6B26E; --sand-soft:rgba(214,178,110,.14); --coral:#E39A8F;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--fg);font-family:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;padding:56px 56px 80px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.page-h{max-width:1400px;margin-bottom:48px}
+.page-h h1{font-size:34px;line-height:40px;font-weight:700;color:var(--strong);letter-spacing:-.5px}
+.page-h p{margin-top:10px;font-size:16px;line-height:24px;color:var(--sec);max-width:760px}
+section{margin-bottom:72px}
+section>h2{font-size:22px;font-weight:600;color:var(--strong);margin-bottom:6px}
+section>p{font-size:15px;line-height:22px;color:var(--sec);margin-bottom:28px;max-width:820px}
+.rowf{display:flex;gap:56px;align-items:flex-start;flex-wrap:wrap}
+figure{width:390px}
+figcaption{margin-top:16px;font-size:14px;line-height:20px;color:var(--sec)}
+figcaption b{display:block;color:var(--fg);font-weight:600;font-size:15px;margin-bottom:2px}
+body.only{padding:40px} body.only .page-h, body.only section{display:none} body.only section.show{display:block;margin:0}
+
+.wrap{position:relative}
+.fold{position:absolute;left:-14px;right:-14px;top:844px;border-top:1px dashed rgba(255,255,255,.35);pointer-events:none}
+.fold span{position:absolute;right:-6px;top:-74px;writing-mode:vertical-rl;font-size:10px;letter-spacing:.4px;color:var(--sec);transform:translateX(100%)}
+.phone{width:390px;min-height:844px;background:var(--bg);border-radius:48px;border:1px solid rgba(255,255,255,.09);
+  overflow:hidden;display:flex;flex-direction:column;position:relative}
+.sb{height:50px;padding:16px 30px 0;display:flex;justify-content:space-between;font-size:15px;font-weight:600;color:var(--strong)}
+.sb i{font-style:normal;display:flex;gap:6px;align-items:center}
+.sb i b{display:block;width:17px;height:11px;border-radius:3px;background:var(--strong)}
+.sb i u{display:block;width:16px;height:11px;border-radius:2px;background:linear-gradient(90deg,var(--strong) 0 100%);clip-path:polygon(0 100%,100% 0,100% 100%)}
+.hd{height:52px;padding:0 24px;display:flex;align-items:center;justify-content:space-between}
+.wm{font-size:27px;font-weight:700;letter-spacing:-1.6px;color:var(--strong)}
+.hd-r{display:flex;gap:18px;color:var(--muted);align-items:center}
+.bell{position:relative;display:flex}
+.bell i{position:absolute;top:-5px;right:-7px;min-width:16px;height:16px;border-radius:8px;background:var(--sage);color:#0A0B0D;
+  font-style:normal;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.nav{height:52px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;color:var(--muted)}
+.nav b{font-size:17px;font-weight:600;color:var(--strong)}
+.nav span{width:40px;display:flex}
+.nav span:last-child{justify-content:flex-end}
+.body{padding:0 24px;flex:1}
+.lbl{display:flex;align-items:center;gap:2px;font-size:16px;color:var(--muted);margin-top:10px}
+.lbl svg{width:18px;height:18px;color:var(--sec)}
+.hero{font-size:62px;line-height:66px;font-weight:650;letter-spacing:-2.4px;margin-top:2px;
+  background:linear-gradient(180deg,#FFFFFF 20%,#BFC3C9 115%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero span{font-size:30px;letter-spacing:0;margin-left:6px;color:var(--subtle);-webkit-text-fill-color:var(--subtle);font-weight:500}
+.delta{font-size:15px;color:var(--sec);margin-top:4px}
+.delta b{color:var(--sage);font-weight:600}
+
+.shelf{margin-top:22px}
+.shelf .bar{display:flex;gap:3px;height:10px}
+.shelf .bar i{display:block;border-radius:5px;height:100%}
+.shelf .bar .a{background:var(--sage);flex:16;min-width:30px}
+.shelf .bar .b{background:var(--muted);flex:38.7}
+.shelf .bar .c{background:var(--track);flex:157.7}
+.shelf .leg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px}
+.shelf .leg div{font-size:12px;line-height:16px;color:var(--sec)}
+.shelf .leg em{font-style:normal;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.shelf .leg em:before{content:"";width:7px;height:7px;border-radius:4px;background:var(--c)}
+.shelf .leg b{display:block;font-size:17px;line-height:24px;font-weight:600;color:var(--strong)}
+.shelf.big .bar{height:14px} .shelf.big .bar i{border-radius:7px}
+
+.line-row{display:flex;justify-content:space-between;align-items:center;height:46px;margin-top:16px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:14px;color:var(--sec)}
+.line-row b{color:var(--fg);font-weight:600}
+.line-row svg{width:18px;height:18px;color:var(--chev)}
+.line-row span{display:flex;gap:14px;align-items:center}
+
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin-top:24px;margin-bottom:10px}
+.sec b{font-size:17px;font-weight:600;color:var(--strong);display:flex;align-items:center;gap:8px}
+.sec b i{font-style:normal;font-size:12px;font-weight:600;color:var(--sage);background:var(--sage-soft);border-radius:10px;padding:2px 8px}
+.sec span{font-size:14px;color:var(--sec);display:flex;align-items:center;gap:2px}
+.sec span svg{width:16px;height:16px;color:var(--chev)}
+.chart{display:block;width:100%;height:auto;stroke:none}
+.chart text{font-family:inherit;font-size:11px;fill:var(--sec);stroke:none}
+.note{font-size:14px;line-height:20px;color:var(--muted);margin-top:8px}
+.note b{color:var(--strong);font-weight:600}
+
+.card{background:var(--card);border-radius:22px;padding:16px;margin-bottom:10px}
+.card h4{font-size:16px;line-height:22px;font-weight:600;color:var(--strong)}
+.card p{font-size:13px;line-height:18px;color:var(--sec);margin-top:2px}
+.pills{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.pill{height:38px;padding:0 16px;border-radius:19px;background:var(--over);color:var(--fg);font-size:14px;font-weight:500;
+  display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pill.p{background:var(--silver);color:#0A0B0D;font-weight:600}
+.pill svg{width:16px;height:16px}
+.plain .card{background:none;border-radius:0;padding:14px 0;margin:0;border-top:1px solid var(--line)}
+.plain .card:last-child{border-bottom:1px solid var(--line)}
+
+.dock{padding:14px 16px 8px;margin-top:auto}
+.ask{height:52px;border-radius:26px;background:rgba(30,32,36,.9);border:1px solid rgba(255,255,255,.09);display:flex;align-items:center;
+  gap:10px;padding:0 18px;color:var(--sec);font-size:16px;margin-bottom:10px}
+.ask svg{color:var(--muted);width:22px;height:22px}
+.dock .bar{display:flex;gap:10px;align-items:center}
+.tabs{flex:1;height:64px;border-radius:32px;background:rgba(30,32,36,.9);border:1px solid rgba(255,255,255,.09);display:flex;padding:5px}
+.tab{flex:1;border-radius:27px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--sec)}
+.tab svg{width:22px;height:22px}
+.tab.on{background:var(--over);color:var(--strong);font-weight:600}
+.plus{width:64px;height:64px;border-radius:32px;background:var(--silver);color:#0A0B0D;display:flex;align-items:center;justify-content:center}
+.plus svg{width:26px;height:26px;stroke-width:2}
+.homeind{width:134px;height:5px;border-radius:3px;background:var(--strong);margin:12px auto 0}
+
+.list{background:var(--card);border-radius:22px;padding:2px 16px;margin-bottom:12px}
+.li{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 0;border-top:1px solid var(--line)}
+.li:first-child{border-top:0}
+.li .t{flex:1;min-width:0}
+.li .t b{display:block;font-size:16px;line-height:22px;font-weight:500;color:var(--fg)}
+.li .t small{display:block;font-size:13px;line-height:18px;color:var(--sec)}
+.li .v{font-size:16px;font-weight:600;color:var(--fg);white-space:nowrap}
+.li .v.in{color:var(--sage)}
+.li>svg{width:18px;height:18px;color:var(--chev)}
+.av{width:40px;height:40px;border-radius:20px;background:var(--over);color:var(--muted);display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:600;flex:none}
+.av.ic svg{width:20px;height:20px}
+.prog{height:4px;border-radius:2px;background:var(--over);margin-top:6px;overflow:hidden}
+.prog i{display:block;height:100%;border-radius:2px;background:var(--sage)}
+.tag{display:inline-block;font-size:12px;font-weight:500;border-radius:9px;padding:1px 8px;margin-left:6px;vertical-align:1px}
+.tag.sand{color:var(--sand);background:var(--sand-soft)}
+.tag.sage{color:var(--sage);background:var(--sage-soft)}
+.gh{font-size:13px;color:var(--sec);margin:18px 4px 8px;display:flex;justify-content:space-between}
+.gh b{color:var(--muted);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.two div{background:var(--card);border-radius:22px;padding:14px 16px}
+.two small{font-size:13px;color:var(--sec);display:block}
+.two b{font-size:24px;line-height:32px;font-weight:600;color:var(--strong);letter-spacing:-.5px}
+.big{font-size:30px;line-height:36px;font-weight:650;color:var(--strong);letter-spacing:-.8px}
+.title{font-size:34px;line-height:40px;font-weight:700;color:var(--strong);letter-spacing:-.6px;margin-top:6px}
+.btn{height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600}
+.btn.p{background:var(--silver);color:#0A0B0D}
+.btn.s{background:var(--over);color:var(--fg)}
+.btn svg{width:20px;height:20px}
+.seg{display:inline-flex;background:var(--raised);border-radius:20px;padding:3px}
+.seg i{font-style:normal;font-size:14px;padding:7px 16px;border-radius:17px;color:var(--sec)}
+.seg i.on{background:var(--over);color:var(--strong);font-weight:600}
+.done{display:flex;gap:14px;align-items:center;margin-top:14px}
+.done .ok{width:44px;height:44px;border-radius:22px;background:var(--sage-soft);color:var(--sage);display:flex;align-items:center;justify-content:center;flex:none}
+.done b{font-size:22px;line-height:28px;font-weight:600;color:var(--strong);display:block}
+.done small{font-size:14px;color:var(--sec)}
+.bars{display:flex;gap:10px;align-items:flex-end;height:84px;position:relative;margin-top:6px}
+.bars:before{content:"";position:absolute;left:0;right:0;bottom:calc(18px + 46px);border-top:1px dashed var(--track)}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;font-size:11px;color:var(--sec);height:100%}
+.bars i{display:block;width:100%;border-radius:5px;background:var(--muted);min-height:3px}
+.bars .now i{background:var(--strong)} .bars .now{color:var(--strong)}
+.bars .off i{background:var(--over)}
+.field{background:var(--over);border-radius:14px;padding:12px 14px;font-size:15px;line-height:21px;color:var(--fg)}
+.slider{height:28px;position:relative;margin-top:14px}
+.slider:before{content:"";position:absolute;left:0;right:0;top:12px;height:4px;border-radius:2px;background:var(--over)}
+.slider i{position:absolute;left:0;top:12px;height:4px;border-radius:2px;background:var(--silver);width:38%}
+.slider u{position:absolute;left:38%;top:1px;width:26px;height:26px;border-radius:13px;background:#fff;margin-left:-13px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.story{background:radial-gradient(130% 55% at 25% 0%,#5A5F67 0%,#2A2D32 38%,#121417 78%)}
+.story .segs{display:flex;gap:4px;padding:6px 16px 0}
+.story .segs i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.22)}
+.story .segs i.on{background:#fff}
+</style>
+</head>
+<body>
+
+<svg style="display:none">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.8 14.2c2.5.3 4.2 1.9 4.2 4.3"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M11 4a8.5 8.5 0 1 0 9 9h-9z"/><path d="M14.5 3.3a8.5 8.5 0 0 1 6.2 6.2h-6.2z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.4"/><circle cx="10" cy="17" r="2.4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a1.5 1.5 0 0 0 1.5 1.500h11A1.5 1.5 0 0 0 19 18v-5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/></symbol>
+</svg>
+
+<div class="page-h">
+  <h1>Hale — новые экраны</h1>
+  <p>Макет, не код. Цвета, скругления и размеры шрифта взяты из токенов приложения. Все суммы и имена выдуманные. 25 декабря 2026.</p>
+</div>
+
+<!-- ============================ 1. СЕГОДНЯ ============================ -->
+<section id="s1">
+  <h2>1. «Сегодня»</h2>
+  <p>Главный экран отвечает на три вопроса: чьи деньги лежат на счетах, что будет до дохода и что приложению нужно от вас. Пунктир сбоку — низ экрана iPhone; поле вопроса и меню всегда остаются поверх.</p>
+  <div class="rowf">
+
+    <figure><div class="wrap"><div class="phone">
+      <div data-sb></div>
+      <div class="hd"><span class="wm">hale</span><span class="hd-r"><span class="bell"><svg><use href="#i-bell"/></svg><i>3</i></span><svg><use href="#i-gear"/></svg></span></div>
+      <div class="body">
+        <div class="lbl">Мои деньги <svg><use href="#i-chev"/></svg></div>
+        <div class="hero">212&nbsp;400<span>₴</span></div>
+        <div class="delta"><b>+8&nbsp;200&nbsp;₴</b> за месяц</div>
+        <div class="shelf">
+          <div class="bar"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+          <div class="leg">
+            <div><em style="--c:var(--sage)">Свободно</em><b>16&nbsp;000&nbsp;₴</b>до 10 янв</div>
+            <div><em style="--c:var(--muted)">Обещано</em><b>38&nbsp;700&nbsp;₴</b>платежи, налог</div>
+            <div><em style="--c:var(--track)">Отложено</em><b>157&nbsp;700&nbsp;₴</b>подушка, цели</div>
+          </div>
+        </div>
+        <div class="line-row"><span>Мне должны <b>7&nbsp;000&nbsp;₴</b></span><span>Я должен <b>12&nbsp;000&nbsp;₴</b><svg><use href="#i-chev"/></svg></span></div>
+
+        <div class="sec"><b>Путь до дохода</b><span>16 дней<svg><use href="#i-chev"/></svg></span></div>
+        <svg class="chart" data-path="small" viewBox="0 0 342 128"></svg>
+        <div class="note">К 10 янв останется около <b>4&nbsp;800&nbsp;₴</b></div>
+
+        <div class="sec"><b>Для вас <i>3</i></b></div>
+        <div class="card"><h4>Вы сняли 5&nbsp;000&nbsp;₴ в банкомате</h4><p>Вчера, 18:40 · куда пошли наличные?</p>
+          <div class="pills"><span class="pill p">В кошелёк</span><span class="pill">Отдал</span><span class="pill">Потратил</span></div></div>
+        <div class="card"><h4>Перевод Андрею К. · 3&nbsp;000&nbsp;₴</h4><p>Вчера, 12:05 · что это за перевод?</p>
+          <div class="pills"><span class="pill p">Дал в долг</span><span class="pill">Оплата</span><span class="pill">Подарок</span></div></div>
+        <div class="card"><h4>Пришло 2&nbsp;000&nbsp;₴ от Оли М.</h4><p>Она должна вам 5&nbsp;000&nbsp;₴ со 2 дек</p>
+          <div class="pills"><span class="pill p">Возврат долга</span><span class="pill">Другое</span></div></div>
+      </div>
+      <div data-dock="today" data-ask></div>
+    </div><div class="fold"><span>низ экрана iPhone</span></div></div>
+    <figcaption><b>Вариант А — с карточками</b>Рекомендую. Вопросы видны сразу и отличаются от остального экрана. Нарушает правило «на „Сегодня“ нет карточек».</figcaption></figure>
+
+    <figure><div class="wrap"><div class="phone">
+      <div data-sb></div>
+      <div class="hd"><span class="wm">hale</span><span class="hd-r"><span class="bell"><svg><use href="#i-bell"/></svg><i>3</i></span><svg><use href="#i-gear"/></svg></span></div>
+      <div class="body">
+        <div class="lbl">Мои деньги <svg><use href="#i-chev"/></svg></div>
+        <div class="hero">212&nbsp;400<span>₴</span></div>
+        <div class="delta"><b>+8&nbsp;200&nbsp;₴</b> за месяц</div>
+        <div class="shelf">
+          <div class="bar"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+          <div class="leg">
+            <div><em style="--c:var(--sage)">Свободно</em><b>16&nbsp;000&nbsp;₴</b>до 10 янв</div>
+            <div><em style="--c:var(--muted)">Обещано</em><b>38&nbsp;700&nbsp;₴</b>платежи, налог</div>
+            <div><em style="--c:var(--track)">Отложено</em><b>157&nbsp;700&nbsp;₴</b>подушка, цели</div>
+          </div>
+        </div>
+        <div class="line-row"><span>Мне должны <b>7&nbsp;000&nbsp;₴</b></span><span>Я должен <b>12&nbsp;000&nbsp;₴</b><svg><use href="#i-chev"/></svg></span></div>
+
+        <div class="sec"><b>Путь до дохода</b><span>16 дней<svg><use href="#i-chev"/></svg></span></div>
+        <svg class="chart" data-path="small" viewBox="0 0 342 128"></svg>
+        <div class="note">К 10 янв останется около <b>4&nbsp;800&nbsp;₴</b></div>
+
+        <div class="sec"><b>Для вас <i>3</i></b></div>
+        <div class="plain">
+          <div class="card"><h4>Вы сняли 5&nbsp;000&nbsp;₴ в банкомате</h4><p>Вчера, 18:40 · куда пошли наличные?</p>
+            <div class="pills"><span class="pill p">В кошелёк</span><span class="pill">Отдал</span><span class="pill">Потратил</span></div></div>
+          <div class="card"><h4>Перевод Андрею К. · 3&nbsp;000&nbsp;₴</h4><p>Вчера, 12:05 · что это за перевод?</p>
+            <div class="pills"><span class="pill p">Дал в долг</span><span class="pill">Оплата</span><span class="pill">Подарок</span></div></div>
+          <div class="card"><h4>Пришло 2&nbsp;000&nbsp;₴ от Оли М.</h4><p>Она должна вам 5&nbsp;000&nbsp;₴ со 2 дек</p>
+            <div class="pills"><span class="pill p">Возврат долга</span><span class="pill">Другое</span></div></div>
+        </div>
+      </div>
+      <div data-dock="today" data-ask></div>
+    </div><div class="fold"><span>низ экрана iPhone</span></div></div>
+    <figcaption><b>Вариант Б — без карточек</b>То же самое строками на самом экране. Правило не трогаем, но вопросы сливаются со списком.</figcaption></figure>
+
+    <figure><div class="wrap"><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span></span><b>Сегодня</b><span><svg><use href="#i-gear"/></svg></span></div>
+      <div class="body">
+        <div class="done"><span class="ok"><svg><use href="#i-check"/></svg></span><div><b>На сегодня всё</b><small>Три ответа — и цифры стали точнее</small></div></div>
+        <div class="list" style="margin-top:16px">
+          <div class="li"><span class="av ic"><svg><use href="#i-cash"/></svg></span><div class="t"><b>Наличные</b><small>в кошельке стало 6&nbsp;350&nbsp;₴</small></div><span class="v">+5&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><span class="av">А</span><div class="t"><b>Андрей К.</b><small>должен вам, тратой не считается</small></div><span class="v">3&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><span class="av">О</span><div class="t"><b>Оля М.</b><small>вернула часть, осталось 3&nbsp;000&nbsp;₴</small></div><span class="v in">+2&nbsp;000&nbsp;₴</span></div>
+        </div>
+
+        <div class="sec"><b>Эта неделя</b><span>1&nbsp;910&nbsp;₴<svg><use href="#i-chev"/></svg></span></div>
+        <div class="bars">
+          <div><i style="height:54px"></i>пн</div><div><i style="height:30px"></i>вт</div><div><i style="height:3px"></i>ср</div>
+          <div><i style="height:42px"></i>чт</div><div class="now"><i style="height:8px"></i>пт</div><div class="off"><i style="height:3px"></i>сб</div><div class="off"><i style="height:3px"></i>вс</div>
+        </div>
+        <div class="note">Вчера 640&nbsp;₴ — меньше обычных 700&nbsp;₴. Пунктир — обычный день.</div>
+
+        <div class="sec"><b>Скоро</b><span>Весь путь<svg><use href="#i-chev"/></svg></span></div>
+        <div class="list">
+          <div class="li"><span class="av ic"><svg><use href="#i-cal"/></svg></span><div class="t"><b>Аренда</b><small>1 янв · через 7 дней · деньги уже обещаны</small></div><span class="v">14&nbsp;000&nbsp;₴</span></div>
+        </div>
+      </div>
+      <div data-dock="today" data-ask></div>
+    </div></div>
+    <figcaption><b>После ответов</b>Экран прокручен ниже. Приложение показывает, что изменили ваши ответы, и больше в этот день не спрашивает.</figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================ 2. ОТВЕТЫ ============================ -->
+<section id="s2">
+  <h2>2. Приложение отвечает</h2>
+  <p>Три экрана, куда ведут «Мои деньги», «Путь до дохода» и поле «Хватит ли на…». Вкладка «Впереди» становится «Путём до дохода» и открывается с главного.</p>
+  <div class="rowf">
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span><svg><use href="#i-x"/></svg></span><b>Хватит ли?</b><span></span></div>
+      <div class="body">
+        <div class="gh" style="margin-top:6px"><span>На что</span><span>Сколько</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:22px;font-weight:600;color:var(--strong)">Наушники</span><span class="big">6&nbsp;000&nbsp;₴</span></div>
+        <div class="slider"><i></i><u></u></div>
+        <div class="gh" style="margin-top:2px"><span>0&nbsp;₴</span><span>свободно 16&nbsp;000&nbsp;₴</span></div>
+
+        <div class="title" style="font-size:28px;line-height:34px;margin-top:20px">Хватит, если сбавить темп</div>
+        <div class="note" style="font-size:15px;line-height:22px">Останется 10&nbsp;000&nbsp;₴ на 16 дней — это <b>625&nbsp;₴ в день</b> вместо обычных 700&nbsp;₴. К 10 янв выйдете в ноль.</div>
+        <svg class="chart" data-path="buy" viewBox="0 0 342 150" style="margin-top:14px"></svg>
+        <div class="gh" style="margin:6px 0 0"><span style="display:flex;gap:14px"><span>━ с покупкой</span><span>┄ без неё</span></span></div>
+
+        <div class="list" style="margin-top:14px">
+          <div class="li"><div class="t"><b>Купить после 10 янв</b><small>тогда ничего менять не придётся</small></div><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Копить по 1&nbsp;500&nbsp;₴ с дохода</b><small>хватит к апрелю, свободные не тронем</small></div><svg><use href="#i-chev"/></svg></div>
+        </div>
+        <div class="btn p" style="margin:6px 0 28px">Запомнить как план</div>
+      </div>
+    </div>
+    <figcaption><b>«Хватит ли?»</b>Сумму можно двигать пальцем: ответ и линия меняются на ходу. Три ответа: «Да, спокойно», «Хватит, если сбавить темп», «Не хватит N ₴».</figcaption></figure>
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span><svg><use href="#i-back"/></svg></span><b>Мои деньги</b><span></span></div>
+      <div class="body">
+        <div class="hero" style="font-size:44px;line-height:50px;letter-spacing:-1.4px;margin-top:6px">212&nbsp;400<span style="font-size:24px">₴</span></div>
+        <div class="shelf big" style="margin-top:14px"><div class="bar"><i class="a"></i><i class="b"></i><i class="c"></i></div></div>
+
+        <div class="gh"><b>Свободно</b><b>16&nbsp;000&nbsp;₴</b></div>
+        <div class="list"><div class="li"><div class="t"><b>До 10 янв</b><small>около 1&nbsp;000&nbsp;₴ в день, обычно уходит 700&nbsp;₴</small></div></div></div>
+
+        <div class="gh"><b>Обещано</b><b>38&nbsp;700&nbsp;₴</b></div>
+        <div class="list">
+          <div class="li"><div class="t"><b>Платежи до дохода</b><small>аренда, интернет, кредит</small></div><span class="v">17&nbsp;400&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Налог ФОП</b><small>за IV квартал, до 19 фев</small></div><span class="v">9&nbsp;300&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Долг Сергею</b><small>вернуть до 15 янв</small></div><span class="v">12&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+        </div>
+
+        <div class="gh"><b>Отложено</b><b>157&nbsp;700&nbsp;₴</b></div>
+        <div class="list">
+          <div class="li"><div class="t"><b>Подушка</b><small>хватит на 4 месяца жизни</small></div><span class="v">120&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Отпуск</b><small>25&nbsp;700&nbsp;₴ из 60&nbsp;000&nbsp;₴</small><div class="prog"><i style="width:43%"></i></div></div><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Страховка авто</b><small>раз в год, в июне · копится по 1&nbsp;000&nbsp;₴</small></div><span class="v">12&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+        </div>
+        <div class="line-row" style="border-bottom:0;margin:4px 0 20px"><span>По счетам и картам</span><svg><use href="#i-chev"/></svg></div>
+      </div>
+    </div>
+    <figcaption><b>«Полки» раскрыты</b>Одна сумма разложена по смыслу: что можно тратить, что уже кому-то обещано и что отложено. Перенос между полками — перетаскиванием.</figcaption></figure>
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span><svg><use href="#i-back"/></svg></span><b>Путь до дохода</b><span></span></div>
+      <div class="body">
+        <div class="lbl" style="margin-top:4px">К 10 янв останется около</div>
+        <div class="big" style="font-size:40px;line-height:46px">4&nbsp;800&nbsp;₴</div>
+        <div style="margin-top:14px"><span class="seg"><i class="on">Обычный темп</i><i>Экономно</i><i>Свой</i></span></div>
+        <svg class="chart" data-path="big" viewBox="0 0 342 210" style="margin-top:10px"></svg>
+        <div class="note">Самый тонкий день — 9 янв: около <b>5&nbsp;500&nbsp;₴</b>. Ниже нуля линия не опускается.</div>
+
+        <div class="list" style="margin-top:16px">
+          <div class="li"><div class="t"><b>Аренда</b><small>1 янв · пт</small></div><span class="v">−14&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Интернет</b><small>3 янв · вс</small></div><span class="v">−400&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Кредит</b><small>5 янв · вт · осталось 7 платежей</small></div><span class="v">−3&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Доход</b><small>10 янв · вс</small></div><span class="v in">+48&nbsp;000&nbsp;₴</span></div>
+        </div>
+        <div class="btn s" style="margin:4px 0 28px"><svg><use href="#i-spark"/></svg>Что если…</div>
+      </div>
+    </div>
+    <figcaption><b>«Путь до дохода»</b>Заменяет вкладку «Впереди». Линия смотрит вперёд: ступеньки — платежи, наклон — ваш обычный темп. График прошлого остаётся в «Итогах».</figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================ 3. ЛЮДИ И НАЛИЧНЫЕ ============================ -->
+<section id="s3">
+  <h2>3. Люди и наличные</h2>
+  <p>Новая вкладка «Люди» и кошелёк «Наличные». Закрывают «дал в долг и не вернули», «снял и часть вернул на карту», «заплатил за всех».</p>
+  <div class="rowf">
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="body">
+        <div class="title" style="margin-top:8px">Люди</div>
+        <div class="two"><div><small>Мне должны</small><b>8&nbsp;000&nbsp;₴</b></div><div><small>Я должен</small><b>12&nbsp;000&nbsp;₴</b></div></div>
+
+        <div class="gh"><b>Мне должны</b><span>трое</span></div>
+        <div class="list">
+          <div class="li"><span class="av">А</span><div class="t"><b>Андрей К.</b><small>с 24 дек · вчера</small></div><span class="v">3&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><span class="av">О</span><div class="t"><b>Оля М.</b><small>вернула 2&nbsp;000&nbsp;₴ из 5&nbsp;000&nbsp;₴</small><div class="prog"><i style="width:40%"></i></div></div><span class="v">3&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><span class="av">Д</span><div class="t"><b>Дима <span class="tag sand">34 дня</span></b><small>с 21 ноя · напомнить?</small></div><span class="v">2&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+        </div>
+
+        <div class="gh"><b>Я должен</b></div>
+        <div class="list">
+          <div class="li"><span class="av">С</span><div class="t"><b>Сергей</b><small>вернуть до 15 янв · деньги обещаны</small></div><span class="v">12&nbsp;000&nbsp;₴</span><svg><use href="#i-chev"/></svg></div>
+        </div>
+
+        <div class="gh"><b>Поделили счёт</b></div>
+        <div class="list">
+          <div class="li"><span class="av ic"><svg><use href="#i-people"/></svg></span><div class="t"><b>Ужин 19 дек <span class="tag sage">все вернули</span></b><small>2&nbsp;400&nbsp;₴ на четверых · ваша доля 600&nbsp;₴</small></div><svg><use href="#i-chev"/></svg></div>
+        </div>
+      </div>
+      <div data-dock="people"></div>
+    </div>
+    <figcaption><b>«Люди»</b>Долги не считаются ни тратой, ни доходом. Счёт «на всех» оставляет в тратах только вашу долю.</figcaption></figure>
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span><svg><use href="#i-back"/></svg></span><b>Оля М.</b><span></span></div>
+      <div class="body">
+        <div class="lbl" style="margin-top:4px">Должна вам</div>
+        <div class="big" style="font-size:40px;line-height:46px">3&nbsp;000&nbsp;₴</div>
+        <div class="prog" style="height:6px;border-radius:3px;margin-top:12px"><i style="width:40%"></i></div>
+        <div class="gh" style="margin:8px 0 0"><span>вернула 2&nbsp;000&nbsp;₴</span><span>из 5&nbsp;000&nbsp;₴ · до 31 дек</span></div>
+
+        <div class="gh"><b>История</b></div>
+        <div class="list">
+          <div class="li"><div class="t"><b>Вернула часть</b><small>24 дек · перевод на карту</small></div><span class="v in">+2&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Вы дали в долг</b><small>2 дек · перевод с карты</small></div><span class="v">5&nbsp;000&nbsp;₴</span></div>
+        </div>
+
+        <div class="gh"><b>Напомнить</b><span>текст можно править</span></div>
+        <div class="field">Оля, привет! Напомню про 3&nbsp;000&nbsp;₴ — когда тебе будет удобно?</div>
+        <div class="btn p" style="margin-top:12px"><svg><use href="#i-share"/></svg>Отправить…</div>
+
+        <div class="list" style="margin-top:14px">
+          <div class="li"><div class="t"><b>Вернула наличными</b></div><svg><use href="#i-chev"/></svg></div>
+          <div class="li"><div class="t"><b>Не вернёт — закрыть долг</b><small>остаток станет тратой или подарком</small></div><svg><use href="#i-chev"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Один человек</b>Возврат частями, срок, напоминание в любом мессенджере и спокойный выход, если долг не вернут.</figcaption></figure>
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="nav"><span><svg><use href="#i-back"/></svg></span><b>Наличные</b><span></span></div>
+      <div class="body">
+        <div class="lbl" style="margin-top:4px">В кошельке</div>
+        <div class="big" style="font-size:40px;line-height:46px">6&nbsp;350&nbsp;₴</div>
+        <div class="delta">и 300&nbsp;$ отдельно</div>
+        <div class="pills" style="margin-top:14px"><span class="pill p">Потратил</span><span class="pill">Внёс на карту</span><span class="pill">Отдал</span><span class="pill">Получил</span></div>
+
+        <div class="card" style="margin-top:18px"><h4>Не сошлось на 300&nbsp;₴</h4><p>При пересчёте 22 дек наличных оказалось меньше. На что они ушли?</p>
+          <div class="pills"><span class="pill p">Еда</span><span class="pill">Транспорт</span><span class="pill">Не помню</span></div></div>
+
+        <div class="gh"><b>Движение</b><span>Пересчитать</span></div>
+        <div class="list">
+          <div class="li"><div class="t"><b>Снятие в банкомате</b><small>24 дек · с карты, тратой не считается</small></div><span class="v">+5&nbsp;000&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Рынок</b><small>24 дек · еда</small></div><span class="v">−450&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Такси</b><small>23 дек · транспорт</small></div><span class="v">−200&nbsp;₴</span></div>
+          <div class="li"><div class="t"><b>Внесено на карту</b><small>20 дек · вернулось на счёт, доходом не считается</small></div><span class="v">−2&nbsp;000&nbsp;₴</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>«Наличные»</b>Кошелёк заводится с первого снятия. Снятие и внесение — перенос между своими деньгами, а расхождение при пересчёте приложение спрашивает, а не списывает молча.</figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================ 4. ИТОГИ ============================ -->
+<section id="s4">
+  <h2>4. Итоги и неделя</h2>
+  <p>График капитала переезжает сюда и получает длинные периоды. Раз в неделю приложение само рассказывает короткую историю.</p>
+  <div class="rowf">
+
+    <figure><div class="phone">
+      <div data-sb></div>
+      <div class="body">
+        <div class="title" style="margin-top:8px">Итоги</div>
+        <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:12px">
+          <span class="av ic" style="background:var(--sage-soft);color:var(--sage)"><svg><use href="#i-spark"/></svg></span>
+          <div style="flex:1"><h4>История недели готова</h4><p>14–20 дек · пять карточек, минута</p></div><svg style="width:18px;height:18px;color:var(--chev)"><use href="#i-chev"/></svg></div>
+
+        <div class="sec"><b>Капитал</b><span><b style="color:var(--sage);font-weight:600">+52&nbsp;400&nbsp;₴</b>&nbsp;за год</span></div>
+        <svg class="chart" viewBox="0 0 342 150">
+          <defs><linearGradient id="gcap" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+          <line x1="0" x2="342" y1="20" y2="20" stroke="#2C2F34"/><line x1="0" x2="342" y1="70" y2="70" stroke="#2C2F34"/><line x1="0" x2="342" y1="120" y2="120" stroke="#2C2F34"/>
+          <path d="M6 106 L36 100 L66 103 L96 88 L126 92 L156 74 L186 78 L216 60 L246 64 L276 46 L306 50 L334 32 L334 120 L6 120 Z" fill="url(#gcap)"/>
+          <path d="M6 106 L36 100 L66 103 L96 88 L126 92 L156 74 L186 78 L216 60 L246 64 L276 46 L306 50 L334 32" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="334" cy="32" r="4" fill="#8CC7A1"/>
+          <text x="6" y="140">янв</text><text x="171" y="140" text-anchor="middle">июн</text><text x="336" y="140" text-anchor="end">дек</text>
+          <text x="6" y="15">220 тыс.</text><text x="6" y="65">190 тыс.</text>
+        </svg>
+        <div style="margin-top:10px"><span class="seg"><i>3 мес</i><i class="on">Год</i><i>Всё</i></span></div>
+
+        <div class="sec"><b>Куда ушло в декабре</b><span>24&nbsp;300&nbsp;₴<svg><use href="#i-chev"/></svg></span></div>
+        <div class="shelf"><div class="bar" style="height:12px"><i style="flex:58;background:#8CC7A1;border-radius:6px"></i><i style="flex:21;background:#73AA89;border-radius:6px"></i><i style="flex:12;background:#5A8C71;border-radius:6px"></i><i style="flex:9;background:#446E59;border-radius:6px"></i></div></div>
+        <div class="list" style="margin-top:12px">
+          <div class="li" style="min-height:48px"><div class="t"><b>Жильё</b></div><span class="v">14&nbsp;000&nbsp;₴</span></div>
+          <div class="li" style="min-height:48px"><div class="t"><b>Еда</b></div><span class="v">5&nbsp;200&nbsp;₴</span></div>
+          <div class="li" style="min-height:48px"><div class="t"><b>Транспорт</b></div><span class="v">2&nbsp;900&nbsp;₴</span></div>
+        </div>
+      </div>
+      <div data-dock="sum"></div>
+    </div>
+    <figcaption><b>«Итоги»</b>Капитал за год и за всё время; структура трат остаётся как сейчас. Сверху — вход в историю недели.</figcaption></figure>
+
+    <figure><div class="phone story">
+      <div data-sb></div>
+      <div class="segs"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+      <div class="nav"><span></span><b style="font-size:14px;color:var(--muted);font-weight:500">14–20 декабря</b><span><svg><use href="#i-x"/></svg></span></div>
+      <div class="body" style="display:flex;flex-direction:column">
+        <div style="margin-top:96px;font-size:15px;color:var(--muted)">Неделя вышла</div>
+        <div class="title" style="font-size:46px;line-height:50px;letter-spacing:-1.4px">спокойной</div>
+        <div class="note" style="font-size:18px;line-height:26px;margin-top:16px">Потрачено <b>4&nbsp;200&nbsp;₴</b> — на 800&nbsp;₴ меньше, чем обычно за неделю.</div>
+        <div class="bars" style="height:120px;margin-top:36px">
+          <div><i style="height:62px"></i>пн</div><div><i style="height:40px"></i>вт</div><div><i style="height:3px;background:var(--sage)"></i>ср</div>
+          <div><i style="height:48px"></i>чт</div><div><i style="height:74px"></i>пт</div><div><i style="height:56px"></i>сб</div><div><i style="height:22px"></i>вс</div>
+        </div>
+        <div class="note" style="margin-top:14px">Самый тихий день — среда: ни одной траты.</div>
+        <div style="margin-top:auto;padding:24px 0 34px;display:flex;gap:10px">
+          <div class="btn s" style="flex:1"><svg><use href="#i-share"/></svg>Без сумм</div>
+          <div class="btn p" style="flex:1">Дальше</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>История недели</b>Пять карточек: неделя, самый тихий день, что отложено, кто вернул долг, что впереди. Единственное место с «живым серебром» на фоне. Делиться можно без сумм.</figcaption></figure>
+  </div>
+</section>
+
+<script>
+// Status bar and the bottom menu are the same on every screen, so they are filled in here.
+document.querySelectorAll('[data-sb]').forEach(function (el) {
+  el.className = 'sb';
+  el.innerHTML = '<span>9:41</span><i><u></u><b></b></i>';
+});
+var TABS = [['today', 'Сегодня', 'i-home'], ['ops', 'Операции', 'i-list'], ['people', 'Люди', 'i-people'], ['sum', 'Итоги', 'i-pie']];
+document.querySelectorAll('[data-dock]').forEach(function (el) {
+  var active = el.dataset.dock;
+  el.className = 'dock';
+  el.innerHTML =
+    (el.hasAttribute('data-ask') ? '<div class="ask"><svg><use href="#i-spark"/></svg>Хватит ли на…</div>' : '') +
+    '<div class="bar"><div class="tabs">' +
+    TABS.map(function (t) {
+      return '<div class="tab' + (t[0] === active ? ' on' : '') + '"><svg><use href="#' + t[2] + '"/></svg>' + t[1] + '</div>';
+    }).join('') +
+    '</div><div class="plus"><svg><use href="#i-plus"/></svg></div></div><div class="homeind"></div>';
+});
+
+// The path to income: 16 days, a usual pace per day, and steps down on payment days.
+var PAYS = { 7: [14000, 'Аренда'], 9: [400, ''], 11: [3000, 'Кредит'] };
+function series(start, pace) {
+  var v = start, out = [[0, v]];
+  for (var d = 1; d <= 16; d++) {
+    v -= pace; out.push([d, v]);
+    if (PAYS[d]) { v -= PAYS[d][0]; out.push([d, v]); }
+  }
+  return out;
+}
+var chartN = 0;
+document.querySelectorAll('[data-path]').forEach(function (svg) {
+  var kind = svg.dataset.path, vb = svg.viewBox.baseVal, W = vb.width, H = vb.height;
+  var big = kind === 'big', buy = kind === 'buy', top = big ? 30 : 12, bottom = 24, max = 36000, id = 'gp' + (chartN++);
+  var x = function (d) { return 8 + d / 16 * (W - 16); };
+  var y = function (v) { return top + (1 - v / max) * (H - top - bottom); };
+  var toD = function (p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1); }).join(' '); };
+  var main = buy ? series(27400, 625) : series(33400, 700), end = main[main.length - 1][1];
+  var s = '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/>' +
+    '<stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>';
+  s += '<line x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="#2C2F34"/>';
+  if (buy) s += '<path d="' + toD(series(33400, 700)) + '" fill="none" stroke="#9EA3AB" stroke-width="1.5" stroke-dasharray="3 4"/>';
+  s += '<path d="' + toD(main) + ' L' + x(16) + ' ' + y(0) + ' L' + x(0) + ' ' + y(0) + ' Z" fill="url(#' + id + ')"/>';
+  s += '<path d="' + toD(main) + '" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  s += '<line x1="' + x(16) + '" x2="' + x(16) + '" y1="' + (y(end) - 6) + '" y2="' + (top - 4) + '" stroke="#8CC7A1" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>';
+  Object.keys(PAYS).forEach(function (d) {
+    var after = main.filter(function (q) { return q[0] === +d; }).pop()[1];
+    s += '<circle cx="' + x(+d) + '" cy="' + y(after) + '" r="3.5" fill="#121417" stroke="#BFC3C9" stroke-width="1.5"/>';
+    if (big && PAYS[d][1]) s += '<text x="' + (x(+d) + 8) + '" y="' + (y(after + PAYS[d][0] / 2) + 4) + '">' + PAYS[d][1] + '</text>';
+  });
+  s += '<circle cx="' + x(0) + '" cy="' + y(main[0][1]) + '" r="4.5" fill="#8CC7A1"/>';
+  s += '<circle cx="' + x(16) + '" cy="' + y(end) + '" r="3.5" fill="#fff"/>';
+  if (big) {
+    s += '<text x="' + (x(0) + 10) + '" y="' + (y(main[0][1]) - 8) + '">33 400 ₴ на картах</text>';
+    s += '<text x="' + (x(16) - 8) + '" y="' + (top + 4) + '" text-anchor="end" style="fill:#8CC7A1">+48 000 ₴</text>';
+  }
+  s += '<text x="' + x(0) + '" y="' + (H - 4) + '">сегодня</text>';
+  s += '<text x="' + x(7) + '" y="' + (H - 4) + '" text-anchor="middle">1 янв</text>';
+  s += '<text x="' + x(16) + '" y="' + (H - 4) + '" text-anchor="end">10 янв · доход</text>';
+  svg.innerHTML = s;
+});
+
+// "#s2" in the address shows that section alone, for taking one picture per section.
+if (location.hash) {
+  var only = document.querySelector(location.hash);
+  if (only) { document.body.classList.add('only'); only.classList.add('show'); }
+}
+</script>
+</body>
+</html>
