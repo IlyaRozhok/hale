@@ -494,9 +494,22 @@ describe("Insights", () => {
       expect(screen.getAllByTestId("row-chevron")).toHaveLength(5);
       await fireEvent.press(screen.getByRole("button", { name: "АТБ, 2 раза: 4\u00A0215\u00A0₴" }));
       expect(onOpenPlace).toHaveBeenCalledTimes(1);
-      expect(onOpenPlace).toHaveBeenLastCalledWith(places[1]!.key, "АТБ");
+      expect(onOpenPlace).toHaveBeenLastCalledWith(places[1]!.key, "АТБ", "2026-11-01", "2026-11-16");
       await fireEvent.press(screen.getByRole("button", { name: "Сушия, новое, 21 раз: 1\u00A0380\u00A0₴" }));
-      expect(onOpenPlace).toHaveBeenLastCalledWith(places[4]!.key, "Сушия");
+      expect(onOpenPlace).toHaveBeenLastCalledWith(places[4]!.key, "Сушия", "2026-11-01", "2026-11-16");
+    });
+
+    it("a place of a past month leads to its operations over that whole month (ЯВ23а)", async () => {
+      const onOpenPlace = jest.fn();
+      const past = [{ ...places[1]!, spent: 512_300, visits: 3 }];
+      const insights = jest.fn(async (month?: string) => (month === "2026-10" ? { ...october(), places: past } : insightsFixture({ places })));
+      await renderWith(<Insights now={now} onOpenPlace={onOpenPlace} />, fakeApi({ insights }), knowing());
+      await screen.findByText("18\u00A0220\u00A0₴");
+      await fireEvent.press(tab("Места"));
+      await fireEvent.press(screen.getByRole("button", { name: "Предыдущий месяц" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "АТБ, 3 раза: 5\u00A0123\u00A0₴" }));
+      expect(onOpenPlace).toHaveBeenCalledTimes(1);
+      expect(onOpenPlace).toHaveBeenCalledWith(places[1]!.key, "АТБ", "2026-10-01", "2026-10-31");
     });
 
     it("a solid card, not glass", async () => {
