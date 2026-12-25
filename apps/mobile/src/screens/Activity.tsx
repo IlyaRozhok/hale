@@ -54,8 +54,9 @@ const isTransferToSomeone = (t: TransactionDto) => t.amount < 0 && (t.recipientL
  * `category` with `from`..`to` for that category's spending over those days («Итоги», task В2); with `observation`
  * they came from the observation's line in «Итоги» (tasks В7, Н1д), which is said again above the list; `want` with
  * `from`..`to` for the purchases of «желаемое» over those days (the row «Желаемое» of «Итоги», task В6); `other` with
- * `from`..`to` for the payments outside the limit over those days, `place` (with its name, `placeName`) for every
- * operation of one place (the row «Платежи, налоги и платежи по долгам» and a subscription of «Итоги», task Я8); `all` for every
+ * `from`..`to` for the payments outside the limit over those days (the row «Платежи, налоги и платежи по долгам» of
+ * «Итоги», task Я8); `place` (with its name, `placeName`) for the operations of one place: with `from`..`to` over those
+ * days (a row of «Места», task ЯВ23а), without them for all time (a subscription, task Я8); `all` for every
  * operation, with nothing left of last time (a question the app cannot ask names neither a row nor a day, task ЯВ6).
  * `at` differs on every arrival, so the same one twice in a row is applied twice.
  */
@@ -155,7 +156,7 @@ export function Activity({ now = () => new Date(), route }: Props) {
         : params?.other === true && params.from && params.to
           ? { ...nothingElse, other: true, period: { from: params.from, to: params.to } }
           : params?.place
-            ? { ...nothingElse, place: { key: params.place, name: params.placeName ?? "" }, period: null }
+            ? { ...nothingElse, place: { key: params.place, name: params.placeName ?? "" }, period: params.from && params.to ? { from: params.from, to: params.to } : null }
             : null;
   // Arriving from a question the app cannot ask (ЯВ6): the row may be of any kind, so «Все» and nothing chosen.
   const everything = target === null && params?.all === true;

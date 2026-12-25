@@ -807,6 +807,29 @@ describe("Activity filters", () => {
       expect(screen.queryByText(/Apple/)).toBeNull();
     });
 
+    it("shows a place of «Места» over the month's days, and a subscription's place after it for all time (ЯВ23а)", async () => {
+      const transactions = newPage({ total: -129700, count: 3 }, ["other", "place"]);
+      await renderWith(<Arriving />, fakeApi({ transactions }));
+      await screen.findByRole("button", { name: "Фильтры" });
+      await arrive({ place: "00000000000000b2", placeName: "Apple", from: "2026-10-01", to: "2026-10-31" });
+      await waitFor(() => expect(transactions).toHaveBeenLastCalledWith({ ...apple, from: "2026-10-01", to: "2026-10-31" }));
+      expect(await screen.findByRole("button", { name: "Фильтры: 2" })).toBeTruthy();
+      expect(await screen.findByText("Apple · 1–31 окт: −1\u00A0297\u00A0₴ · 3 операции")).toBeTruthy();
+
+      await arrive({ place: "00000000000000b2", placeName: "Apple" });
+      await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(apple));
+      expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
+    });
+
+    it("a place with only one of the two dates is shown for all time (ЯВ23а)", async () => {
+      const transactions = newPage({ total: -129700, count: 3 }, ["other", "place"]);
+      await renderWith(<Arriving />, fakeApi({ transactions }));
+      await screen.findByRole("button", { name: "Фильтры" });
+      await arrive({ place: "00000000000000b2", placeName: "Apple", from: "2026-10-01" });
+      await waitFor(() => expect(transactions).toHaveBeenLastCalledWith(apple));
+      expect(await screen.findByRole("button", { name: "Фильтры: 1" })).toBeTruthy();
+    });
+
     it("a day of the calendar arriving later takes the place off", async () => {
       const transactions = newPage({ total: -129700, count: 3 }, ["other", "place"]);
       await renderWith(<Arriving />, fakeApi({ transactions }));

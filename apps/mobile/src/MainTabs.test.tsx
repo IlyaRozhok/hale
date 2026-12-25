@@ -24,10 +24,12 @@ jest.mock("./screens/Today", () => {
 });
 jest.mock("./screens/Activity", () => {
   const { Text } = jest.requireActual("react-native");
-  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string; from?: string; to?: string; observation?: boolean; all?: boolean; at?: number } } }) => {
+  return { Activity: ({ route }: { route?: { params?: { day?: string; category?: string; place?: string; placeName?: string; from?: string; to?: string; observation?: boolean; all?: boolean; at?: number } } }) => {
       const p = route?.params;
       // From the observation: its days and that it came from there, as «Операции» need them for the card (В7).
       const seen = p?.observation ? ` ${p.from}..${p.to} наблюдение ${typeof p.at}` : "";
+      // One place of «Итоги»: its days, or all time (Я8, ЯВ23а).
+      if (p?.place) return <Text>{`экран Операции место ${p.place} ${p.placeName} ${p.from && p.to ? `${p.from}..${p.to}` : "за всё время"} ${typeof p.at}`}</Text>;
       return <Text>{`экран Операции ${p?.day ?? p?.category ?? (p?.all ? `все ${typeof p.at}` : "")}${seen}`}</Text>;
     },
   };
@@ -44,11 +46,13 @@ jest.mock("./screens/Insights", () => {
     Insights: ({
       onOpenCategory,
       onOpenObservation,
+      onOpenPlace,
       focused,
       runningAt,
     }: {
       onOpenCategory: (category: string, from: string, to: string) => void;
       onOpenObservation?: (category: string, from: string, to: string) => void;
+      onOpenPlace?: (key: string, name: string, from?: string, to?: string) => void;
       focused?: boolean;
       runningAt?: number;
     }) => (
@@ -57,6 +61,8 @@ jest.mock("./screens/Insights", () => {
           <Text>экран Итоги</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="наблюдение" onPress={() => onOpenObservation?.("groceries", "2026-11-14", "2026-11-20")} />
+        <Pressable accessibilityRole="button" accessibilityLabel="место" onPress={() => onOpenPlace?.("b2", "АТБ", "2026-10-01", "2026-10-31")} />
+        <Pressable accessibilityRole="button" accessibilityLabel="подписка" onPress={() => onOpenPlace?.("a1", "Netflix")} />
         <Text>{focused ? "Итоги на экране" : "Итоги не на экране"}</Text>
         <Text>{`Итоги: текущий месяц ${runningAt ?? "не просили"}`}</Text>
       </>
@@ -166,6 +172,18 @@ describe("MainTabs: the native tab bar", () => {
     expect(screen.getByText("экран План")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Трата" }));
     expect(await screen.findByLabelText("Сумма")).toBeTruthy();
+  });
+
+  it("a place of «Итоги» opens «Операции» over its month, a subscription for all time (ЯВ23а)", async () => {
+    await renderWith(<MainTabs />, cash());
+    await fireEvent.press(tab("Итоги"));
+    await fireEvent.press(await screen.findByRole("button", { name: "место" }));
+    expect(await screen.findByText("экран Операции место b2 АТБ 2026-10-01..2026-10-31 number")).toBeTruthy();
+    expect(tab("Операции").props.accessibilityState.selected).toBe(true);
+    // Nothing of the month is left for the subscription opened next.
+    await fireEvent.press(tab("Итоги"));
+    await fireEvent.press(await screen.findByRole("button", { name: "подписка" }));
+    expect(await screen.findByText("экран Операции место a1 Netflix за всё время number")).toBeTruthy();
   });
 
   it("jumps to «Операции» with the day from «Сегодня» and the category from «Итоги»", async () => {

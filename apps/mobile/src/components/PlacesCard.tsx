@@ -15,21 +15,21 @@ export const visitsText = (n: number): string => `${n} ${["раз", "раза", 
 /**
  * «Места» on «Итоги» (task В3; the screen's variant А shows them under the switch): the month's largest places by
  * sum, as the server sends them, up to five. With `onOpenPlace` (only once the server takes that filter) a row leads
- * to its place's operations, as a subscription's does (task ЯВ23); without it the rows are plain text with no chevron.
- * Nothing is drawn when there are no places.
+ * to its place's operations (task ЯВ23) over the days `from`..`to` its sum is for (task ЯВ23а); without it the rows
+ * are plain text with no chevron. Nothing is drawn when there are no places.
  */
-export function PlacesCard({ places, onOpenPlace }: { places: Place[] | undefined; onOpenPlace?: OpenPlace }) {
+export function PlacesCard({ places, from, to, onOpenPlace }: { places: Place[] | undefined; from: string; to: string; onOpenPlace?: OpenPlace }) {
   if (!places || places.length === 0) return null;
   return (
     <InsetList testID="places-card">
       {places.map((p, i) => (
-        <PlaceRow key={p.key} p={p} first={i === 0} onOpenPlace={onOpenPlace} />
+        <PlaceRow key={p.key} p={p} first={i === 0} onOpen={onOpenPlace && (() => onOpenPlace(p.key, p.name, from, to))} />
       ))}
     </InsetList>
   );
 }
 
-function PlaceRow({ p, first, onOpenPlace }: { p: Place; first: boolean; onOpenPlace?: OpenPlace }) {
+function PlaceRow({ p, first, onOpen }: { p: Place; first: boolean; onOpen?: () => void }) {
   const visits = visitsText(p.visits);
   const amount = formatMoney(p.spent);
   return (
@@ -49,7 +49,7 @@ function PlaceRow({ p, first, onOpenPlace }: { p: Place; first: boolean; onOpenP
       amount={amount}
       accessibilityLabel={`${p.name}${p.isNew ? ", новое" : ""}, ${visits}: ${amount}`}
       first={first}
-      onPress={onOpenPlace && (() => onOpenPlace(p.key, p.name))}
+      onPress={onOpen}
     />
   );
 }

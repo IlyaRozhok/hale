@@ -11,8 +11,11 @@ const { color, radius, space, touchMin, type } = tokens;
 export type Subscriptions = NonNullable<InsightsMonthDto["subscriptions"]>;
 type Item = Subscriptions["items"][number];
 
-/** Leads to every operation of a subscription's place (task Я8): its counterparty key and its name. */
-export type OpenPlace = (key: string, name: string) => void;
+/**
+ * Leads to the operations of a place: its counterparty key and its name. A subscription gives no days, so every
+ * operation of its place is shown (task Я8); «Места» give the days of the month on the screen (task ЯВ23а).
+ */
+export type OpenPlace = (key: string, name: string, from?: string, to?: string) => void;
 
 /** «Не подписка» (task ЯМ6): the place, by its key, is not a subscription. */
 export type NotSubscription = (key: string) => void;

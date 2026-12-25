@@ -45,7 +45,8 @@ type InsightsRoute = RouteProp<{ Insights: { runningAt?: number } | undefined },
 function InsightsTab({ navigation, route }: { navigation: NavigationProp<ParamListBase>; route: InsightsRoute }) {
   // A category's spending over the shown days of its month, as the filters of «Операции» put it.
   // «Желаемое» (В6): the purchases of «желаемое» over the same days. «Платежи вне лимита» (Я8): those payments over
-  // the same days; a subscription (Я8): every operation of its place, named as «Итоги» name it.
+  // the same days; a place (ЯВ23а): its operations over the same days; a subscription (Я8): every operation of its
+  // place. Both are named as «Итоги» name them.
   // Every tab is mounted at launch, so «Итоги» are told when they are the tab on the screen: only then is today's
   // observation shown to anyone (Н1д).
   const focused = useIsFocused();
@@ -59,7 +60,7 @@ function InsightsTab({ navigation, route }: { navigation: NavigationProp<ParamLi
       onOpenCategory={(category, from, to) => navigation.navigate("Activity", { category, from, to, at: Date.now() })}
       onOpenWanted={(from, to) => navigation.navigate("Activity", { want: true, from, to, at: Date.now() })}
       onOpenOther={(from, to) => navigation.navigate("Activity", { other: true, from, to, at: Date.now() })}
-      onOpenPlace={(place, placeName) => navigation.navigate("Activity", { place, placeName, at: Date.now() })}
+      onOpenPlace={(place, placeName, from, to) => navigation.navigate("Activity", { place, placeName, from, to, at: Date.now() })}
     />
   );
 }

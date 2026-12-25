@@ -91,7 +91,7 @@ type Props = {
   onOpenWanted?: (from: string, to: string) => void;
   /** Leads to the payments outside the limit over the same days (task Я8). */
   onOpenOther?: (from: string, to: string) => void;
-  /** Leads to every operation of a subscription's place (task Я8). */
+  /** Leads to every operation of a subscription's place (task Я8), or to a place's over the same days (task ЯВ23а). */
   onOpenPlace?: OpenPlace;
   /** Leads to the operations of the category and days of today's observation, as arrived from it (tasks В7, Н1д). */
   onOpenObservation?: (category: string, from: string, to: string) => void;
@@ -438,7 +438,7 @@ function Month({ data, past, list, tab, onTab, onOpenCategory, onOpenWanted, onO
         <Text style={styles.note}>{comparison(data)}</Text>
       </View>
       {options.length > 1 && <Segmented testID="insights-switch" options={options} value={shown} onChange={onTab} />}
-      {shown === "places" && <PlacesCard places={places ?? undefined} onOpenPlace={onOpenPlace} />}
+      {shown === "places" && <PlacesCard places={places ?? undefined} from={from} to={data.through} onOpenPlace={onOpenPlace} />}
       {shown === "subscriptions" && subscriptions && (
         <View style={styles.stack}>
           <Text style={styles.summary}>{subscriptionsSummary(data.subscriptions!)}</Text>
