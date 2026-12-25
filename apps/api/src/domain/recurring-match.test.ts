@@ -17,6 +17,7 @@ import {
   matchTaxShare,
   firstOfSeries,
   leftOfSeries,
+  settledMonths,
   monthlyEvents,
   monthlyDueDates,
   paidQuestions,
@@ -750,6 +751,19 @@ describe("leftOfSeries (ЯВ22)", () => {
   });
   it("with nothing unpaid there is no row to take it", () => {
     expect(left([])).toEqual({ target: null, drop: [] });
+  });
+});
+
+describe("settledMonths (ЯВ22а)", () => {
+  it("each unpaid payment remembers the others and the deleted months, not itself, each date once", () => {
+    const left = [{ id: 1, due_on: "2026-10-28" }, { id: 2, due_on: "2026-11-25" }, { id: 3, due_on: "2026-12-28" }];
+    expect(settledMonths([1, 2], left, ["2027-01-28", "2026-12-28"])).toEqual([
+      { payment_id: 1, due_on: "2026-11-25" }, { payment_id: 1, due_on: "2026-12-28" }, { payment_id: 1, due_on: "2027-01-28" },
+      { payment_id: 2, due_on: "2026-10-28" }, { payment_id: 2, due_on: "2026-12-28" }, { payment_id: 2, due_on: "2027-01-28" },
+    ]);
+  });
+  it("a payment left alone, with nothing deleted, remembers nothing", () => {
+    expect(settledMonths([1], [{ id: 1, due_on: "2026-11-25" }], [])).toEqual([]);
   });
 });
 

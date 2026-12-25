@@ -843,6 +843,120 @@ describe("editing the plan from the phone", () => {
       expect(await dues()).toEqual(["2026-11-25"]);
     });
 
+    describe("there and back, a month already settled is not made again (ЯВ22а)", () => {
+      /** To one-off and back with the same form; what the way back gives. */
+      const thereAndBack = async (s: number, over: { form?: object; monthly?: object } = {}) => {
+        const p = (await toOneOff(s, over.form).expect(201)).body.id as number;
+        return (await toMonthly(p, over.monthly).expect(201)).body.id as number;
+      };
+      const unpaid = async () => (await rows("paid_at IS NULL")).map((r: { due_on: string }) => r.due_on);
+      const remembered = () => ds.query(`SELECT payment_id, due_on::text AS due_on FROM payment_settled_months ORDER BY 1, 2`);
+      const setAside = async () => (await api.get("/today").expect(200)).body.state.parts.obligationsDue as number;
+      const generated = (day?: string) => app.get(PlanService).generateRecurring(day);
+
+      it("a next month paid ahead does not come back unpaid; the month after it still comes", async () => {
+        const s = await series();
+        await pay("2026-12-28");
+        const back = await thereAndBack(s);
+        expect(await unpaid()).toEqual(["2026-11-25"]);
+        expect(await generated()).toBe(0);
+        expect(await generated("2026-12-16")).toBe(1);
+        expect((await rows("paid_at IS NULL")).at(-1)).toMatchObject({ due_on: "2027-01-25", recurring_id: back });
+        expect(await dues()).toEqual(["2026-11-25", "2026-12-28", "2027-01-25"]);
+      });
+
+      it("the money set aside does not grow by a next month paid ahead", async () => {
+        await account("black");
+        const s = await series({ day_of_month: 10 });
+        await pay("2026-12-10");
+        const p = (await toOneOff(s).expect(201)).body.id as number;
+        expect(await setAside()).toBe(120_000);
+        await toMonthly(p, { day_of_month: 10 }).expect(201);
+        expect(await setAside()).toBe(120_000);
+        expect(await unpaid()).toEqual(["2026-11-10"]);
+      });
+
+      it("a deleted next month does not come back; the month after it still comes", async () => {
+        const s = await series();
+        await api.del(`/plan/payments/${await at("2026-12-28")}`).expect(200);
+        await thereAndBack(s);
+        expect(await dues()).toEqual(["2026-11-25"]);
+        await generated("2026-12-16");
+        expect(await dues()).toEqual(["2026-11-25", "2027-01-25"]);
+      });
+
+      it("an unpaid next month still comes back", async () => {
+        await thereAndBack(await series());
+        expect(await unpaid()).toEqual(["2026-11-25", "2026-12-25"]);
+      });
+
+      it("another day of the month on the way back changes nothing", async () => {
+        const s = await series();
+        await pay("2026-12-28");
+        await thereAndBack(s, { monthly: { day_of_month: 5 } });
+        expect(await generated()).toBe(0);
+        expect(await unpaid()).toEqual(["2026-11-05"]);
+      });
+
+      it("holds however many times it is switched, and the memory passes to the series each time", async () => {
+        const s = await series();
+        await pay("2026-12-28");
+        const p = (await toOneOff(s).expect(201)).body.id as number;
+        expect(await remembered()).toEqual([{ payment_id: p, due_on: "2026-12-28" }]);
+        const second = (await toMonthly(p).expect(201)).body.id as number;
+        expect(await remembered()).toEqual([]);
+        await thereAndBack(await thereAndBack(second));
+        expect(await unpaid()).toEqual(["2026-11-25"]);
+        expect(await remembered()).toEqual([]);
+      });
+
+      it("an overdue payment made monthly does not repeat the nearest one it was left beside", async () => {
+        const s = await series();
+        const old = await overdue(s, "2026-10-28");
+        const near = (await toOneOff(s).expect(201)).body.id as number;
+        // Each remembers the other by its date in the series, not by the form's: that is the month it settled.
+        expect(await remembered()).toEqual([{ payment_id: near, due_on: "2026-10-28" }, { payment_id: old, due_on: "2026-11-28" }]);
+        await toMonthly(old, { day_of_month: 28 }).expect(201);
+        expect(await unpaid()).toEqual(["2026-10-28", "2026-11-25", "2026-12-28"]);
+      });
+
+      it("the nearest one put off into the next month does not settle that month for the overdue one", async () => {
+        const s = await series();
+        const old = await overdue(s, "2026-10-28");
+        await toOneOff(s, { due_on: "2026-12-01" }).expect(201);
+        await toMonthly(old, { day_of_month: 5 }).expect(201);
+        expect(await unpaid()).toEqual(["2026-10-05", "2026-12-01", "2026-12-05"]);
+      });
+
+      it("nor when it is paid there first: the money of that month is still set aside", async () => {
+        await account("black");
+        const s = await series();
+        const old = await overdue(s, "2026-10-28");
+        await toOneOff(s, { due_on: "2026-12-01" }).expect(201);
+        app.get(Clock).fixed = new Date("2026-12-02T10:00:00Z");
+        await pay("2026-12-01");
+        await toMonthly(old, { day_of_month: 28 }).expect(201);
+        expect(await setAside()).toBe(240_000);
+        expect(await unpaid()).toEqual(["2026-10-28", "2026-12-28", "2027-01-28"]);
+      });
+
+      it("a payment made from the form remembers the paid months too", async () => {
+        const s = await series();
+        await pay("2026-11-28");
+        await pay("2026-12-28");
+        await thereAndBack(s, { form: { due_on: "2026-11-30" }, monthly: { day_of_month: 30 } });
+        expect(await unpaid()).toEqual(["2026-11-30"]);
+      });
+
+      it("the memory goes with its payment", async () => {
+        const s = await series();
+        await pay("2026-12-28");
+        const p = (await toOneOff(s).expect(201)).body.id as number;
+        await api.del(`/plan/payments/${p}`).expect(200);
+        expect(await remembered()).toEqual([]);
+      });
+    });
+
     it("the lists name what can be turned: an unpaid one-off obligation and a monthly one", async () => {
       const open = await oneOff();
       const paid = await oneOff();
