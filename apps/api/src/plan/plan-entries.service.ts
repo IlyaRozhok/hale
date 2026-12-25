@@ -123,6 +123,7 @@ export class PlanEntriesService {
       );
       const { target, drop } = leftOfSeries(unpaid, kyivDate(this.clock.now()));
       await m.query(`DELETE FROM scheduled_payments WHERE id = ANY($1::int[])`, [drop]);
+      // By their dates in the series: put off by the form, the nearest still settles the month it was due in.
       const left: { id: number; due_on: string }[] = await m.query(
         `SELECT id, due_on::text AS due_on FROM scheduled_payments WHERE recurring_id=$1`,
         [id],
@@ -136,7 +137,7 @@ export class PlanEntriesService {
       else await repo.update(taken, form);
       const settled = settledMonths(
         [...new Set([...unpaid.map((r) => r.id).filter((r) => !drop.includes(r)), taken])],
-        [...left.filter((r) => r.id !== taken), { id: taken, due_on: form.due_on }],
+        left,
         skips.map((s) => s.due_on),
       );
       await m.query(

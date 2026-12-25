@@ -517,7 +517,7 @@ export function leftOfSeries(unpaid: readonly { id: number; due_on: string }[], 
 
 /**
  * Task ЯВ22а: what each unpaid payment left by a series remembers, so that made monthly again it does not repeat a month
- * already settled: the dates of the `others` left (paid or not) and the months deleted from the series (`skips`).
+ * already settled: the dates the `others` left (paid or not) had in the series, and the months deleted from the series (`skips`).
  */
 export function settledMonths(
   unpaid: readonly number[],
