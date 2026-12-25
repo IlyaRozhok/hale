@@ -516,6 +516,20 @@ export function leftOfSeries(unpaid: readonly { id: number; due_on: string }[], 
 }
 
 /**
+ * Task ЯВ22а: what each unpaid payment left by a series remembers, so that made monthly again it does not repeat a month
+ * already settled: the dates of the `others` left (paid or not) and the months deleted from the series (`skips`).
+ */
+export function settledMonths(
+  unpaid: readonly number[],
+  others: readonly { id: number; due_on: string }[],
+  skips: readonly string[],
+): { payment_id: number; due_on: string }[] {
+  return unpaid.flatMap((id) =>
+    [...new Set([...others.filter((r) => r.id !== id).map((r) => r.due_on), ...skips])].sort().map((due_on) => ({ payment_id: id, due_on })),
+  );
+}
+
+/**
  * Task ЯВ22: a one-off payment made the first of a monthly series. It moves to the chosen day within its own month;
  * the series starts there, or today when that day is past, so that nothing else already past is generated (Б29).
  */

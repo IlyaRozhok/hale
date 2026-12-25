@@ -4,7 +4,7 @@ import { DataSource } from "typeorm";
 import { ExpectedIncome, RecurringPayment, ScheduledPayment } from "../db/entities";
 import type { IncomeRow } from "../domain/incomes";
 import { kyivDate } from "../domain/money";
-import { firstOfSeries, leftOfSeries, windowEndDate } from "../domain/recurring-match";
+import { firstOfSeries, leftOfSeries, settledMonths, windowEndDate } from "../domain/recurring-match";
 import { Clock } from "../time/clock";
 import { LimitService } from "../today/limit.service";
 import { PlanService } from "./plan.service";
@@ -108,7 +108,8 @@ export class PlanEntriesService {
   /**
    * A monthly payment made one-off (ЯВ22). The unpaid row leftOfSeries names takes the form's values, keeping its id
    * and the operations linked to it; overdue ones stay as they are, later ones go. With nothing unpaid a payment is
-   * made from the form. The series goes, as when it is deleted; what was paid stays.
+   * made from the form. The series goes, as when it is deleted; what was paid stays. Each unpaid payment left remembers
+   * the months the series had settled (settledMonths, ЯВ22а); the later ones that go are not settled.
    */
   async makeOneOff(id: number, form: MakeOneOffInput): Promise<ScheduledPayment> {
     const row = await this.ds.transaction(async (m) => {
@@ -122,12 +123,27 @@ export class PlanEntriesService {
       );
       const { target, drop } = leftOfSeries(unpaid, kyivDate(this.clock.now()));
       await m.query(`DELETE FROM scheduled_payments WHERE id = ANY($1::int[])`, [drop]);
+      const left: { id: number; due_on: string }[] = await m.query(
+        `SELECT id, due_on::text AS due_on FROM scheduled_payments WHERE recurring_id=$1`,
+        [id],
+      );
+      const skips: { due_on: string }[] = await m.query(`SELECT due_on::text AS due_on FROM recurring_skips WHERE recurring_id=$1`, [id]);
       // The rows left lose the series by its foreign key (ON DELETE SET NULL).
       await m.getRepository(RecurringPayment).delete(id);
       const repo = m.getRepository(ScheduledPayment);
-      if (target === null) return repo.save(repo.create({ kind: series.kind, match_hint: series.match_hint, ...form }));
-      await repo.update(target, form);
-      return repo.findOneByOrFail({ id: target });
+      let taken = target;
+      if (taken === null) taken = (await repo.save(repo.create({ kind: series.kind, match_hint: series.match_hint, ...form }))).id;
+      else await repo.update(taken, form);
+      const settled = settledMonths(
+        [...new Set([...unpaid.map((r) => r.id).filter((r) => !drop.includes(r)), taken])],
+        [...left.filter((r) => r.id !== taken), { id: taken, due_on: form.due_on }],
+        skips.map((s) => s.due_on),
+      );
+      await m.query(
+        `INSERT INTO payment_settled_months (payment_id, due_on) SELECT * FROM unnest($1::int[], $2::date[])`,
+        [settled.map((s) => s.payment_id), settled.map((s) => s.due_on)],
+      );
+      return repo.findOneByOrFail({ id: taken });
     });
     await this.freshLimit();
     return row;
@@ -135,7 +151,8 @@ export class PlanEntriesService {
 
   /**
    * A one-off payment made monthly (ЯВ22): the same row, with the operations linked to it, becomes the first of a new
-   * series (firstOfSeries), and the usual generation adds the months after it.
+   * series (firstOfSeries), and the usual generation adds the months after it, except those a former series had
+   * settled: the payment's memory of them (makeOneOff) becomes the new series' skips (ЯВ22а).
    */
   async makeMonthly(id: number, form: MakeMonthlyInput): Promise<RecurringPayment> {
     const row = await this.ds.transaction(async (m) => {
@@ -149,6 +166,8 @@ export class PlanEntriesService {
       const repo = m.getRepository(RecurringPayment);
       const series = await repo.save(repo.create({ ...form, kind: p.kind, match_hint: p.match_hint, starts_on }));
       await payments.update(id, { name: form.name, amount: form.amount, currency: form.currency, due_on, recurring_id: series.id });
+      await m.query(`INSERT INTO recurring_skips (recurring_id, due_on) SELECT $2::int, due_on FROM payment_settled_months WHERE payment_id=$1`, [id, series.id]);
+      await m.query(`DELETE FROM payment_settled_months WHERE payment_id=$1`, [id]);
       return series;
     });
     await this.generated();

@@ -26,6 +26,7 @@ import { CapitalRestored1797292800000 } from "../src/db/migrations/0044-capital-
 import { TransferExchanges1797379200000 } from "../src/db/migrations/0045-transfer-exchanges";
 import { ExchangeAlreadyCounted1797465600000 } from "../src/db/migrations/0046-exchange-already-counted";
 import { IncomeAddedAt1797552000000 } from "../src/db/migrations/0047-income-added-at";
+import { PaymentSettledMonths1797638400000 } from "../src/db/migrations/0048-payment-settled-months";
 import { CLASSIFIER_VERSION } from "../src/domain/classify";
 import { JobRunner } from "../src/mono/jobs/job-runner";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
@@ -44,7 +45,7 @@ const TABLES = [
   "daily_snapshots", "fx_rates",
       "goals", "jobs", "devices", "notifications_log", "loan_repayments", "payment_links", "cash_cards", "payment_dismissals", "cash_answers",
   "ledger_checks", "cash_exchanges", "recurring_skips", "categories", "observations_shown", "observation_dismissals",
-  "not_subscriptions", "capital_snapshots", "transfer_exchanges",
+  "not_subscriptions", "capital_snapshots", "transfer_exchanges", "payment_settled_months",
 ];
 
 async function listTables(url: string): Promise<string[]> {
@@ -59,9 +60,9 @@ async function listTables(url: string): Promise<string[]> {
 
 /**
  * Tables of migrations later than the one a test is about: it runs them all, and they are not its subject.
- * Every new table has to be added here too (with TABLES above), or the tests of 0043 and 0044 fail on it.
+ * Every new table has to be added here too (with TABLES above), or the tests of 0043 to 0047 fail on it.
  */
-const LATER_TABLES = ["transfer_exchanges"];
+const LATER_TABLES = ["transfer_exchanges", "payment_settled_months"];
 const withoutLater = (tables: string[]): string[] => tables.filter((t) => !LATER_TABLES.includes(t));
 
 /**
@@ -962,7 +963,7 @@ describe("migrations", () => {
     const ds = createDataSource(url);
     await ds.initialize();
     await ds.runMigrations();
-    expect(await listTables(url)).toEqual([...tables, "transfer_exchanges"].sort());
+    expect(await listTables(url)).toEqual([...tables, ...LATER_TABLES].sort());
     expect(await ds.query(`SELECT * FROM transfer_exchanges`)).toEqual([]);
     expect(withoutLaterColumns(await dump(ds))).toEqual(withoutLaterColumns(was));
 
@@ -1056,7 +1057,7 @@ describe("migrations", () => {
     const ds = createDataSource(url);
     await ds.initialize();
     await ds.runMigrations();
-    expect(await listTables(url)).toEqual(tables);
+    expect(withoutLater(await listTables(url))).toEqual(withoutLater(tables));
     // Every column a row had is as it was; the new one says «the exchange raised its target», which is what happened.
     const now = await dump(ds);
     expect(now.transfer_exchanges!.map((r) => JSON.parse(r))).toEqual(was.transfer_exchanges!.map((r) => ({ ...JSON.parse(r), already_counted: false })));
@@ -1112,7 +1113,7 @@ describe("migrations", () => {
     const now = await owner.dump(owner.ds);
     expect(settingsRow(now.settings!).income_added_at).not.toBeNull();
     expect(withoutLaterColumns(now)).toEqual(withoutLaterColumns(owner.was));
-    expect(await listTables(owner.url)).toEqual(owner.tables);
+    expect(withoutLater(await listTables(owner.url))).toEqual(withoutLater(owner.tables));
     // Down: the column goes; every row is as it was.
     for (let i = migrations.indexOf(IncomeAddedAt1797552000000); i < migrations.length; i++) await owner.ds.undoLastMigration();
     expect(await owner.ds.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'settings' AND column_name = 'income_added_at'`)).toEqual([]);
@@ -1123,5 +1124,52 @@ describe("migrations", () => {
     const empty = await at(async () => {});
     expect(settingsRow((await empty.dump(empty.ds)).settings!).income_added_at).toBeNull();
     await empty.ds.destroy();
+  });
+
+  it("0048 adds an empty table for the months settled before a switch and changes no existing row (ЯВ22а)", async () => {
+    const url = await createTestDatabase();
+    const before = new DataSource({ type: "postgres", url, migrations: migrations.slice(0, migrations.indexOf(PaymentSettledMonths1797638400000)) });
+    await before.initialize();
+    await before.runMigrations();
+    await fillOwnerAccounts((sql, args) => before.query(sql, args));
+    const series = (await before.query(`INSERT INTO recurring_payments (name, amount, currency, day_of_month, starts_on) VALUES ('Rent', 100000, 'UAH', 28, '2026-11-01') RETURNING id`))[0].id as number;
+    await before.query(
+      `INSERT INTO scheduled_payments (kind, name, amount, currency, due_on, paid_at, recurring_id)
+       VALUES ('obligation','Rent',100000,'UAH','2026-11-28','2026-11-28T10:00:00Z',$1), ('obligation','Rent',100000,'UAH','2026-12-28',NULL,$1), ('obligation','Once',5000,'UAH','2026-12-20',NULL,NULL)`,
+      [series],
+    );
+    await before.query(`INSERT INTO recurring_skips (recurring_id, due_on) VALUES ($1,'2027-01-28')`, [series]);
+    const tables = await listTables(url);
+    const dump = async (q: DataSource): Promise<Record<string, string[]>> => {
+      const out: Record<string, string[]> = {};
+      for (const t of tables) out[t] = ((await q.query(`SELECT row_to_json(x)::text AS r FROM ${t} x ORDER BY 1`)) as { r: string }[]).map((x) => x.r);
+      return out;
+    };
+    const was = await dump(before);
+    await before.destroy();
+
+    const ds = createDataSource(url);
+    await ds.initialize();
+    await ds.runMigrations();
+    expect(await listTables(url)).toEqual([...tables, "payment_settled_months"].sort());
+    expect(await ds.query(`SELECT * FROM payment_settled_months`)).toEqual([]);
+    expect(await dump(ds)).toEqual(was);
+
+    // One row a month of a payment that exists; the rows go with it.
+    const once = (await ds.query(`SELECT id FROM scheduled_payments WHERE name='Once'`))[0].id as number;
+    const insert = (id: number) => ds.query(`INSERT INTO payment_settled_months (payment_id, due_on) VALUES ($1,'2027-01-20')`, [id]);
+    await insert(once);
+    await expect(insert(once)).rejects.toThrow();
+    await expect(insert(9999)).rejects.toThrow();
+    const row = (await ds.query(`DELETE FROM scheduled_payments WHERE id=$1 RETURNING id, kind, name, amount, currency, due_on::text AS due_on`, [once]))[0][0];
+    expect(await ds.query(`SELECT * FROM payment_settled_months`)).toEqual([]);
+    await ds.query(`INSERT INTO scheduled_payments (id, kind, name, amount, currency, due_on) VALUES ($1,$2,$3,$4,$5,$6)`, [row.id, row.kind, row.name, row.amount, row.currency, row.due_on]);
+    await insert(once);
+
+    // Down: the table goes with its rows; everything else stays as it was.
+    for (let i = migrations.indexOf(PaymentSettledMonths1797638400000); i < migrations.length; i++) await ds.undoLastMigration();
+    expect(await listTables(url)).toEqual(tables);
+    expect(await dump(ds)).toEqual(was);
+    await ds.destroy();
   });
 });

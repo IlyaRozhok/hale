@@ -48,6 +48,7 @@ import { CapitalRestored1797292800000 } from "./migrations/0044-capital-restored
 import { TransferExchanges1797379200000 } from "./migrations/0045-transfer-exchanges";
 import { ExchangeAlreadyCounted1797465600000 } from "./migrations/0046-exchange-already-counted";
 import { IncomeAddedAt1797552000000 } from "./migrations/0047-income-added-at";
+import { PaymentSettledMonths1797638400000 } from "./migrations/0048-payment-settled-months";
 
 export const migrations = [
   Init1793577600000,
@@ -97,6 +98,7 @@ export const migrations = [
   TransferExchanges1797379200000,
   ExchangeAlreadyCounted1797465600000,
   IncomeAddedAt1797552000000,
+  PaymentSettledMonths1797638400000,
 ];
 
 export function createDataSource(url: string): DataSource {
