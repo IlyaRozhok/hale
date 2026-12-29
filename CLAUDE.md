@@ -1,6 +1,6 @@
 # Hale: working rules
 
-Hale is a money app: a person does not log spending, they see their whole picture and know how much they can spend today. Today one owner uses it with monobank; friends get it in February 2027, the market after that. Agents work on the code, the owner makes the decisions.
+Hale is a money app: a person does not log spending, they see their whole picture and know how much they can spend today. Today one owner uses it with monobank; friends get it in March 2027 (the owner's decision of 29 December 2026; it was February before), the market after that. Agents work on the code, the owner makes the decisions.
 
 The owner's goal: a comfortable, quiet product that people want to open every day and that does not frighten anxious people, especially those in debt.
 
@@ -59,7 +59,7 @@ A question to the owner is one, specific, with options and your recommendation. 
 - Fewer numbers and words on the screen. A new line on «Сегодня» has to earn its place.
 - Words: «доход», not «зарплата». Address the user as «вы». Hryvnia amounts look like `1 240 ₴` (thousands separated by a space, the sign after the number), with a real minus sign «−» before the number — the owner's decision of 6 December 2026; Ф1 (#306, merged 6 December 2026) built this for the app and the server texts. Other currencies are written the same way as built (`2 100 $`, `100 €`, codes after the number) with a decimal comma (`46,74 ₴`, `1,2 млн`); that part is a proposal of the lead (the sign after the number for other currencies) and of the builder (the euro sign, the codes, the decimal comma), not the owner's decision; it still waits for his word. Amounts are written only through the formatters (`apps/mobile/src/format.ts`, `apps/api/src/domain/text-format.ts`); never glue a sign or a currency mark by hand.
 - Colours only from `@hale/tokens`; `pnpm check:colors` catches raw colours.
-- Liquid glass only on floating things (menu, «+», sheets). Everything else is text and solid surfaces. The questions of the «Для вас» feed on «Сегодня» are cards — the owner's decision of 25 December 2026 (variant «А», `docs/superpowers/daily/2026-12-25/maket-1-segodnya.png`). That only those questions get a card and every other block of «Сегодня» stays on the screen itself is the lead's reading of that decision, not the owner's words; it still waits for his word.
+- Liquid glass only on floating things (menu, «+», sheets). Everything else is text and solid surfaces. The questions of the «Для вас» feed on «Сегодня» are cards — the owner's decision of 25 December 2026 (variant «А», `docs/superpowers/daily/2026-12-25/maket-1-segodnya.png`). Only those questions get a card; every other block of «Сегодня» stays on the screen itself, without a backing. That part was the lead's reading; the owner accepted it on 29 December 2026 together with the stage description (answer «16А», `docs/superpowers/specs/2026-12-25-sobesednik-design.md`).
 - The interface is in Russian now; Ukrainian and English arrive at stage Е, so do not assemble new texts from pieces.
 - Money on the server is whole kopecks (`Minor`), dates are the Kyiv day. Calculations are pure functions in `domain/` with tests; services call them and do not repeat them.
 - The app must work with an older server: a new response field is optional.
