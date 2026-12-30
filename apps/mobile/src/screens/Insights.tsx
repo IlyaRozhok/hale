@@ -1,11 +1,14 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
-import type { InsightsMonthDto, ObservationRef, TransactionDto } from "@hale/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import type { CapitalDto, InsightsMonthDto, ObservationRef, TransactionDto } from "@hale/contracts";
 import type { TransactionsFilter } from "../api/client";
 import {
+  CAPITAL_KEY,
   useAllTransactions,
+  useCapital,
   useCategories,
   useDismissObservation,
   useFrequentCategories,
@@ -16,6 +19,7 @@ import {
   useTransactionFilters,
 } from "../api/queries";
 import { usePullRefresh } from "../usePullRefresh";
+import { DEFAULT_PERIOD, capitalRange, chartPeriods, chartRequest, knownDays, type CapitalAnswer, type ChartPeriodKey } from "../capital";
 import { formatMoney, inMonth, kyivDate, monthTitle } from "../format";
 import { categoryName, type CategoryList, wantLabel } from "../labels";
 import { categoryIconOf } from "../categoryIcon";
@@ -40,6 +44,8 @@ import {
   subscriptionsSummary,
 } from "../components/SubscriptionsSheet";
 import { TriageRow, TriageSheet } from "../components/TriageSheet";
+import { CapitalChart } from "../components/today/CapitalChart";
+import { PeriodSwitch } from "../components/today/PeriodSwitch";
 import { UNCATEGORIZED } from "../triage";
 
 const { color, radius, space, touchMin, type } = tokens;
@@ -120,6 +126,16 @@ type Props = {
  * only on the current month and only once the month is on the screen. It is drawn whatever kind of day «Сегодня» has.
  * A spike leads to its category's operations over its own days; the subscriptions to come open their list in a sheet
  * that ends with «Не показывать такое». No observation, an older server, a request still out or failed: no line.
+ *
+ * The capital's chart (task СБ5) stands at the top, under the title: the chart of «Обзор» as it is, on the screen
+ * itself, and under it a switch of periods of its own — «Неделя», «Месяц», and «3 мес» and «Год» once there are days
+ * for them (`chartPeriods`). It does not follow the month shown: it is the capital up to its last known day.
+ * - One request, for the longest period ending today, once «Итоги» have been on the screen; every period is drawn
+ *   from the rows known (`knownDays`: that answer and whatever else of `GET /capital` is in memory, as on «Обзор»), so
+ *   the switch asks for nothing.
+ * - The periods end on the day of the last row known, and the chart says that date under its end.
+ * - No rows — an older server, a request out or failed, a server with no days yet: no chart, no switch and no words
+ *   about it; the screen is the one it was before.
  */
 export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOther, onOpenPlace, onOpenObservation, focused = true, runningAt }: Props) {
   const insets = useSafeAreaInsets();
@@ -192,9 +208,43 @@ export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOthe
   const refetchRunning = running.refetch;
   const hasRunning = runningLine !== null;
   const hasUnsorted = unsorted !== null;
+
+  // The capital's chart (СБ5). Every tab is mounted at launch: the year is asked for only once «Итоги» have been on
+  // the screen, and from then on it is kept up like any query.
+  const [visited, setVisited] = useState(focused);
+  if (focused && !visited) setVisited(true);
+  const capitalAsked = useMemo(() => (visited ? chartRequest(today) : null), [visited, today]);
+  const capital = useCapital(capitalAsked);
+  const refetchCapital = capital.refetch;
+  const hasCapital = capitalAsked !== null;
+  const client = useQueryClient();
+  // The hook's own answer goes first: reading it here is also what draws the screen again when it changes.
+  const capitalAnswers: CapitalAnswer[] = [
+    { dto: capital.data, updatedAt: capital.dataUpdatedAt },
+    ...client
+      .getQueryCache()
+      .findAll({ queryKey: CAPITAL_KEY })
+      .map((q) => ({ dto: q.state.data as CapitalDto | null | undefined, updatedAt: q.state.dataUpdatedAt })),
+  ];
+  // Counted on every render: a few hundred rows at most.
+  const capitalDays = visited ? knownDays(capitalAnswers, today) : [];
+  const capitalLast = capitalDays[capitalDays.length - 1]?.date ?? null;
+  const periods = chartPeriods(capitalDays);
+  const [chosenPeriod, setPeriod] = useState<ChartPeriodKey>(DEFAULT_PERIOD);
+  // A period chosen and no longer offered gives way to the one the screen opens on, which always is.
+  const period = periods.some((p) => p.key === chosenPeriod) ? chosenPeriod : DEFAULT_PERIOD;
+  const capitalSpan = useMemo(() => (capitalLast === null ? null : capitalRange(capitalLast, period)), [capitalLast, period]);
+
   const refetchAll = useCallback(
-    () => Promise.allSettled([refetchMonth(), refetchCategories(), ...(hasUnsorted ? [refetchToSort()] : []), ...(hasRunning ? [refetchRunning()] : [])]),
-    [refetchMonth, refetchCategories, refetchToSort, hasUnsorted, refetchRunning, hasRunning],
+    () =>
+      Promise.allSettled([
+        refetchMonth(),
+        refetchCategories(),
+        ...(hasUnsorted ? [refetchToSort()] : []),
+        ...(hasRunning ? [refetchRunning()] : []),
+        ...(hasCapital ? [refetchCapital()] : []),
+      ]),
+    [refetchMonth, refetchCategories, refetchToSort, hasUnsorted, refetchRunning, hasRunning, refetchCapital, hasCapital],
   );
   const pull = usePullRefresh(refetchAll);
   const thisYear = today.slice(0, 4);
@@ -273,6 +323,13 @@ export function Insights({ now = clock, onOpenCategory, onOpenWanted, onOpenOthe
           )}
         </View>
         <Text style={styles.title}>Итоги</Text>
+        {/* Task СБ5: the capital's chart and its periods, on the screen itself; nothing when no day is known. */}
+        {capitalSpan !== null && (
+          <View testID="insights-capital" style={styles.capital}>
+            <CapitalChart days={capitalDays} from={capitalSpan.from} to={capitalSpan.to} />
+            <PeriodSwitch periods={periods} chosen={period} onChoose={setPeriod} />
+          </View>
+        )}
         {runningLine !== null && (
           <Pressable testID="insights-running-month" accessibilityRole="button" accessibilityLabel={runningLine} onPress={() => pick(thisMonth)} style={styles.running}>
             <Text style={styles.runningText}>{runningLine}</Text>
@@ -537,6 +594,8 @@ const styles = StyleSheet.create({
   edit: { minHeight: touchMin, minWidth: touchMin, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: space.xs },
   editText: { ...type.body, color: color.fg.default },
   title: { ...type.display, color: color.fg.strong, paddingHorizontal: space.xs },
+  // In line with the title and the month's sum; the month's own line under it keeps its place below the switch.
+  capital: { paddingHorizontal: space.xs, marginBottom: space.md },
   // The look of the observation's line, quieter: the month under it is the one shown.
   running: { minHeight: touchMin, marginTop: -space.md, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.xs },
   runningText: { ...type.body, color: color.fg.muted, flexShrink: 1, fontVariant: ["tabular-nums"] },

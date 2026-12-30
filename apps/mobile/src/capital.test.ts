@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { setAmountsHidden } from "./format";
+import { setAmountsHidden, shiftDate } from "./format";
 import type { CapitalDayDto, CapitalDto, InsightsMonthDto, RunwayDto } from "@hale/contracts";
 import { CAPITAL_MAX_DAYS, capitalQuery } from "@hale/contracts";
 import {
+  CHART_PERIODS,
   DEFAULT_PERIOD,
   PERIODS,
+  accumulatedDays,
+  chartPeriods,
+  chartRequest,
   capitalChange,
   capitalParts,
   capitalRange,
@@ -79,6 +83,63 @@ describe("the periods of the chart", () => {
     for (const p of PERIODS) {
       expect(capitalQuery.safeParse(capitalRange("2026-12-05", p.key)).success).toBe(true);
       expect(p.days + 1).toBeLessThanOrEqual(CAPITAL_MAX_DAYS);
+    }
+  });
+});
+
+describe("the periods of the chart of «Итоги» (СБ5)", () => {
+  /** A row on each of the two days, and one between them. */
+  const rows = (first: string, last: string) => [day(first, 1), day(shiftDate(last, -1), 2), day(last, 3)];
+  const titles = (days: CapitalDayDto[]) => chartPeriods(days).map((p) => p.title);
+
+  it("are four, the two of «Сегодня» first and unchanged, then «3 мес» and «Год»", () => {
+    expect(CHART_PERIODS.map((p) => p.title)).toEqual(["Неделя", "Месяц", "3 мес", "Год"]);
+    expect(CHART_PERIODS.map((p) => p.key)).toEqual(["week", "month", "quarter", "year"]);
+    expect(CHART_PERIODS.map((p) => p.days)).toEqual([7, 30, 90, 365]);
+    expect(CHART_PERIODS.slice(0, 2).map((p) => [p.key, p.title, p.days])).toEqual(PERIODS.map((p) => [p.key, p.title, p.days]));
+  });
+
+  it("the longer ones start their count of days before the last day too", () => {
+    expect(capitalRange("2026-12-05", "quarter")).toEqual({ from: "2026-09-06", to: "2026-12-05" });
+    expect(capitalRange("2026-12-05", "year")).toEqual({ from: "2025-12-05", to: "2026-12-05" });
+    expect(capitalRange("2028-12-05", "year")).toEqual({ from: "2027-12-06", to: "2028-12-05" });
+  });
+
+  it("one request holds them all: the longest period, and the server answers it", () => {
+    expect(chartRequest("2026-12-05")).toEqual(capitalRange("2026-12-05", "year"));
+    for (const p of CHART_PERIODS) {
+      expect(capitalQuery.safeParse(capitalRange("2028-12-05", p.key)).success).toBe(true);
+      expect(p.days + 1).toBeLessThanOrEqual(CAPITAL_MAX_DAYS);
+    }
+  });
+
+  it("the days accumulated are counted from the first row to the last, by the rows and not by the calendar", () => {
+    expect(accumulatedDays([])).toBe(0);
+    expect(accumulatedDays([day("2026-12-06", 1)])).toBe(0);
+    expect(accumulatedDays(rows("2026-12-06", "2027-01-05"))).toBe(30);
+    // Days the server did not run on are not rows, and do not shorten what lies between the first and the last.
+    expect(accumulatedDays([day("2026-12-06", 1), day("2027-03-07", 2)])).toBe(91);
+    // In any order.
+    expect(accumulatedDays([day("2027-01-06", 2), day("2026-12-06", 1)])).toBe(31);
+  });
+
+  it("«Неделя» and «Месяц» are always there; «3 мес» with more than 30 days, «Год» with more than 90", () => {
+    expect(titles([])).toEqual(["Неделя", "Месяц"]);
+    expect(titles([day("2026-12-06", 1)])).toEqual(["Неделя", "Месяц"]);
+    expect(titles(rows("2026-12-06", "2027-01-05"))).toEqual(["Неделя", "Месяц"]);
+    expect(titles(rows("2026-12-06", "2027-01-06"))).toEqual(["Неделя", "Месяц", "3 мес"]);
+    expect(titles(rows("2026-12-06", "2027-03-06"))).toEqual(["Неделя", "Месяц", "3 мес"]);
+    expect(titles(rows("2026-12-06", "2027-03-07"))).toEqual(["Неделя", "Месяц", "3 мес", "Год"]);
+  });
+
+  it("with a row every day, a period is offered exactly when it has a day the shorter one before it does not", () => {
+    for (const last of ["2027-01-05", "2027-01-06", "2027-03-06", "2027-03-07"]) {
+      const days: CapitalDayDto[] = [];
+      for (let date = "2026-12-06"; date <= last; date = shiftDate(date, 1)) days.push(day(date, 1));
+      const shown = chartPeriods(days).map((p) => p.key);
+      const inside = (key: "month" | "quarter" | "year") => days.filter((d) => d.date >= capitalRange(last, key).from).length;
+      expect(shown.includes("quarter")).toBe(inside("quarter") > inside("month"));
+      expect(shown.includes("year")).toBe(inside("year") > inside("quarter"));
     }
   });
 });

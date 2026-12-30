@@ -3,12 +3,13 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-
 import { AppState, type AppStateStatus, Pressable, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
 import { tokens } from "@hale/tokens";
-import type { CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
+import type { CapitalDayDto, CapitalDto, CategoryDto, InsightsMonthDto, ObservationDto } from "@hale/contracts";
 import { Insights } from "./Insights";
-import { amountsWithDigits, fakeApi, insightsFixture, makeClient, memoryStore, passTime, renderWith, txFixture } from "../testing";
+import { amountsWithDigits, capitalDayFixture, fakeApi, insightsFixture, makeClient, memoryStore, passTime, renderWith, txFixture } from "../testing";
 import { HIDE_AMOUNTS_KEY, PrivacyProvider } from "../privacy";
 import { ApiError } from "../api/client";
 import { TRANSACTION_FILTERS_KEY, useEditTransaction } from "../api/queries";
+import { shiftDate } from "../format";
 import { visitsText } from "../components/PlacesCard";
 
 const now = () => new Date("2026-11-16T10:00:00Z");
@@ -1389,6 +1390,240 @@ describe("Insights with «Скрыть суммы» (Н5)", () => {
     expect(screen.queryByText("18\u00A0220\u00A0₴")).toBeNull();
     expect(rows().length).toBeGreaterThan(0);
     expect(amountsWithDigits()).toEqual([]);
+  });
+});
+
+describe("the capital chart on «Итоги» (СБ5)", () => {
+  /** The 16th of November 2026 in Kyiv: not one of a month's first days, whatever day the tests run on. */
+  const DAY = "2026-11-16";
+  const HIDDEN = { includeHiddenElements: true };
+  /** A row for every day from `first` to `last`: 100 000 ₴ on the first, 1 000 ₴ more each day. */
+  const daily = (first: string, last = DAY): CapitalDayDto[] => {
+    const days: CapitalDayDto[] = [];
+    for (let date = first, i = 0; date <= last; date = shiftDate(date, 1), i++) days.push(capitalDayFixture(date, 10_000_000 + i * 100_000));
+    return days;
+  };
+  /** A server that answers `GET /capital` with the rows of the span asked for, as the real one does. */
+  const capitalOf = (days: CapitalDayDto[]) => jest.fn(async (from: string, to: string): Promise<CapitalDto | null> => ({ days: days.filter((d) => d.date >= from && d.date <= to) }));
+  const api = (days: CapitalDayDto[]) => fakeApi({ capital: capitalOf(days), insights: jest.fn(async () => insightsFixture()) });
+  const periods = () => within(screen.getByTestId("capital-periods")).getAllByRole("button").map((b) => b.props.accessibilityLabel as string);
+  const period = (name: string) => within(screen.getByTestId("capital-periods")).getByRole("button", { name });
+  const chosen = () => within(screen.getByTestId("capital-periods")).getAllByRole("button").filter((b) => b.props.accessibilityState.selected).map((b) => b.props.accessibilityLabel as string);
+  const axis = () => [screen.getByTestId("capital-axis-from", HIDDEN), screen.getByTestId("capital-axis-to", HIDDEN)].map((t) => t.props.children as string);
+  const line = () => screen.getByTestId("capital-line").props.accessibilityHint as string;
+  const layCanvas = async () => fireEvent(await screen.findByTestId("capital-canvas"), "layout", { nativeEvent: { layout: { width: 320, height: 180 } } });
+  /** Everything drawn, in its order on the screen: each node's testID and each text. */
+  const drawnOrder = (): string[] => {
+    const walk = (node: unknown): string[] => {
+      if (typeof node === "string") return [node];
+      if (Array.isArray(node)) return node.flatMap(walk);
+      if (!node || typeof node !== "object") return [];
+      const { props, children } = node as { props?: { testID?: string }; children?: unknown[] | null };
+      return [...(props?.testID ? [props.testID] : []), ...(children ?? []).flatMap(walk)];
+    };
+    return walk(screen.toJSON());
+  };
+  /** The month's own figures are on the screen: the answer of «Итоги» has come. */
+  const loaded = () => screen.findByText("18\u00A0220\u00A0₴");
+
+  it("stands at the top, under the title and over the month: the chart, then its periods, and nothing of «Итоги» is gone", async () => {
+    const fake = api(daily("2026-10-28"));
+    await renderWith(<Insights now={now} />, fake);
+    await loaded();
+    await layCanvas();
+    const order = drawnOrder();
+    const at = (what: string) => order.indexOf(what);
+    expect(at("Итоги")).toBeGreaterThanOrEqual(0);
+    expect(at("insights-capital")).toBeGreaterThan(at("Итоги"));
+    expect(at("capital-chart")).toBeGreaterThan(at("insights-capital"));
+    expect(at("capital-periods")).toBeGreaterThan(at("capital-chart"));
+    expect(at("Ноябрь, 1–16")).toBeGreaterThan(at("capital-periods"));
+    expect(at("18\u00A0220\u00A0₴")).toBeGreaterThan(at("Ноябрь, 1–16"));
+    expect(rows().length).toBeGreaterThan(0);
+    // The chart as it is on «Сегодня»: its scale, its dates and its sentence for VoiceOver.
+    expect(axis()).toEqual(["28 окт", "16 ноя"]);
+    expect(line()).toBe("days:20 runs:own20 selected:null");
+    expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 28 окт по 16 ноя: было 100\u00A0000\u00A0₴, стало 119\u00A0000\u00A0₴.");
+  });
+
+  it("asks the server once, for the longest period ending today, and draws every period from that answer", async () => {
+    const fake = api(daily("2026-06-01"));
+    await renderWith(<Insights now={now} />, fake);
+    await loaded();
+    await layCanvas();
+    expect(fake.capital).toHaveBeenCalledTimes(1);
+    expect(fake.capital).toHaveBeenCalledWith("2025-11-16", DAY);
+    for (const name of ["Неделя", "3 мес", "Год", "Месяц"]) await fireEvent.press(period(name));
+    expect(fake.capital).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the periods", () => {
+    it("30 days accumulated: «Неделя» and «Месяц» alone, «Месяц» chosen", async () => {
+      await renderWith(<Insights now={now} />, api(daily("2026-10-17")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц"]);
+      expect(chosen()).toEqual(["Месяц"]);
+      expect(axis()).toEqual(["17 окт", "16 ноя"]);
+    });
+
+    it("more than 30 days: «3 мес» appears and draws the days «Месяц» does not reach; no «Год» yet", async () => {
+      await renderWith(<Insights now={now} />, api(daily("2026-10-16")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц", "3 мес"]);
+      expect(chosen()).toEqual(["Месяц"]);
+      expect(axis()).toEqual(["17 окт", "16 ноя"]);
+      await fireEvent.press(period("3 мес"));
+      expect(chosen()).toEqual(["3 мес"]);
+      expect(axis()).toEqual(["16 окт", "16 ноя"]);
+      expect(line()).toBe("days:32 runs:own32 selected:null");
+      await fireEvent.press(period("Неделя"));
+      expect(axis()).toEqual(["9 ноя", "16 ноя"]);
+    });
+
+    it("90 days: still no «Год»; more than 90: all four, and «Год» draws them all", async () => {
+      const { unmount } = await renderWith(<Insights now={now} />, api(daily("2026-08-18")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц", "3 мес"]);
+      await unmount();
+
+      await renderWith(<Insights now={now} />, api(daily("2026-08-17")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц", "3 мес", "Год"]);
+      await fireEvent.press(period("3 мес"));
+      expect(axis()).toEqual(["18 авг", "16 ноя"]);
+      await fireEvent.press(period("Год"));
+      expect(chosen()).toEqual(["Год"]);
+      expect(axis()).toEqual(["17 авг", "16 ноя"]);
+      expect(line()).toBe("days:92 runs:own92 selected:null");
+    });
+
+    it("counted by the rows the server gave, not by the calendar: a year asked for, a week of rows, two periods", async () => {
+      await renderWith(<Insights now={now} />, api(daily("2026-11-10")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц"]);
+    });
+
+    it("the last row is an earlier day's: the periods end on it, and the chart says its date", async () => {
+      await renderWith(<Insights now={now} />, api(daily("2026-10-01", "2026-11-12")));
+      await loaded();
+      await layCanvas();
+      expect(periods()).toEqual(["Неделя", "Месяц", "3 мес"]);
+      expect(axis()).toEqual(["13 окт", "12 ноя"]);
+    });
+
+    it("a chosen period that is no longer offered gives way to «Месяц»", async () => {
+      const client = makeClient();
+      await renderWith(<Insights now={now} />, api(daily("2026-08-01")), client);
+      await loaded();
+      await layCanvas();
+      await fireEvent.press(period("Год"));
+      expect(chosen()).toEqual(["Год"]);
+      // The only answer in memory now holds half a month.
+      await act(async () => void client.setQueryData(["capital", "2025-11-16", DAY], { days: daily("2026-11-01") }));
+      await waitFor(() => expect(periods()).toEqual(["Неделя", "Месяц"]));
+      expect(chosen()).toEqual(["Месяц"]);
+      expect(axis()).toEqual(["1 ноя", "16 ноя"]);
+    });
+  });
+
+  describe("no chart: «Итоги» as they were", () => {
+    const asBefore = async () => {
+      await loaded();
+      expect(screen.queryByTestId("insights-capital")).toBeNull();
+      expect(screen.queryByTestId("capital-chart")).toBeNull();
+      expect(screen.queryByTestId("capital-periods")).toBeNull();
+      expect(screen.getByText("Итоги")).toBeTruthy();
+      expect(screen.getByText("Ноябрь, 1–16")).toBeTruthy();
+      expect(rows().length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Не получилось/)).toBeNull();
+    };
+
+    it("an older server has no `GET /capital`", async () => {
+      const fake = fakeApi({ insights: jest.fn(async () => insightsFixture()) });
+      await renderWith(<Insights now={now} />, fake);
+      await waitFor(() => expect(fake.capital).toHaveBeenCalled());
+      await asBefore();
+    });
+
+    it("the server has no days at all", async () => {
+      const fake = api([]);
+      await renderWith(<Insights now={now} />, fake);
+      await waitFor(() => expect(fake.capital).toHaveBeenCalled());
+      await asBefore();
+    });
+
+    it("the request failed: no chart and no words about it", async () => {
+      const capital = jest.fn(async () => {
+        throw new ApiError(500);
+      });
+      await renderWith(<Insights now={now} />, fakeApi({ capital, insights: jest.fn(async () => insightsFixture()) }));
+      await waitFor(() => expect(capital).toHaveBeenCalled());
+      await asBefore();
+    });
+
+    it("«Итоги» of an older server and a capital that came: the chart over the old words", async () => {
+      await renderWith(<Insights now={now} />, fakeApi({ capital: capitalOf(daily("2026-10-28")), insights: jest.fn(async () => null) }));
+      expect(await screen.findByTestId("capital-chart")).toBeTruthy();
+      expect(screen.getByText("Итоги появятся после обновления сервера.")).toBeTruthy();
+    });
+  });
+
+  it("is asked for only once «Итоги» are on the screen, and stays when the tab is left", async () => {
+    const fake = api(daily("2026-10-28"));
+    function Tab() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel="tab" onPress={() => setOpen((o) => !o)} />
+          <Insights now={now} focused={open} />
+        </>
+      );
+    }
+    await renderWith(<Tab />, fake);
+    await loaded();
+    expect(fake.capital).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("capital-chart")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "tab" }));
+    expect(await screen.findByTestId("capital-chart")).toBeTruthy();
+    expect(fake.capital).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole("button", { name: "tab" }));
+    expect(screen.getByTestId("capital-chart")).toBeTruthy();
+  });
+
+  it("a pull asks for the capital again", async () => {
+    const fake = api(daily("2026-10-28"));
+    await renderWith(<Insights now={now} />, fake);
+    await loaded();
+    await screen.findByTestId("capital-chart");
+    await act(async () => screen.getByTestId("insights-scroll").props.refreshControl.props.onRefresh());
+    await waitFor(() => expect(fake.capital).toHaveBeenCalledTimes(2));
+  });
+
+  it("a finger on the chart shows the day's date and sum", async () => {
+    await renderWith(<Insights now={now} />, api(daily("2026-10-28")));
+    await loaded();
+    const canvas = await layCanvas().then(() => screen.getByTestId("capital-canvas"));
+    await fireEvent(canvas, "responderGrant", { nativeEvent: { locationX: 10, pageX: 10, pageY: 0 } });
+    expect(screen.getByTestId("capital-tip-date", HIDDEN)).toHaveTextContent("28 окт");
+    expect(screen.getByTestId("capital-tip-sum", HIDDEN)).toHaveTextContent("100\u00A0000\u00A0₴");
+  });
+
+  describe("with «Скрыть суммы» (Н5)", () => {
+    it("the chart's scale, note and sentence are dots, as on «Сегодня»", async () => {
+      await renderWith(<PrivacyProvider store={memoryStore({ [HIDE_AMOUNTS_KEY]: "1" })}><Insights now={now} /></PrivacyProvider>, api(daily("2026-10-28")));
+      await screen.findByText("потрачено · в октябре за те же дни •••\u00A0₴");
+      const canvas = await layCanvas().then(() => screen.getByTestId("capital-canvas"));
+      await fireEvent(canvas, "responderGrant", { nativeEvent: { locationX: 10, pageX: 10, pageY: 0 } });
+      expect(screen.getByTestId("capital-chart").props.accessibilityLabel).toBe("Мои деньги с 28 окт по 16 ноя: было •••\u00A0₴, стало •••\u00A0₴.");
+      expect(screen.getByTestId("capital-tip-sum", HIDDEN)).toHaveTextContent("•••\u00A0₴");
+      expect(within(screen.getByTestId("capital-scale", HIDDEN)).getAllByText("•••\u00A0₴", HIDDEN)).toHaveLength(3);
+      expect(amountsWithDigits()).toEqual([]);
+    });
   });
 });
 
