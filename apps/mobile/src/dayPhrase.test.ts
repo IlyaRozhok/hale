@@ -48,6 +48,24 @@ describe("dayPhrase", () => {
     expect(dayPhrase(input({ questions: 5 }))).toEqual({ text: "5 вопросов ждут ответа. Это пять секунд, и лимит станет точнее.", action: { kind: "questions" } });
   });
 
+  describe("while the «Для вас» feed shows the questions (СБ6)", () => {
+    it("their number is not repeated: with nothing else to do there is no phrase", () => {
+      for (const questions of [1, 3, 5]) expect(dayPhrase(input({ questions, feed: true }))).toBeNull();
+    });
+
+    it("everything else is said as before", () => {
+      const late = pay({ dueOn: "2026-11-06" });
+      const loansDue = [{ id: 3, amount: 500_000, dueOn: "2026-11-11" }];
+      expect(dayPhrase(input({ questions: 2, feed: true, needsPlan: true }))!.action).toEqual({ kind: "bridge" });
+      expect(dayPhrase(input({ questions: 2, feed: true, upcoming: [late] }))!.action).toEqual({ kind: "pay", payment: late });
+      expect(dayPhrase(input({ questions: 2, feed: true, loansDue }))!.action).toEqual({ kind: "loans" });
+    });
+
+    it("without the feed the questions are still counted", () => {
+      expect(dayPhrase(input({ questions: 2, feed: false }))!.action).toEqual({ kind: "questions" });
+    });
+  });
+
   describe("a payment due today (Н1в)", () => {
     const internet = pay({ id: "2", name: "Интернет", amount: 40_000, dueOn: "2026-11-11" });
     const rent = pay({ id: "3", dueOn: "2026-11-11" });
