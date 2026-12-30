@@ -2659,6 +2659,127 @@ describe("runway to the next income", () => {
   });
 });
 
+// СБ3, the owner's answer «12А»: next to the line by the limit, the same stretch at the usual pace.
+describe("the usual-pace line to the next income (СБ3)", () => {
+  /** The 7 days before 2 November, `daily` kopecks spent on each: the usual day. */
+  const week = async (card: number, daily: number) => {
+    for (let d = 26; d <= 31; d++) await tx(card, -daily, "spend", { date: `2026-10-${d}` });
+    await tx(card, -daily, "spend", { date: "2026-11-01" });
+  };
+  const balances = (line: { points: { balance: number }[] }) => line.points.map((p) => p.balance);
+
+  it("goes down by the usual day, a step on the payment's day, and leaves the line by the limit as it was", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Rent", 100_000, "2026-11-06");
+    await ds.query(`INSERT INTO scheduled_payments (kind, name, amount, currency, due_on) VALUES ('tax','ЄП',50000,'UAH','2026-11-08')`);
+    const before = await today();
+    expect(before.runway.usual).toEqual({ points: before.runway.points, reserve: before.runway.reserve, zeroOn: before.runway.zeroOn });
+
+    await week(card, 30_000);
+    const r = await today();
+    const free = r.state.free;
+    const usual = r.runway.usual;
+    expect(Object.keys(usual).sort()).toEqual(["points", "reserve", "zeroOn"]);
+    expect(usual.points.map((p: { date: string }) => p.date)).toEqual(r.runway.points.map((p: { date: string }) => p.date));
+    // 300 ₴ a day for 10 days; the rent leaves on the 6th; the tax is inside the reserve and is not a step.
+    expect(usual.points[0]).toEqual({ date: "2026-11-02", balance: free + 100_000 });
+    expect(usual.points[4]).toEqual({ date: "2026-11-06", balance: free + 100_000 - 4 * 30_000 });
+    expect(usual.points[5]).toEqual({ date: "2026-11-07", balance: free - 5 * 30_000 });
+    expect(usual.reserve).toBe(free - 10 * 30_000);
+    expect(usual.points[10]).toEqual({ date: "2026-11-12", balance: usual.reserve });
+    expect(usual.zeroOn).toBeNull();
+    // The last week's spending moved nothing the app already draws: the limit, the free money, the line by the limit.
+    expect(r.state).toEqual(before.state);
+    expect({ ...r.runway, usual: null }).toEqual({ ...before.runway, usual: null });
+    expect(r.runway.reserve).toBe(free - 10 * r.state.dailyLimit);
+    expect(Object.keys(r.runway).sort()).toEqual(["endOn", "events", "incomeOn", "points", "reserve", "usual", "zeroOn"]);
+  });
+
+  it("what is left on the income day goes below zero, and the day the money ends is named", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await week(card, 300_000);
+    const r = await today();
+    expect(r.state.free).toBe(1_000_000);
+    // 3 000 ₴ a day from 10 000 ₴: 7 000, 4 000, 1 000 — the 5th spends more than is left.
+    expect(balances(r.runway.usual).slice(0, 5)).toEqual([1_000_000, 700_000, 400_000, 100_000, -200_000]);
+    expect(r.runway.usual.reserve).toBe(1_000_000 - 10 * 300_000);
+    expect(r.runway.usual.zeroOn).toBe("2026-11-05");
+    // By the limit the same money lasts until the income.
+    expect(r.runway.reserve).toBeGreaterThanOrEqual(0);
+    expect(r.runway.zeroOn).toBeNull();
+  });
+
+  it("on the income day itself is a single point, a payment due that day already out of it", async () => {
+    at("2026-11-12T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Today", 100_000, "2026-11-12");
+    for (let d = 5; d <= 11; d++) await tx(card, -30_000, "spend", { date: `2026-11-${String(d).padStart(2, "0")}` });
+    const r = await today();
+    expect(r.runway.usual).toEqual({ points: [{ date: "2026-11-12", balance: 900_000 }], reserve: 900_000, zeroOn: null });
+    expect(r.runway.points).toEqual([{ date: "2026-11-12", balance: 900_000 }]);
+  });
+
+  it("puts an overdue payment on today", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-04");
+    await payment("Late", 30_000, "2026-10-28");
+    await week(card, 50_000);
+    const r = await today();
+    expect(r.runway.events).toEqual([{ id: r.upcoming[0].id, date: "2026-11-02", name: "Late", amount: 30_000 }]);
+    expect(balances(r.runway.usual)).toEqual([r.state.free + 30_000, r.state.free - 50_000, r.state.free - 2 * 50_000]);
+  });
+
+  it("today takes what is left of the usual day after what is already spent, and nothing once it is passed", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-04");
+    await week(card, 50_000);
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    const part = await today();
+    // 500 ₴ is the usual day and 100 ₴ of it are spent: 400 ₴ more today, 500 ₴ tomorrow.
+    expect(balances(part.runway.usual)).toEqual([part.state.free, part.state.free - 40_000, part.state.free - 40_000 - 50_000]);
+    // The line by the limit counts today by the limit, as before.
+    expect(balances(part.runway)).toEqual([part.state.free, part.state.free - part.state.leftToday, part.state.free - part.state.leftToday - part.state.dailyLimit]);
+
+    await tx(card, -70_000, "spend", { date: "2026-11-02" });
+    const over = await today();
+    expect(balances(over.runway.usual)).toEqual([over.state.free, over.state.free, over.state.free - 50_000]);
+  });
+
+  it("without a spending history goes by the limit: the same points, remainder and last day as the line by the limit", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Rent", 100_000, "2026-11-06");
+    // Spent today, and more than a week ago: neither is in the 7 days before today.
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    await tx(card, -500_000, "spend", { date: "2026-10-25" });
+    const r = await today();
+    expect(r.runway.points).toHaveLength(11);
+    expect(r.runway.usual).toEqual({ points: r.runway.points, reserve: r.runway.reserve, zeroOn: r.runway.zeroOn });
+  });
+
+  it("is absent without an income date: there is no graph then (ЯВ20б), and the line by the limit is as before", async () => {
+    const card = await account("black", 1_000_000);
+    await week(card, 30_000);
+    const r = await today();
+    expect(r.runway.incomeOn).toBeNull();
+    expect(r.runway.points).toHaveLength(31);
+    expect(r.runway).not.toHaveProperty("usual");
+    expect(Object.keys(r.runway).sort()).toEqual(["endOn", "events", "incomeOn", "points", "reserve", "zeroOn"]);
+  });
+
+  it("is absent too when the only income date has passed", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-10-20");
+    await week(card, 30_000);
+    const r = await today();
+    expect(r.runway.incomeOn).toBeNull();
+    expect(r.runway).not.toHaveProperty("usual");
+  });
+});
+
 describe("settings preview", () => {
   const recurring = (kind: string, amount: number) =>
     ds.query(`INSERT INTO recurring_payments (kind, name, amount, currency, day_of_month) VALUES ($1,'x',$2,'UAH',6)`, [kind, amount]);
