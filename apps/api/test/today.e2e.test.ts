@@ -9,7 +9,7 @@ import { Clock } from "../src/time/clock";
 import { TodayService } from "../src/today/today.service";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
 import { shortDate } from "../src/domain/text-format";
-import { shelvesDto, type ShelvesDto, type TodayDto } from "@hale/contracts";
+import { shelvesDto, type ShelvesDto, type TodayDto, weekSpendDto, type WeekSpendDto } from "@hale/contracts";
 
 let app: INestApplication;
 let ds: DataSource;
@@ -2780,6 +2780,194 @@ describe("the usual-pace line to the next income (СБ3)", () => {
   });
 });
 
+describe("the days of this week and the usual day (СБ7а)", () => {
+  /** The answer's week, checked against the contract. */
+  const weekOf = (r: TodayDto): WeekSpendDto => {
+    expect(weekSpendDto.safeParse(r.week).success).toBe(true);
+    return r.week!;
+  };
+  const dates = (w: WeekSpendDto) => w.days.map((d) => d.date);
+  const sums = (w: WeekSpendDto) => w.days.map((d) => d.spent);
+  /** The day headers of «Траты» in «Операции» («из лимита»), signed as the operations are: spending is below zero. */
+  const headers = async (from: string, to: string) =>
+    (await api.get(`/transactions?group=spend&from=${from}&to=${to}`).expect(200)).body.dayTotals as Record<string, number>;
+  /** Every day with a sum is its header in «Операции» with the sign turned; a day the list has no header for is 0. */
+  const expectMatchesOperations = async (w: WeekSpendDto) => {
+    const drawn = w.days.filter((d) => d.spent !== undefined);
+    const totals = await headers(drawn[0]!.date, drawn[drawn.length - 1]!.date);
+    for (const d of drawn) expect({ date: d.date, spent: d.spent }).toEqual({ date: d.date, spent: d.date in totals ? -totals[d.date]! : 0 });
+    // Nothing the list has a header for is missing from the week.
+    expect(Object.keys(totals).filter((date) => !drawn.some((d) => d.date === date))).toEqual([]);
+  };
+
+  it("a week with spending: every day from Monday to today has what counted against the limit, as in «Операции»; the later days have no sum", async () => {
+    at("2026-11-05T10:00:00Z"); // Thursday
+    const card = await account("black", 5_000_000);
+    const jar = await account("jar", 100_000);
+    await income("fop", "2026-11-12");
+    await tx(card, -120_000, "spend", { date: "2026-11-02" });
+    await tx(card, -30_000, "cash_out", { date: "2026-11-02" });
+    await tx(card, -5_000, "person_transfer", { date: "2026-11-04", counter: "Ivan", needsLabel: true });
+    await tx(card, -45_000, "spend", { date: "2026-11-05" });
+    // None of these count against the limit; they stand on the «Траты» list but not in its day header.
+    await tx(card, -500_000, "obligation", { date: "2026-11-03" });
+    await tx(card, -60_000, "tax", { date: "2026-11-04" });
+    await tx(card, -70_000, "debt_payment", { date: "2026-11-05" });
+    await tx(card, -80_000, "own_transfer", { date: "2026-11-05" });
+    await tx(card, 400_000, "income", { date: "2026-11-03" });
+    await tx(jar, -99_000, "spend", { date: "2026-11-02" });
+    // Last week is not this week.
+    await tx(card, -7_000, "spend", { date: "2026-11-01" });
+
+    const r = await today();
+    const w = weekOf(r);
+    expect(w.days).toEqual([
+      { date: "2026-11-02", spent: 150_000 },
+      { date: "2026-11-03", spent: 0 },
+      { date: "2026-11-04", spent: 5_000 },
+      { date: "2026-11-05", spent: 45_000 },
+      { date: "2026-11-06" },
+      { date: "2026-11-07" },
+      { date: "2026-11-08" },
+    ]);
+    for (const d of w.days.slice(4)) expect(d).not.toHaveProperty("spent");
+    // Today's sum is the «потрачено» the limit is counted from.
+    expect(w.days[3]!.spent).toBe(r.state.dailyLimit - r.state.leftToday);
+    await expectMatchesOperations(w);
+    expect(await headers("2026-11-02", "2026-11-05")).toEqual({ "2026-11-02": -150_000, "2026-11-04": -5_000, "2026-11-05": -45_000 });
+  });
+
+  it("a week with nothing spent: the days up to today are 0, not absent", async () => {
+    at("2026-11-04T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    await tx(card, -30_000, "spend", { date: "2026-10-30" });
+    const w = weekOf(await today());
+    expect(sums(w)).toEqual([0, 0, 0, undefined, undefined, undefined, undefined]);
+    expect(await headers("2026-11-02", "2026-11-04")).toEqual({});
+  });
+
+  it("on Monday the week has one day with a sum", async () => {
+    const card = await account("black", 1_000_000);
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    await tx(card, -90_000, "spend", { date: "2026-11-01" });
+    const w = weekOf(await today());
+    expect(dates(w)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"]);
+    expect(sums(w)).toEqual([10_000, undefined, undefined, undefined, undefined, undefined, undefined]);
+    await expectMatchesOperations(w);
+  });
+
+  it("on Sunday all seven days have a sum", async () => {
+    at("2026-11-08T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    for (let d = 2; d <= 8; d++) await tx(card, -d * 1_000, "spend", { date: `2026-11-0${d}` });
+    const w = weekOf(await today());
+    expect(dates(w)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"]);
+    expect(sums(w)).toEqual([2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000]);
+    await expectMatchesOperations(w);
+  });
+
+  it("the week is Kyiv's: half past midnight on Monday in Kyiv is a new week, though it is still Sunday in UTC", async () => {
+    at("2026-11-08T22:30:00Z"); // 00:30 on Monday 9 November in Kyiv
+    const card = await account("black", 1_000_000);
+    await tx(card, -50_000, "spend", { date: "2026-11-08" });
+    await tx(card, -3_000, "spend", { date: "2026-11-09" });
+    const r = await today();
+    expect(r.date).toBe("2026-11-09");
+    const w = weekOf(r);
+    expect(dates(w)).toEqual(["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15"]);
+    expect(sums(w)).toEqual([3_000, undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  it("crosses the end of a month", async () => {
+    at("2026-12-02T10:00:00Z"); // Wednesday; the week began on Monday 30 November
+    const card = await account("black", 1_000_000);
+    await tx(card, -30_000, "spend", { date: "2026-11-30" });
+    await tx(card, -20_000, "spend", { date: "2026-12-01" });
+    await tx(card, -1_000, "spend", { date: "2026-11-29" });
+    const w = weekOf(await today());
+    expect(dates(w)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
+    expect(sums(w)).toEqual([30_000, 20_000, 0, undefined, undefined, undefined, undefined]);
+    await expectMatchesOperations(w);
+  });
+
+  it("crosses the end of a year", async () => {
+    at("2027-01-01T10:00:00Z"); // Friday; the week began on Monday 28 December 2026
+    const card = await account("black", 1_000_000);
+    await tx(card, -40_000, "spend", { date: "2026-12-28" });
+    await tx(card, -90_000, "spend", { date: "2026-12-31" });
+    await tx(card, -15_000, "spend", { date: "2027-01-01" });
+    await tx(card, -1_000, "spend", { date: "2026-12-27" });
+    const w = weekOf(await today());
+    expect(dates(w)).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+    expect(sums(w)).toEqual([40_000, 0, 0, 90_000, 15_000, undefined, undefined]);
+    await expectMatchesOperations(w);
+  });
+
+  it("a refund on the day of the purchase lowers that day; a day of refunds alone is below zero, as its header in «Операции» is above it", async () => {
+    at("2026-11-04T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    await tx(card, 4_000, "spend", { date: "2026-11-02" }); // refund
+    await tx(card, 2_500, "spend", { date: "2026-11-03" }); // a refund of an earlier purchase
+    const w = weekOf(await today());
+    expect(sums(w).slice(0, 3)).toEqual([6_000, -2_500, 0]);
+    expect(await headers("2026-11-02", "2026-11-04")).toEqual({ "2026-11-02": -6_000, "2026-11-03": 2_500 });
+    await expectMatchesOperations(w);
+  });
+
+  it("the usual day is the average of the 7 days before today, the one the usual-pace line and the pace go by", async () => {
+    at("2026-11-04T10:00:00Z");
+    const card = await account("black", 200_000);
+    await income("fop", "2026-11-12");
+    // 28 October – 3 November, 700 ₴ a day: partly last week, partly this one. Today is left out.
+    for (const date of ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"]) await tx(card, -70_000, "spend", { date });
+    await tx(card, -500_000, "spend", { date: "2026-10-27" });
+    await tx(card, -10_000, "spend", { date: "2026-11-04" });
+    const r = await today();
+    const w = weekOf(r);
+    expect(w.usualDaily).toBe(70_000);
+    expect(sums(w)).toEqual([70_000, 70_000, 10_000, undefined, undefined, undefined, undefined]);
+    // The same figure as the pace's usual day, and the step of the usual-pace line after today.
+    expect(r.pace!.avgDaily).toBe(70_000);
+    const usual = r.runway!.usual!.points;
+    expect(usual[1]!.balance - usual[2]!.balance).toBe(70_000);
+  });
+
+  it("a person without a spending history has no usual day at all, and still has the week", async () => {
+    at("2026-11-04T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    // Spent today, and more than a week ago: neither is in the 7 days before today.
+    await tx(card, -10_000, "spend", { date: "2026-11-04" });
+    await tx(card, -500_000, "spend", { date: "2026-10-27" });
+    const w = weekOf(await today());
+    expect(w).not.toHaveProperty("usualDaily");
+    expect(Object.keys(w)).toEqual(["days"]);
+    expect(sums(w)).toEqual([0, 0, 10_000, undefined, undefined, undefined, undefined]);
+
+    await ds.query(`TRUNCATE transactions RESTART IDENTITY CASCADE`);
+    const empty = weekOf(await today());
+    expect(empty).not.toHaveProperty("usualDaily");
+    expect(sums(empty)).toEqual([0, 0, 0, undefined, undefined, undefined, undefined]);
+  });
+
+  it("is one more field of the answer: the fields an older app reads are all there, and today's figures are as before", async () => {
+    at("2026-11-05T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Rent", 100_000, "2026-11-09");
+    for (const date of ["2026-11-02", "2026-11-03", "2026-11-04"]) await tx(card, -30_000, "spend", { date });
+    await tx(card, -12_000, "spend", { date: "2026-11-05" });
+    const r = await today();
+    expect(r.week).toBeDefined();
+    // An older app reads the answer by the fields it knows; `week` is the only new one.
+    expect(Object.keys(r).sort()).toEqual(
+      ["accounts", "badCases", "date", "goals", "limitVisual", "loansDue", "notSetUp", "questions", "rateStale", "runOutOn", "runway", "shelves", "state", "streak", "syncStale", "syncedAt", "taxes", "upcoming", "usdRate", "week"].sort(),
+    );
+    expect(r.state.leftToday).toBe(r.state.dailyLimit - 12_000);
+    expect(r.runway.usual.points[1].balance - r.runway.usual.points[2].balance).toBe(r.week.usualDaily);
+  });
+});
+
 describe("settings preview", () => {
   const recurring = (kind: string, amount: number) =>
     ds.query(`INSERT INTO recurring_payments (kind, name, amount, currency, day_of_month) VALUES ($1,'x',$2,'UAH',6)`, [kind, amount]);
@@ -3424,14 +3612,14 @@ describe("the three shelves of «Сегодня» (СБ1)", () => {
     expect(expectAddsUp(r)).toEqual({ free: 0, promised: 0, setAside: 0, capital: { cards: 0, fop: 0, binance: 0, cash: 0, setAside: 0, creditUsed: 0, loans: 0, total: 0 } });
   });
 
-  it("an older app reads the answer as before: `shelves` is the only new key, and nothing else of the answer depends on it", async () => {
+  it("an older app reads the answer as before: `shelves` is the only new key of СБ1 (`week` came with СБ7а), and nothing else of the answer depends on it", async () => {
     await account("white", 1_000_000);
     await account("jar", 400_000);
     await income("usdc", "2026-11-12");
     const r = await today();
     expect(Object.keys(r).sort()).toEqual(
       ["accounts", "badCases", "date", "goals", "limitVisual", "loansDue", "notSetUp", "questions", "rateStale", "runOutOn", "runway", "shelves", "state",
-        "streak", "syncStale", "syncedAt", "taxes", "upcoming", "usdRate"],
+        "streak", "syncStale", "syncedAt", "taxes", "upcoming", "usdRate", "week"],
     );
     // The figures an app from before СБ1 draws are the ones it drew: own money and free money are not derived from the shelves.
     expect(r.state.free).toBe(1_000_000);

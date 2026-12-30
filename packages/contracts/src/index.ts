@@ -557,6 +557,25 @@ export const shelvesDto = z.object({
 });
 export type ShelvesDto = z.infer<typeof shelvesDto>;
 
+/**
+ * This week day by day and the usual day, for the «Эта неделя» block (task СБ7а), in whole hryvnia kopecks. Draw them
+ * as they are; do not add anything up in the app.
+ * - `days` — always seven Kyiv days, Monday to Sunday of the week today is in, whatever month or year they fall in.
+ *   `spent` is what counted against the limit that day: the same figure as the day's header under «Траты» in
+ *   «Операции» (`dayTotals` of `GET /transactions?group=spend`) with the sign turned, and for today the «потрачено»
+ *   the limit is counted from. A day up to today always has it, 0 when nothing counted; a day whose refunds are above
+ *   its spending is below zero. A day after today has no `spent` at all — not 0 and not null: draw it empty.
+ * - `usualDaily` — the usual day: the average spent a day over the 7 days before today, today left out; the pace of
+ *   `pace.avgDaily` and of `runway.usual`. Absent — not 0 and not null — when nothing was spent in those 7 days: there
+ *   is no usual day to draw then. It does not depend on the income date, unlike `pace` and `runway.usual`.
+ * Not strict: a newer server may add a field.
+ */
+export const weekSpendDto = z.object({
+  days: z.array(z.object({ date: isoDate, spent: money.optional() })).length(7),
+  usualDaily: money.optional(),
+});
+export type WeekSpendDto = z.infer<typeof weekSpendDto>;
+
 export interface TodayDto {
   date: string;
   state: DailyStateDto;
@@ -646,6 +665,11 @@ export interface TodayDto {
    * an older server: «Сегодня» is shown as before.
    */
   shelves?: ShelvesDto;
+  /**
+   * Task СБ7а: what was spent on each day of this week and the usual day. Absent from an older server: the «Эта
+   * неделя» block is not shown. Nothing else in the answer depends on it.
+   */
+  week?: WeekSpendDto;
 }
 
 /**

@@ -8,6 +8,7 @@ import { leftForGoalsMonthly } from "../domain/goals";
 import { notSetUp, paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
 import { shelves } from "../domain/shelves";
+import { mondayOf, weekSpend } from "../domain/week-spend";
 import { type DailyInput, type DailyState, type DayMark, type LimitParts, computeDaily, dayMark, dueWindowEnd, sumDue } from "../domain/daily";
 import { cashCountShortfallSql, countsAsOwnSql, ownPart, SET_ASIDE_BY_DEFAULT_KIND, spentByDaySql, spentSql } from "../domain/ledger";
 import { runway, usualRunway, type RunwayInput } from "../domain/runway";
@@ -1118,6 +1119,8 @@ export class TodayService {
       // СБ1: the live free money and the money by kind are of the same facts `f`, so the shelves add up; the limit's
       // `parts` are the morning's and are not read here.
       shelves: shelves({ free: state.free, capital: await this.capitalOf(m, f) }),
+      // СБ7а: the days of this week by the calendar's own query for spent per day, and the pace the lines above go by.
+      week: weekSpend({ today: f.date, spentByDay: await this.spentByDay(m, mondayOf(f.date), f.date), avgDailySpend: f.avgDailySpend }),
     };
   }
 }
