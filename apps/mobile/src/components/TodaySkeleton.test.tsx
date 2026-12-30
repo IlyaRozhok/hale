@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import { capitalDayFixture } from "../testing";
+import { PERIODS } from "../capital";
 import { TodaySkeleton } from "./TodaySkeleton";
 import { CapitalChart } from "./today/CapitalChart";
 import { CapitalHead } from "./today/CapitalHead";
@@ -90,7 +91,7 @@ describe("the loading skeleton of Today", () => {
     const height = takes("skeleton-periods");
     await loading.unmount();
 
-    await render(<PeriodSwitch chosen="month" onChoose={noop} />);
+    await render(<PeriodSwitch periods={PERIODS} chosen="month" onChoose={noop} />);
     // The control itself is `touchMin` high (`Segmented.tsx`), and so is its row.
     expect(flat("capital-periods").height).toBe(height);
   });
