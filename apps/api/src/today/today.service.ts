@@ -7,6 +7,7 @@ import { type CapitalParts, capitalItems, capitalParts } from "../domain/capital
 import { leftForGoalsMonthly } from "../domain/goals";
 import { notSetUp, paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
+import { shelves } from "../domain/shelves";
 import { type DailyInput, type DailyState, type DayMark, type LimitParts, computeDaily, dayMark, dueWindowEnd, sumDue } from "../domain/daily";
 import { cashCountShortfallSql, countsAsOwnSql, ownPart, SET_ASIDE_BY_DEFAULT_KIND, spentByDaySql, spentSql } from "../domain/ledger";
 import { runway } from "../domain/runway";
@@ -1109,6 +1110,9 @@ export class TodayService {
       streak: await this.streak(m, f.date),
       taxes: f.taxes,
       notSetUp: f.notSetUp,
+      // СБ1: the live free money and the money by kind are of the same facts `f`, so the shelves add up; the limit's
+      // `parts` are the morning's and are not read here.
+      shelves: shelves({ free: state.free, capital: await this.capitalOf(m, f) }),
     };
   }
 }
