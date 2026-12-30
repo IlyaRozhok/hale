@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tokens } from "@hale/tokens";
 import type { CapitalDto, TodayDto } from "@hale/contracts";
 import type { CapitalAnswer } from "../capital";
-import { DEFAULT_PERIOD, capitalChange, capitalRange, capitalRows, changeLine, knownDays, partsNote, type CapitalRowKey, type PeriodKey } from "../capital";
+import { DEFAULT_PERIOD, PERIODS, capitalChange, capitalRange, capitalRows, changeLine, knownDays, partsNote, type CapitalRowKey, type PeriodKey } from "../capital";
 import { dayPhrase, type PhraseAction } from "../dayPhrase";
 import { CAPITAL_KEY, useCapital, useCategoryList, useInsights, useToday } from "../api/queries";
 import { PaymentPaidSheet } from "../components/PaymentPaidSheet";
@@ -351,7 +351,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
               onOpenParts={() => setSheet("parts")}
             />
             <CapitalChart days={capitalDays} from={span.from} to={span.to} />
-            <PeriodSwitch chosen={period} onChoose={setPeriod} />
+            <PeriodSwitch periods={PERIODS} chosen={period} onChoose={setPeriod} />
           </>
         ) : (
           <LimitCard

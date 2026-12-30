@@ -25,12 +25,53 @@ export const DEFAULT_PERIOD: PeriodKey = "month";
 
 const periodOf = (key: PeriodKey) => PERIODS.find((p) => p.key === key)!;
 
+/** The periods of the chart of «Итоги» (task СБ5): those of «Сегодня» and two longer ones. */
+export type ChartPeriodKey = PeriodKey | "quarter" | "year";
+
+/**
+ * The periods of the chart of «Итоги», in the order of its switch. «Сегодня» keeps `PERIODS`, its own two. A period
+ * is offered only when more than `after` days are accumulated (`accumulatedDays`): `after` is the length of the
+ * period before it, so a period is on the switch exactly when it draws a day the shorter one does not reach.
+ * The first two are always offered.
+ */
+export const CHART_PERIODS: readonly { key: ChartPeriodKey; title: string; days: number; after: number | null }[] = [
+  ...PERIODS.map((p) => ({ key: p.key, title: p.title, days: p.days, after: null })),
+  { key: "quarter", title: "3 мес", days: 90, after: 30 },
+  { key: "year", title: "Год", days: 365, after: 90 },
+];
+
+const DAY_MS = 86_400_000;
+
+/**
+ * How many days of the capital are accumulated: from the earliest row to the latest, as the difference of their
+ * dates (rows of 6 December and 5 January are 30 days). Counted by the rows given — the server's answer — and not by
+ * the calendar; a day in between that has no row does not shorten it. 0 with one row or none.
+ */
+export function accumulatedDays(days: readonly { date: string }[]): number {
+  if (days.length === 0) return 0;
+  // ISO dates compare as text.
+  const first = days.reduce((min, d) => (d.date < min ? d.date : min), days[0]!.date);
+  const last = days.reduce((max, d) => (d.date > max ? d.date : max), days[0]!.date);
+  return Math.round((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / DAY_MS);
+}
+
+/** The periods the switch of «Итоги» offers for these rows: one with no days of its own is left out, not shown empty. */
+export function chartPeriods(days: readonly { date: string }[]): typeof CHART_PERIODS {
+  const accumulated = accumulatedDays(days);
+  return CHART_PERIODS.filter((p) => p.after === null || accumulated > p.after);
+}
+
 /**
  * A period that ends on `to`: from its count of days before to `to`, both counted. `to` is a Kyiv day the server
  * named (the day of `GET /today`, or the day of the last row known), so the phone's own clock and zone take no part.
  */
-export function capitalRange(to: string, key: PeriodKey): { from: string; to: string } {
-  return { from: shiftDate(to, -periodOf(key).days), to };
+export function capitalRange(to: string, key: ChartPeriodKey): { from: string; to: string } {
+  return { from: shiftDate(to, -CHART_PERIODS.find((p) => p.key === key)!.days), to };
+}
+
+/** What «Итоги» ask the server for: the longest period ending on `to`. Every shorter one is drawn from that answer. */
+export function chartRequest(to: string): { from: string; to: string } {
+  return capitalRange(to, CHART_PERIODS[CHART_PERIODS.length - 1]!.key);
 }
 
 /** An answer of `GET /capital` at hand, with the moment it was received (ms; a query's `dataUpdatedAt`). */

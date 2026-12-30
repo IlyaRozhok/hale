@@ -318,6 +318,26 @@ describe("«Обзор»: Today with the capital (К3)", () => {
   });
 
   describe("the period switch", () => {
+    it("has the former two periods, «Неделя» and «Месяц», however many days the server keeps (СБ5: the longer ones are of «Итоги»)", async () => {
+      // A row for each of 200 days up to today: on «Итоги» that is enough for «3 мес» and «Год».
+      const year: CapitalDayDto[] = [];
+      for (let i = 200; i >= 0; i--) year.push(capitalDayFixture(new Date(Date.parse(`${TODAY}T00:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10), 20_000_000 + i * 1_000));
+      const capital = capitalOf(year);
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ capital }));
+      await layCanvas();
+      const names = () => within(screen.getByTestId("capital-periods")).getAllByRole("button").map((b) => b.props.accessibilityLabel as string);
+      expect(names()).toEqual(["Неделя", "Месяц"]);
+      expect(period("Месяц").props.accessibilityState.selected).toBe(true);
+      expect(screen.queryByRole("button", { name: "3 мес" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Год" })).toBeNull();
+      // And asks for no more than its month.
+      expect(capital.mock.calls).toEqual([["2026-10-03", TODAY]]);
+      expect(screen.getByTestId("capital-axis-from", HIDDEN)).toHaveTextContent("3 окт");
+      await fireEvent.press(period("Неделя"));
+      expect(names()).toEqual(["Неделя", "Месяц"]);
+      expect(capital).toHaveBeenLastCalledWith("2026-10-26", TODAY);
+    });
+
     it("asks for the week and draws it from the rows already here while the answer is on its way", async () => {
       let release: (dto: CapitalDto) => void = noop;
       const first = capitalOf(history());
