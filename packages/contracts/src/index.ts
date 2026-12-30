@@ -668,18 +668,31 @@ export interface PaceDto {
   hint?: { daily: number; lastsUntil: string; untilIncome: number };
 }
 
-/** Own money without the tax reserve and debts, at the start of each day, if every day spends its limit. */
-export interface RunwayDto {
-  /** The last day drawn: the next income's day, or 30 days ahead when no income date is known. */
-  endOn: string;
-  incomeOn: string | null;
+/** One line of the runway: the money at the start of each day of the stretch, in whole hryvnia kopecks. */
+export interface RunwayLineDto {
   /** What is left on `endOn`; negative when the money ends earlier. */
   reserve: number;
   /** The day the money ends: its spending or payment takes the balance below zero. */
   zeroOn: string | null;
   points: { date: string; balance: number }[];
+}
+
+/** Own money without the tax reserve and debts, at the start of each day, if every day spends its limit. */
+export interface RunwayDto extends RunwayLineDto {
+  /** The last day drawn: the next income's day, or 30 days ahead when no income date is known. */
+  endOn: string;
+  incomeOn: string | null;
   /** Unpaid payments inside the stretch, amounts in kopecks converted to hryvnias; an overdue one stands on today. `id` is the one in `upcoming`. */
   events: { id: string; date: string; name: string; amount: number }[];
+  /**
+   * Task СБ3: the same stretch at the usual pace — the average spent a day over the last 7 days, today left out —
+   * instead of the limit: today takes what is left of the usual day after what is already spent, each later day the
+   * whole usual day. Same days and same `events` as the line above; `reserve` is what is left on the income day
+   * (negative when the money ends earlier), `zeroOn` the day it ends. When nothing was spent in those 7 days the line
+   * goes by the limit and equals the line above. Present only when the income date is known (`incomeOn` is set);
+   * absent otherwise, and from an older server. The limit and the line above do not depend on it.
+   */
+  usual?: RunwayLineDto;
 }
 
 // --- limit calendar ---------------------------------------------------------

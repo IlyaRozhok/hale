@@ -50,3 +50,24 @@ export function runway(i: RunwayInput): Runway {
   const below = points.findIndex((p) => p.balance < 0);
   return { points, reserve: balance, zeroOn: below < 0 ? null : points[Math.max(0, below - 1)]!.date };
 }
+
+/**
+ * Task СБ3, the owner's answer «12А»: the same stretch at the usual pace — `avgDailySpend`, the average spent a day
+ * over the last days, today left out. Today takes what is left of the usual day after `spentToday` (nothing once it is
+ * passed: `free` already holds what was spent), each later day the whole usual day; the payments leave as in `runway`.
+ * The limit plays no part then, `laterLimit` included. Without a spending history (`avgDailySpend` is 0 or below)
+ * there is no pace to draw: the line goes by the limit and is `runway(i)` itself.
+ *
+ * `runway` is only called here, never changed: the limit's line stays what the limit and «До дохода» stand on.
+ */
+export function usualRunway(i: RunwayInput & { avgDailySpend: Minor; spentToday: Minor }): Runway {
+  if (i.avgDailySpend <= 0) return runway(i);
+  return runway({
+    today: i.today,
+    endOn: i.endOn,
+    free: i.free,
+    dailyLimit: i.avgDailySpend,
+    leftToday: i.avgDailySpend - i.spentToday,
+    payments: i.payments,
+  });
+}
