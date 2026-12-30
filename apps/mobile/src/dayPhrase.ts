@@ -20,6 +20,8 @@ export interface PhraseInput {
   /** The money does not reach the income and no plan is confirmed yet. */
   needsPlan: boolean;
   questions: number;
+  /** The questions stand on the screen as the «Для вас» feed (task СБ6): the phrase does not repeat their number. */
+  feed?: boolean;
   upcoming: Payment[];
   /** Loans whose return date is today or past; absent from an older server. */
   loansDue?: NonNullable<TodayDto["loansDue"]>;
@@ -39,8 +41,8 @@ const DUE_TODAY_MANY = ["Сегодня {n} платёж: {sum}", "Сегодн�
 
 /**
  * The one line under the sum (task Н1в): only what asks for something to be done, the most pressing first — the plan
- * that is needed, a payment that waits, a payment due today, a loan to return, the questions. Null on a day with
- * nothing to do: then nothing is written under the sum. How yesterday went is not said any more, and today's
+ * that is needed, a payment that waits, a payment due today, a loan to return, the questions (not while the «Для вас»
+ * feed shows them, task СБ6). Null on a day with nothing to do: then nothing is written under the sum. How yesterday went is not said any more, and today's
  * observation (В7) is said in «Итоги» (task Н1д): it is not a request.
  *
  * A payment due today: the unpaid ones of `upcoming` without taxes, as the «Платежи» tab shows them. One is named
@@ -74,7 +76,7 @@ export function dayPhrase(i: PhraseInput): Phrase | null {
     return { text, action: { kind: "loans" } };
   }
 
-  if (i.questions > 0) {
+  if (i.questions > 0 && !i.feed) {
     const words = ["вопрос ждёт", "вопроса ждут", "вопросов ждут"][pluralIndex(i.questions)];
     return { text: `${i.questions} ${words} ответа. Это пять секунд, и лимит станет точнее.`, action: { kind: "questions" } };
   }

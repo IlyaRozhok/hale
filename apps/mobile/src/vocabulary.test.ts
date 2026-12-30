@@ -57,6 +57,9 @@ const FILES = [
   "planSummary.ts",
   "components/PlanList.tsx",
   "components/AddPartSheet.tsx",
+  // СБ6.
+  "components/today/QuestionsFeed.tsx",
+  "components/today/useQuestionAnswers.ts",
 ];
 
 /** Old words, as the vocabulary's left column has them, each with the row it comes from. */
@@ -107,7 +110,7 @@ const OLD: { word: RegExp; row: string }[] = [
 /** Where an old word stays for now, and why. */
 const KEPT: { file: string; word: string; why: string }[] = [
   // «Другое» is a final answer here, «Откуда наличные?»: the vocabulary keeps it. Only these lines, not the whole file.
-  { file: "components/QuestionCard.tsx", word: '<Choice label="Другое" onPress={() => onDismissUsdc(transactionId)} />', why: "окончательный ответ" },
+  { file: "components/QuestionCard.tsx", word: '<Choice quiet={quiet} label="Другое" onPress={() => onDismissUsdc(transactionId)} />', why: "окончательный ответ" },
   { file: "components/TxEditSheet.tsx", word: '{ value: "other", label: "Другое" }', why: "окончательный ответ" },
   // A place of a goal (ЯВ16), not a way to see more answers.
   { file: "components/GoalsSection.tsx", word: "Другое место", why: "название места цели" },

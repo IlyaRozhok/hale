@@ -12,8 +12,12 @@ import {
   makeOneOffInput,
   observationRef,
   observationTodayDto,
+  type RunwayDto,
+  type RunwayLineDto,
   scheduledPaymentInput,
   settingsPatch,
+  shelvesDto,
+  type TodayDto,
   transactionsQuery,
 } from "./index";
 
@@ -229,5 +233,59 @@ describe("observations (В7)", () => {
     expect(limitParts.safeParse({ ...parts, daysLeft: 0 }).success).toBe(false);
     expect(limitParts.safeParse({ ...parts, dailyLimit: undefined }).success).toBe(false);
     expect(limitParts.safeParse({ ...parts, capDefault: false }).success).toBe(false);
+  });
+});
+
+describe("the shelves of «Сегодня» (СБ1)", () => {
+  const capital = { cards: 5_400_000, fop: 1_800_000, binance: 900_000, cash: 300_000, setAside: 12_000_000, creditUsed: 0, loans: 1_200_000, total: 19_200_000 };
+  const shelves = { free: 3_140_000, promised: 5_260_000, setAside: 12_000_000, capital };
+
+  it("are whole kopecks, below zero too, and a newer server may add a field", () => {
+    expect(shelvesDto.safeParse(shelves).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, free: -1_500_000, capital: { ...capital, cards: -1_000_000, total: -1 } }).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, later: 1, capital: { ...capital, later: 1 } }).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, promised: 1.5 }).success).toBe(false);
+    expect(shelvesDto.safeParse({ ...shelves, capital: { ...capital, total: 1.5 } }).success).toBe(false);
+    expect(shelvesDto.safeParse({ free: shelves.free, setAside: shelves.setAside, capital }).success).toBe(false);
+  });
+
+  it("are optional in the answer: an older server's answer without them is still a whole `TodayDto`", () => {
+    // Checked by the type check: this literal stops compiling the day `shelves` becomes required.
+    const older: TodayDto = {
+      date: "2026-11-02",
+      state: { mode: "normal", daysLeft: 10, free: 0, dailyLimit: 0, leftToday: 0, level: 0, needsIncomeDate: false, bridge: null },
+      usdRate: 0,
+      rateStale: false,
+      accounts: { own: 0, credit: 0, fop: 0, binance: 0, cash: 0 },
+      upcoming: [],
+      questions: [],
+      badCases: [],
+      runOutOn: null,
+      syncedAt: null,
+      syncStale: false,
+      limitVisual: "mercury",
+      goals: [],
+      streak: 0,
+    };
+    expect(older.shelves).toBeUndefined();
+  });
+});
+
+describe("the usual-pace line of the runway (СБ3)", () => {
+  const points = [{ date: "2026-11-02", balance: 900_000 }, { date: "2026-11-03", balance: 600_000 }];
+
+  it("is optional: an older server's runway without it is still a whole `RunwayDto`", () => {
+    // Checked by the type check: this literal stops compiling the day `usual` becomes required.
+    const older: RunwayDto = { endOn: "2026-11-03", incomeOn: "2026-11-03", reserve: 600_000, zeroOn: null, points, events: [] };
+    expect(older.usual).toBeUndefined();
+  });
+
+  it("has the shape of the line by the limit: points, what is left on the income day, the day the money ends", () => {
+    const line: RunwayLineDto = { points, reserve: -124_000, zeroOn: "2026-11-02" };
+    const run: RunwayDto = { endOn: "2026-11-03", incomeOn: "2026-11-03", reserve: 600_000, zeroOn: null, points, events: [], usual: line };
+    // The line by the limit is itself such a line: the same drawing takes either.
+    const byLimit: RunwayLineDto = run;
+    expect(Object.keys(run.usual!).sort()).toEqual(["points", "reserve", "zeroOn"]);
+    expect(byLimit.reserve).toBe(600_000);
   });
 });

@@ -48,6 +48,15 @@ type Props = {
   failed?: boolean;
   /** What was entered when the last answer was not saved: the card comes back with it. */
   cashDraft?: CashCardDraft;
+  /**
+   * The card stands on «Сегодня» itself, in the «Для вас» feed (task СБ6), and a press on it opens the list of
+   * questions. Such a card is a solid surface; its first answer is the main one and the rest are quiet; a recipient's
+   * question has the one button «Ответить»; a question with no answer of its own opens the list like any press.
+   * Without it the card is the one of the «Вопросы» list, as before.
+   */
+  onOpenList?: () => void;
+  /** «Да, часть» on a card of the feed: the amount is asked in the list, not on the screen. */
+  onCashPart?: () => void;
 };
 
 export function QuestionCard({
@@ -66,7 +75,11 @@ export function QuestionCard({
   onLabelRecipient,
   failed = false,
   cashDraft,
+  onOpenList,
+  onCashPart,
 }: Props) {
+  // On the screen every answer after the first is quiet.
+  const quiet = onOpenList !== undefined;
   const eventId = eventIdOf(question.id);
   const failedLine = failed ? <ErrorText>Не удалось сохранить. Попробуйте ещё раз.</ErrorText> : null;
   // The question, and under it the line when the last answer was not saved.
@@ -82,33 +95,33 @@ export function QuestionCard({
     // An older server sends no amount: then the one answer of before.
     if (expected === undefined || !(expected > 0)) {
       return (
-        <Glass style={styles.stack}>
+        <Frame onOpenList={onOpenList}>
           {text}
           <Choice label="Да, пришло" onPress={() => onConfirmUsdc(eventId)} />
-        </Glass>
+        </Frame>
       );
     }
     return (
-      <Glass style={styles.stack}>
+      <Frame onOpenList={onOpenList}>
         {text}
         <View style={styles.choices}>
           <Choice label={`Да, ${formatDollars(expected)}`} onPress={() => onConfirmUsdc(eventId)} />
-          <Choice label="Пришло другое" onPress={() => onUsdcOther(eventId, expected)} />
+          <Choice quiet={quiet} label="Пришло другое" onPress={() => onUsdcOther(eventId, expected)} />
         </View>
-      </Glass>
+      </Frame>
     );
   }
   if (question.kind === "usdc_match") {
     const transactionId = Number(question.id.split(":")[2]);
     if (eventId !== null && Number.isInteger(transactionId) && transactionId > 0) {
       return (
-        <Glass style={styles.stack}>
+        <Frame onOpenList={onOpenList}>
           {text}
           <View style={styles.choices}>
             <Choice label="Да, вывод с Binance" onPress={() => onMatchUsdc(eventId, transactionId)} />
-            <Choice label="Нет" onPress={() => onDismissUsdc(transactionId)} />
+            <Choice quiet={quiet} label="Нет" onPress={() => onDismissUsdc(transactionId)} />
           </View>
-        </Glass>
+        </Frame>
       );
     }
   }
@@ -119,14 +132,14 @@ export function QuestionCard({
     const usdcEvent = Number(eventPart);
     if (Number.isInteger(transactionId) && transactionId > 0) {
       return (
-        <Glass style={styles.stack}>
+        <Frame onOpenList={onOpenList}>
           {text}
           <View style={styles.choices}>
             <Choice label="Из моих наличных" onPress={() => onCashFromWallet(transactionId)} />
-            {Number.isInteger(usdcEvent) && usdcEvent > 0 && <Choice label="Вывод с Binance" onPress={() => onMatchUsdc(usdcEvent, transactionId)} />}
-            <Choice label="Другое" onPress={() => onDismissUsdc(transactionId)} />
+            {Number.isInteger(usdcEvent) && usdcEvent > 0 && <Choice quiet={quiet} label="Вывод с Binance" onPress={() => onMatchUsdc(usdcEvent, transactionId)} />}
+            <Choice quiet={quiet} label="Другое" onPress={() => onDismissUsdc(transactionId)} />
           </View>
-        </Glass>
+        </Frame>
       );
     }
   }
@@ -135,7 +148,7 @@ export function QuestionCard({
     const transactionId = Number(question.id.split(":")[2]);
     if (eventId !== null && Number.isInteger(transactionId) && transactionId > 0) {
       return (
-        <Glass style={styles.stack}>
+        <Frame onOpenList={onOpenList}>
           <View style={styles.lines}>
             <Text style={styles.text}>{hideAmountsIn(question.text)}</Text>
             {question.detail ? <Text style={styles.hint}>{hideAmountsIn(question.detail)}</Text> : null}
@@ -143,29 +156,39 @@ export function QuestionCard({
           </View>
           <View style={styles.choices}>
             <Choice label="Да" onPress={() => onPayWith(eventId, transactionId)} />
-            <Choice label="Нет" onPress={() => onNotPaidBy(eventId, transactionId)} />
+            <Choice quiet={quiet} label="Нет" onPress={() => onNotPaidBy(eventId, transactionId)} />
           </View>
-        </Glass>
+        </Frame>
       );
     }
   }
   if (question.kind === "cash_card" && eventId !== null) {
-    return <CashCardQuestion text={text} failedDraft={cashDraft} onAnswer={(a, draft) => onCashCard(eventId, a, draft)} />;
+    return <CashCardQuestion text={text} failedDraft={cashDraft} onAnswer={(a, draft) => onCashCard(eventId, a, draft)} onOpenList={onOpenList} onPart={onCashPart} />;
   }
   if (question.kind === "income_date" && eventId !== null) {
     return (
-      <Glass style={styles.stack}>
+      <Frame onOpenList={onOpenList}>
         {text}
         <View style={styles.choices}>
-          {DATE_CHOICES.map((c) => (
-            <Choice key={c.days} label={c.label} onPress={() => onSetDate(eventId, shiftDate(today, c.days))} />
+          {DATE_CHOICES.map((c, i) => (
+            <Choice key={c.days} quiet={quiet && i > 0} label={c.label} onPress={() => onSetDate(eventId, shiftDate(today, c.days))} />
           ))}
         </View>
-      </Glass>
+      </Frame>
     );
   }
   if (question.kind === "recipient_label") {
     const counterKey = question.id.split(":")[1];
+    if (counterKey && onOpenList) {
+      return (
+        <Frame onOpenList={onOpenList}>
+          {text}
+          <View style={styles.choices}>
+            <Choice label="Ответить" onPress={() => onLabelRecipient(counterKey)} />
+          </View>
+        </Frame>
+      );
+    }
     if (counterKey) {
       return (
         <Pressable accessibilityRole="button" onPress={() => onLabelRecipient(counterKey)} style={styles.whole}>
@@ -177,6 +200,7 @@ export function QuestionCard({
       );
     }
   }
+  if (onOpenList) return <Frame onOpenList={onOpenList}>{text}</Frame>;
   return (
     <Pressable accessibilityRole="button" onPress={onOpenActivity} style={styles.whole}>
       <Glass>{text}</Glass>
@@ -189,17 +213,24 @@ function CashCardQuestion({
   text,
   failedDraft,
   onAnswer,
+  onOpenList,
+  onPart,
 }: {
   text: ReactNode;
   /** The card starts from here when its last answer was not saved; otherwise afresh. */
   failedDraft?: CashCardDraft;
   onAnswer: (a: CashCardAnswer, draft: CashCardDraft) => void;
+  /** The card stands on the screen (see `Props.onOpenList`). */
+  onOpenList?: () => void;
+  /** On the screen «Да, часть» asks for the amount elsewhere: the card itself never turns into the form. */
+  onPart?: () => void;
 }) {
   const [draft, setDraft] = useState<CashCardDraft>(failedDraft ?? { part: false, text: "" });
+  const quiet = onOpenList !== undefined;
   return (
-    <Glass style={styles.stack}>
+    <Frame onOpenList={onOpenList}>
       {text}
-      {draft.part ? (
+      {draft.part && !onPart ? (
         <AmountForm
           label="Сколько снято наличными"
           value={draft.text}
@@ -209,18 +240,32 @@ function CashCardQuestion({
       ) : (
         <View style={styles.choices}>
           <Choice label="Да" onPress={() => onAnswer({ answer: "yes" }, draft)} />
-          <Choice label="Да, часть" onPress={() => setDraft({ part: true, text: draft.text })} />
-          <Choice label="Нет" onPress={() => onAnswer({ answer: "no" }, draft)} />
+          <Choice quiet={quiet} label="Да, часть" onPress={onPart ?? (() => setDraft({ part: true, text: draft.text }))} />
+          <Choice quiet={quiet} label="Нет" onPress={() => onAnswer({ answer: "no" }, draft)} />
         </View>
       )}
-    </Glass>
+    </Frame>
   );
 }
 
-function Choice({ label, onPress }: { label: string; onPress: () => void }) {
+/** The card's surface: the list's panel, or on the screen a solid card whose press opens the list. */
+function Frame({ onOpenList, children }: { onOpenList?: () => void; children: ReactNode }) {
+  if (!onOpenList) return <Glass style={styles.stack}>{children}</Glass>;
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.choice}>
-      <Text style={styles.choiceText}>{label}</Text>
+    // Not one element for VoiceOver: the answers inside are buttons of their own, and the bell opens the same list.
+    <Pressable testID="for-you-card" accessible={false} onPress={onOpenList}>
+      <View testID="for-you-surface" style={[styles.solid, styles.stack]}>
+        {children}
+      </View>
+    </Pressable>
+  );
+}
+
+/** An answer. `quiet`: not the main one of its card on the screen. */
+function Choice({ label, onPress, quiet = false }: { label: string; onPress: () => void; quiet?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.choice, quiet && styles.choiceQuiet]}>
+      <Text style={[styles.choiceText, quiet && styles.choiceQuietText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -240,5 +285,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.accent.default,
   },
   choiceText: { ...type.label, color: color.accent.fgOnAccent },
+  choiceQuiet: { backgroundColor: color.surface.overlay },
+  choiceQuietText: { color: color.fg.default },
+  // The one place on «Сегодня» with a surface under it (task СБ6): solid, no glass.
+  solid: { borderRadius: radius.card, padding: space.lg, backgroundColor: color.card.fill },
   whole: { minHeight: touchMin, justifyContent: "center" },
 });

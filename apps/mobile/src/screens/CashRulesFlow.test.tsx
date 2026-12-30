@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, StyleSheet } from "react-native";
 import { tokens } from "@hale/tokens";
 import { Settings } from "./Settings";
@@ -177,27 +177,30 @@ describe("cash taken from the owner's card at another bank", () => {
     await renderWith(<Today onOpenActivity={noop} />, api);
     await fireEvent.press(await screen.findByRole("button", { name: /^Вопросы: / }));
   };
+  // The same question also stands on the screen as a card of «Для вас» (СБ6): these tests answer it in the list.
+  const list = () => within(screen.getAllByTestId("sheet-panel")[0]!);
+  const pressInList = async (name: string) => fireEvent.press(await list().findByRole("button", { name }));
 
   it("yes", async () => {
     const api = fakeApi({ today: jest.fn(async () => question) });
     await open(api);
-    await press("Да");
+    await pressInList("Да");
     await waitFor(() => expect(api.answerCashCard).toHaveBeenCalledWith(42, { answer: "yes" }));
   });
 
   it("part: the amount taken", async () => {
     const api = fakeApi({ today: jest.fn(async () => question) });
     await open(api);
-    await press("Да, часть");
-    await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
-    await press("Сохранить");
+    await pressInList("Да, часть");
+    await fireEvent.changeText(await list().findByLabelText("Сколько снято наличными"), "15000");
+    await pressInList("Сохранить");
     await waitFor(() => expect(api.answerCashCard).toHaveBeenCalledWith(42, { answer: "part", amount: 1_500_000 }));
   });
 
   it("no", async () => {
     const api = fakeApi({ today: jest.fn(async () => question) });
     await open(api);
-    await press("Нет");
+    await pressInList("Нет");
     await waitFor(() => expect(api.answerCashCard).toHaveBeenCalledWith(42, { answer: "no" }));
   });
 
@@ -216,32 +219,32 @@ describe("cash taken from the owner's card at another bank", () => {
       const api = fakeApi({ today: jest.fn(async () => two), answerCashCard });
       await open(api);
       expect(screen.queryByText(FAILED)).toBeNull();
-      await press("Да, часть");
-      await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
-      await press("Сохранить");
+      await pressInList("Да, часть");
+      await fireEvent.changeText(await list().findByLabelText("Сколько снято наличными"), "15000");
+      await pressInList("Сохранить");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(1));
       // The card is back on the step it was on, with the line and what was typed.
-      expect(await screen.findByText(FAILED)).toBeTruthy();
-      expect(screen.getByLabelText("Сколько снято наличными").props.value).toBe("15000");
-      await press("Сохранить");
+      expect(await list().findByText(FAILED)).toBeTruthy();
+      expect(list().getByLabelText("Сколько снято наличными").props.value).toBe("15000");
+      await pressInList("Сохранить");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
       expect(answerCashCard).toHaveBeenLastCalledWith(42, { answer: "part", amount: 1_500_000 });
       await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
-      expect(screen.getByText("Ещё вопрос")).toBeTruthy();
+      expect(list().getByText("Ещё вопрос")).toBeTruthy();
       expect(screen.queryByText(FAILED)).toBeNull();
     });
 
     it("without a failure, closing and reopening the list starts the card afresh", async () => {
       const api = fakeApi({ today: jest.fn(async () => question) });
       await open(api);
-      await press("Да, часть");
-      await fireEvent.changeText(await screen.findByLabelText("Сколько снято наличными"), "15000");
-      await press("Закрыть");
-      await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
+      await pressInList("Да, часть");
+      await fireEvent.changeText(await list().findByLabelText("Сколько снято наличными"), "15000");
+      await pressInList("Закрыть");
+      await waitFor(() => expect(screen.queryByText("Вопросы")).toBeNull());
       await press(/^Вопросы: /);
-      expect(await screen.findByRole("button", { name: "Да, часть" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Нет" })).toBeTruthy();
-      expect(screen.queryByLabelText("Сколько снято наличными")).toBeNull();
+      expect(await list().findByRole("button", { name: "Да, часть" })).toBeTruthy();
+      expect(list().getByRole("button", { name: "Нет" })).toBeTruthy();
+      expect(list().queryByLabelText("Сколько снято наличными")).toBeNull();
       expect(api.answerCashCard).not.toHaveBeenCalled();
     });
 
@@ -252,10 +255,10 @@ describe("cash taken from the owner's card at another bank", () => {
         .mockResolvedValue(undefined);
       const api = fakeApi({ today: jest.fn(async () => question), answerCashCard });
       await open(api);
-      await press("Нет");
-      expect(await screen.findByText(FAILED)).toBeTruthy();
-      expect(screen.getByText(/Это снятие наличных\?/)).toBeTruthy();
-      await press("Нет");
+      await pressInList("Нет");
+      expect(await list().findByText(FAILED)).toBeTruthy();
+      expect(list().getByText(/Это снятие наличных\?/)).toBeTruthy();
+      await pressInList("Нет");
       await waitFor(() => expect(answerCashCard).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(screen.queryByText(/Это снятие наличных\?/)).toBeNull());
       expect(screen.queryByText(FAILED)).toBeNull();

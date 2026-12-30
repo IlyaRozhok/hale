@@ -160,14 +160,17 @@ describe("USDC exchanged for cash (Б22)", () => {
 
 describe("the cash question", () => {
   const question = (id: string) => todayFixture({ questions: [{ id, kind: "cash_source", text: "Внесено 2\u00A0000\u00A0₴ (10.11). Откуда наличные?" }] });
+  // The same question also stands on the screen as a card of «Для вас» (СБ6): these tests answer it in the list.
+  const list = () => within(screen.getAllByTestId("sheet-panel")[0]!);
+  const pressInList = async (name: string) => fireEvent.press(await list().findByRole("button", { name }));
 
   it("from the wallet, from Binance, or other", async () => {
     const api = fakeApi({ today: jest.fn(async () => question("cash_source:42:7")) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await fireEvent.press(await screen.findByRole("button", { name: /^Вопросы: / }));
-    expect(screen.getByRole("button", { name: "Вывод с Binance" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Другое" })).toBeTruthy();
-    await press("Из моих наличных");
+    expect(list().getByRole("button", { name: "Вывод с Binance" })).toBeTruthy();
+    expect(list().getByRole("button", { name: "Другое" })).toBeTruthy();
+    await pressInList("Из моих наличных");
     await waitFor(() => expect(api.depositFromWallet).toHaveBeenCalledWith(42));
   });
 
@@ -175,8 +178,8 @@ describe("the cash question", () => {
     const api = fakeApi({ today: jest.fn(async () => question("cash_source:42:0")) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await fireEvent.press(await screen.findByRole("button", { name: /^Вопросы: / }));
-    expect(screen.queryByRole("button", { name: "Вывод с Binance" })).toBeNull();
-    await press("Другое");
+    expect(list().queryByRole("button", { name: "Вывод с Binance" })).toBeNull();
+    await pressInList("Другое");
     await waitFor(() => expect(api.dismissUsdcMatch).toHaveBeenCalledWith(42));
   });
 });

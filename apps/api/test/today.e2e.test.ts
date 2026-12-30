@@ -9,6 +9,7 @@ import { Clock } from "../src/time/clock";
 import { TodayService } from "../src/today/today.service";
 import { ReclassifyService } from "../src/transactions/reclassify.service";
 import { shortDate } from "../src/domain/text-format";
+import { shelvesDto, type ShelvesDto, type TodayDto } from "@hale/contracts";
 
 let app: INestApplication;
 let ds: DataSource;
@@ -2658,6 +2659,127 @@ describe("runway to the next income", () => {
   });
 });
 
+// СБ3, the owner's answer «12А»: next to the line by the limit, the same stretch at the usual pace.
+describe("the usual-pace line to the next income (СБ3)", () => {
+  /** The 7 days before 2 November, `daily` kopecks spent on each: the usual day. */
+  const week = async (card: number, daily: number) => {
+    for (let d = 26; d <= 31; d++) await tx(card, -daily, "spend", { date: `2026-10-${d}` });
+    await tx(card, -daily, "spend", { date: "2026-11-01" });
+  };
+  const balances = (line: { points: { balance: number }[] }) => line.points.map((p) => p.balance);
+
+  it("goes down by the usual day, a step on the payment's day, and leaves the line by the limit as it was", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Rent", 100_000, "2026-11-06");
+    await ds.query(`INSERT INTO scheduled_payments (kind, name, amount, currency, due_on) VALUES ('tax','ЄП',50000,'UAH','2026-11-08')`);
+    const before = await today();
+    expect(before.runway.usual).toEqual({ points: before.runway.points, reserve: before.runway.reserve, zeroOn: before.runway.zeroOn });
+
+    await week(card, 30_000);
+    const r = await today();
+    const free = r.state.free;
+    const usual = r.runway.usual;
+    expect(Object.keys(usual).sort()).toEqual(["points", "reserve", "zeroOn"]);
+    expect(usual.points.map((p: { date: string }) => p.date)).toEqual(r.runway.points.map((p: { date: string }) => p.date));
+    // 300 ₴ a day for 10 days; the rent leaves on the 6th; the tax is inside the reserve and is not a step.
+    expect(usual.points[0]).toEqual({ date: "2026-11-02", balance: free + 100_000 });
+    expect(usual.points[4]).toEqual({ date: "2026-11-06", balance: free + 100_000 - 4 * 30_000 });
+    expect(usual.points[5]).toEqual({ date: "2026-11-07", balance: free - 5 * 30_000 });
+    expect(usual.reserve).toBe(free - 10 * 30_000);
+    expect(usual.points[10]).toEqual({ date: "2026-11-12", balance: usual.reserve });
+    expect(usual.zeroOn).toBeNull();
+    // The last week's spending moved nothing the app already draws: the limit, the free money, the line by the limit.
+    expect(r.state).toEqual(before.state);
+    expect({ ...r.runway, usual: null }).toEqual({ ...before.runway, usual: null });
+    expect(r.runway.reserve).toBe(free - 10 * r.state.dailyLimit);
+    expect(Object.keys(r.runway).sort()).toEqual(["endOn", "events", "incomeOn", "points", "reserve", "usual", "zeroOn"]);
+  });
+
+  it("what is left on the income day goes below zero, and the day the money ends is named", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await week(card, 300_000);
+    const r = await today();
+    expect(r.state.free).toBe(1_000_000);
+    // 3 000 ₴ a day from 10 000 ₴: 7 000, 4 000, 1 000 — the 5th spends more than is left.
+    expect(balances(r.runway.usual).slice(0, 5)).toEqual([1_000_000, 700_000, 400_000, 100_000, -200_000]);
+    expect(r.runway.usual.reserve).toBe(1_000_000 - 10 * 300_000);
+    expect(r.runway.usual.zeroOn).toBe("2026-11-05");
+    // By the limit the same money lasts until the income.
+    expect(r.runway.reserve).toBeGreaterThanOrEqual(0);
+    expect(r.runway.zeroOn).toBeNull();
+  });
+
+  it("on the income day itself is a single point, a payment due that day already out of it", async () => {
+    at("2026-11-12T10:00:00Z");
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Today", 100_000, "2026-11-12");
+    for (let d = 5; d <= 11; d++) await tx(card, -30_000, "spend", { date: `2026-11-${String(d).padStart(2, "0")}` });
+    const r = await today();
+    expect(r.runway.usual).toEqual({ points: [{ date: "2026-11-12", balance: 900_000 }], reserve: 900_000, zeroOn: null });
+    expect(r.runway.points).toEqual([{ date: "2026-11-12", balance: 900_000 }]);
+  });
+
+  it("puts an overdue payment on today", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-04");
+    await payment("Late", 30_000, "2026-10-28");
+    await week(card, 50_000);
+    const r = await today();
+    expect(r.runway.events).toEqual([{ id: r.upcoming[0].id, date: "2026-11-02", name: "Late", amount: 30_000 }]);
+    expect(balances(r.runway.usual)).toEqual([r.state.free + 30_000, r.state.free - 50_000, r.state.free - 2 * 50_000]);
+  });
+
+  it("today takes what is left of the usual day after what is already spent, and nothing once it is passed", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-04");
+    await week(card, 50_000);
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    const part = await today();
+    // 500 ₴ is the usual day and 100 ₴ of it are spent: 400 ₴ more today, 500 ₴ tomorrow.
+    expect(balances(part.runway.usual)).toEqual([part.state.free, part.state.free - 40_000, part.state.free - 40_000 - 50_000]);
+    // The line by the limit counts today by the limit, as before.
+    expect(balances(part.runway)).toEqual([part.state.free, part.state.free - part.state.leftToday, part.state.free - part.state.leftToday - part.state.dailyLimit]);
+
+    await tx(card, -70_000, "spend", { date: "2026-11-02" });
+    const over = await today();
+    expect(balances(over.runway.usual)).toEqual([over.state.free, over.state.free, over.state.free - 50_000]);
+  });
+
+  it("without a spending history goes by the limit: the same points, remainder and last day as the line by the limit", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-11-12");
+    await payment("Rent", 100_000, "2026-11-06");
+    // Spent today, and more than a week ago: neither is in the 7 days before today.
+    await tx(card, -10_000, "spend", { date: "2026-11-02" });
+    await tx(card, -500_000, "spend", { date: "2026-10-25" });
+    const r = await today();
+    expect(r.runway.points).toHaveLength(11);
+    expect(r.runway.usual).toEqual({ points: r.runway.points, reserve: r.runway.reserve, zeroOn: r.runway.zeroOn });
+  });
+
+  it("is absent without an income date: there is no graph then (ЯВ20б), and the line by the limit is as before", async () => {
+    const card = await account("black", 1_000_000);
+    await week(card, 30_000);
+    const r = await today();
+    expect(r.runway.incomeOn).toBeNull();
+    expect(r.runway.points).toHaveLength(31);
+    expect(r.runway).not.toHaveProperty("usual");
+    expect(Object.keys(r.runway).sort()).toEqual(["endOn", "events", "incomeOn", "points", "reserve", "zeroOn"]);
+  });
+
+  it("is absent too when the only income date has passed", async () => {
+    const card = await account("black", 1_000_000);
+    await income("fop", "2026-10-20");
+    await week(card, 30_000);
+    const r = await today();
+    expect(r.runway.incomeOn).toBeNull();
+    expect(r.runway).not.toHaveProperty("usual");
+  });
+});
+
 describe("settings preview", () => {
   const recurring = (kind: string, amount: number) =>
     ds.query(`INSERT INTO recurring_payments (kind, name, amount, currency, day_of_month) VALUES ($1,'x',$2,'UAH',6)`, [kind, amount]);
@@ -3167,5 +3289,163 @@ describe("not set up yet (ЯВ20а)", () => {
     const marked = await today();
     expect(marked.notSetUp).toBe(false);
     expect({ ...marked, notSetUp: true }).toEqual(fresh);
+  });
+});
+
+describe("the three shelves of «Сегодня» (СБ1)", () => {
+  const DAY = "2026-11-02";
+  const sum = (xs: { own: number }[]) => xs.reduce((t, x) => t + x.own, 0);
+  /** The stored day of «Мои деньги», as `GET /capital` gives it. */
+  const storedCapital = async () => (await api.get(`/capital?from=${DAY}&to=${DAY}`).expect(200)).body.days[0] as Record<string, number>;
+
+  /** The identities of the owner's answer «13А», and that every figure is the answer's own, in whole kopecks. */
+  function expectAddsUp(r: TodayDto): ShelvesDto {
+    expect(shelvesDto.safeParse(r.shelves).success).toBe(true);
+    const s = r.shelves!;
+    const c = s.capital;
+    expect(s.free).toBe(r.state.free);
+    expect(s.free + s.promised).toBe(r.accounts.own);
+    expect(s.setAside).toBe(sum(r.accounts.setAside!));
+    expect(s.free + s.promised + s.setAside).toBe(r.accounts.own + sum(r.accounts.setAside!));
+    expect(c.cards + c.fop + c.binance + c.cash).toBe(r.accounts.own);
+    expect(c.setAside).toBe(s.setAside);
+    expect(c.total).toBe(c.cards + c.fop + c.binance + c.cash + c.setAside - c.loans);
+    expect(s.free + s.promised + s.setAside - c.loans).toBe(c.total);
+    return s;
+  }
+
+  it("one point: free, promised and set aside divide the money on the accounts; less the loans left they are «Мои деньги»", async () => {
+    await account("white", 5_400_000);
+    await account("fop", 1_800_000);
+    await ds.query(`INSERT INTO manual_balances (name, amount, currency) VALUES ('Binance', 900000, 'UAH')`);
+    await api.post("/cash/start", { amount: 300_000 }).expect(201);
+    await account("jar", 11_000_000);
+    await ds.query(`INSERT INTO manual_balances (name, amount, currency, counts_as_own) VALUES ('Депозит', 1000000, 'UAH', false)`);
+    await income("usdc", "2026-11-12");
+    await payment("Квартира", 2_000_000, "2026-11-05");
+    // A loan the limit reserves, and one from before tracking that it does not count: both are still owed.
+    await ds.query(`INSERT INTO loans (amount, received_on) VALUES (700000, '2026-11-01'), (500000, '2025-12-01')`);
+
+    const r = await today();
+    const s = expectAddsUp(r);
+    expect(r.accounts.own).toBe(8_400_000);
+    // Promised is the payment and the loan the limit reserves (₴7,000), not the ₴12,000 owed on both loans.
+    expect(s).toEqual({
+      free: 8_400_000 - 2_000_000 - 700_000,
+      promised: 2_000_000 + 700_000,
+      setAside: 12_000_000,
+      capital: { cards: 5_400_000, fop: 1_800_000, binance: 900_000, cash: 300_000, setAside: 12_000_000, creditUsed: 0, loans: 1_200_000, total: 8_400_000 + 12_000_000 - 1_200_000 },
+    });
+    // The day has just been fixed from the same facts: the live figures are the stored day's.
+    expect(await storedCapital()).toMatchObject(s.capital);
+  });
+
+  it("promised holds the tax reserve too, and a currency account at the day's rate keeps the kopecks whole", async () => {
+    await ds.query(
+      `INSERT INTO expected_incomes (name, pays_fop_tax, amount, currency, schedule, window_start_day, window_end_day) VALUES ('ФОП', true, 0, 'UAH', 'none', 1, 31)`,
+    );
+    await ds.query(`INSERT INTO fx_rates (currency, fetched_at, rate) VALUES ('USD', '2026-11-02T08:00:00Z', 41.37)`);
+    await account("black", 1_000_001);
+    const fop = await account("fop", 12_345, { currency: "USD" });
+    await account("jar", 3_333, { currency: "USD" });
+    await income("usdc", "2026-11-12");
+    await tx(fop, 1_000_050, "income", { date: "2026-10-20" });
+    await payment("War levy", 223_932, "2026-11-20", "tax");
+
+    const r = await today();
+    const s = expectAddsUp(r);
+    expect(r.state.parts.taxReserve).toBeGreaterThan(223_932);
+    expect(s.promised).toBe(r.state.parts.taxReserve);
+    expect(s.setAside).toBe(Math.round(3_333 * 41.37));
+  });
+
+  it("is of one moment: money that moved after the day was fixed moves the shelves and the live «Мои деньги» together, not the morning's parts or the stored day", async () => {
+    const card = await account("white", 5_000_000);
+    const jar = await account("jar", 2_000_000);
+    await income("usdc", "2026-11-12");
+    await payment("Квартира", 1_500_000, "2026-11-05");
+    const morning = await today();
+    expectAddsUp(morning);
+    expect(morning.shelves).toMatchObject({ free: 3_500_000, promised: 1_500_000, setAside: 2_000_000, capital: { total: 7_000_000 } });
+
+    // The bank reports ₴4,000 moved from the card into the jar and a loan taken; no job has fixed the day since.
+    await setBalance(card, 4_600_000);
+    await setBalance(jar, 2_400_000);
+    await ds.query(`INSERT INTO loans (amount, received_on) VALUES (300000, '2025-12-01')`);
+    const now: TodayDto = (await api.get("/today").expect(200)).body;
+    const s = expectAddsUp(now);
+    expect(s).toMatchObject({ free: 3_100_000, promised: 1_500_000, setAside: 2_400_000 });
+    expect(s.capital).toMatchObject({ cards: 4_600_000, setAside: 2_400_000, loans: 300_000, total: 6_700_000 });
+    // The limit's parts are the morning's and the stored day is the last one written: neither is where the shelves come from.
+    expect(now.state.parts!.own).toBe(5_000_000);
+    expect(now.state.parts!.free).toBe(3_500_000);
+    expect(await storedCapital()).toMatchObject({ cards: 5_000_000, setAside: 2_000_000, loans: 0, total: 7_000_000 });
+  });
+
+  it("free money below zero: the shelf is below zero as `state.free` is, and promised is more than own money", async () => {
+    await account("white", 1_000_000);
+    await account("jar", 400_000);
+    await income("usdc", "2026-11-12");
+    await payment("Квартира", 2_500_000, "2026-11-05");
+    const r = await today();
+    expect(r.state.mode).toBe("bridge");
+    expect(expectAddsUp(r)).toMatchObject({ free: -1_500_000, promised: 2_500_000, setAside: 400_000, capital: { total: 1_400_000 } });
+  });
+
+  it("own money below zero: a card in its credit limit; the used credit is counted once", async () => {
+    await account("black", 2_000_000, { creditLimit: 3_000_000 });
+    await account("jar", 500_000);
+    await income("usdc", "2026-11-12");
+    await payment("Интернет", 400_000, "2026-11-05");
+    await ds.query(`INSERT INTO loans (amount, received_on) VALUES (200000, '2025-12-01')`);
+    const r = await today();
+    expect(r.accounts.own).toBe(-1_000_000);
+    expect(expectAddsUp(r)).toEqual({
+      free: -1_400_000,
+      promised: 400_000,
+      setAside: 500_000,
+      capital: { cards: -1_000_000, fop: 0, binance: 0, cash: 0, setAside: 500_000, creditUsed: 1_000_000, loans: 200_000, total: -700_000 },
+    });
+  });
+
+  it("with nothing set aside the third shelf is zero, and without loans the shelves add up to «Мои деньги»", async () => {
+    await account("white", 1_000_000);
+    await income("usdc", "2026-11-12");
+    await payment("Интернет", 300_000, "2026-11-05");
+    const r = await today();
+    expect(r.accounts.setAside).toEqual([]);
+    const s = expectAddsUp(r);
+    expect(s).toMatchObject({ free: 700_000, promised: 300_000, setAside: 0, capital: { loans: 0, total: 1_000_000 } });
+    expect(s.free + s.promised + s.setAside).toBe(s.capital.total);
+  });
+
+  it("with no accounts at all every figure is zero", async () => {
+    const r = await today();
+    expect(expectAddsUp(r)).toEqual({ free: 0, promised: 0, setAside: 0, capital: { cards: 0, fop: 0, binance: 0, cash: 0, setAside: 0, creditUsed: 0, loans: 0, total: 0 } });
+  });
+
+  it("an older app reads the answer as before: `shelves` is the only new key, and nothing else of the answer depends on it", async () => {
+    await account("white", 1_000_000);
+    await account("jar", 400_000);
+    await income("usdc", "2026-11-12");
+    const r = await today();
+    expect(Object.keys(r).sort()).toEqual(
+      ["accounts", "badCases", "date", "goals", "limitVisual", "loansDue", "notSetUp", "questions", "rateStale", "runOutOn", "runway", "shelves", "state",
+        "streak", "syncStale", "syncedAt", "taxes", "upcoming", "usdRate"],
+    );
+    // The figures an app from before СБ1 draws are the ones it drew: own money and free money are not derived from the shelves.
+    expect(r.state.free).toBe(1_000_000);
+    expect(r.accounts).toMatchObject({ own: 1_000_000, credit: 0, fop: 0, binance: 0, cash: 0 });
+  });
+
+  it("choosing and cancelling a shortage plan answer with the day's shelves too", async () => {
+    await account("white", 1_000_000);
+    await income("usdc", "2026-11-12");
+    await payment("Квартира", 2_500_000, "2026-11-05");
+    await fix();
+    const chosen: TodayDto = (await api.post("/bridge", { dailyAmount: 45_000 }).expect(201)).body;
+    expect(expectAddsUp(chosen)).toMatchObject({ free: -1_500_000, promised: 2_500_000, setAside: 0 });
+    const cancelled: TodayDto = (await api.delete("/bridge").expect(200)).body;
+    expect(expectAddsUp(cancelled)).toEqual(chosen.shelves);
   });
 });

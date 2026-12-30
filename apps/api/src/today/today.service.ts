@@ -7,9 +7,10 @@ import { type CapitalParts, capitalItems, capitalParts } from "../domain/capital
 import { leftForGoalsMonthly } from "../domain/goals";
 import { notSetUp, paymentsPerMonth } from "../domain/incomes";
 import { lastIncomeBoundary, loanReserve, type ReceivedIncome } from "../domain/loans";
+import { shelves } from "../domain/shelves";
 import { type DailyInput, type DailyState, type DayMark, type LimitParts, computeDaily, dayMark, dueWindowEnd, sumDue } from "../domain/daily";
 import { cashCountShortfallSql, countsAsOwnSql, ownPart, SET_ASIDE_BY_DEFAULT_KIND, spentByDaySql, spentSql } from "../domain/ledger";
-import { runway } from "../domain/runway";
+import { runway, usualRunway, type RunwayInput } from "../domain/runway";
 import { CURRENCY_ALPHA, type Rates, addDays, kyivDate, toUah } from "../domain/money";
 import { quarterLabel, quarterOf } from "../domain/quarter";
 import { pace } from "../domain/pace";
@@ -1071,7 +1072,7 @@ export class TodayService {
     const events = f.upcoming
       .filter((p) => p.kind !== "tax")
       .map((p) => ({ id: p.id, date: p.dueOn < f.date ? f.date : p.dueOn, name: p.name, amount: p.amount }));
-    const run = runway({
+    const stretch: RunwayInput = {
       today: f.date,
       endOn: f.end,
       free: state.free,
@@ -1080,7 +1081,12 @@ export class TodayService {
       ...(shortageStart?.nextLimit !== undefined ? { laterLimit: shortageStart.nextLimit } : {}),
       leftToday: state.leftToday,
       payments: events,
-    });
+    };
+    const run = runway(stretch);
+    const incomeOn = f.end === f.input.nextIncomeOn ? f.end : null;
+    // СБ3: the second line, at the usual pace, of the same stretch and the same payments. Only with a known income
+    // date: without one there is no graph (the owner's decision ЯВ20б). The line above is not read from it.
+    const usual = incomeOn !== null ? usualRunway({ ...stretch, avgDailySpend: f.avgDailySpend, spentToday: f.spentToday }) : null;
 
     return {
       date: f.date,
@@ -1090,7 +1096,7 @@ export class TodayService {
         ...(shortageStart ? { shortageStart } : {}),
         ...(parts ? { parts } : {}),
       },
-      runway: { endOn: f.end, incomeOn: f.end === f.input.nextIncomeOn ? f.end : null, ...run, events },
+      runway: { endOn: f.end, incomeOn, ...run, events, ...(usual ? { usual } : {}) },
       usdRate: f.usdRate,
       rateStale: f.rateStale,
       accounts: {
@@ -1109,6 +1115,9 @@ export class TodayService {
       streak: await this.streak(m, f.date),
       taxes: f.taxes,
       notSetUp: f.notSetUp,
+      // СБ1: the live free money and the money by kind are of the same facts `f`, so the shelves add up; the limit's
+      // `parts` are the morning's and are not read here.
+      shelves: shelves({ free: state.free, capital: await this.capitalOf(m, f) }),
     };
   }
 }

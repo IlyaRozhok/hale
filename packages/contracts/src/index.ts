@@ -525,6 +525,38 @@ export interface OwnMoneyItemDto {
   countsAsOwn?: boolean;
 }
 
+/**
+ * The three shelves of «Сегодня» and the live «Мои деньги» (task СБ1), in whole hryvnia kopecks, all from the one
+ * moment the answer was assembled at. Draw them as they are; do not add anything up in the app.
+ * - `free` — «Свободно»: the same figure as `state.free`, below zero in the shortage.
+ * - `promised` — «Обещано»: own money less `free` — payments before the income, the tax reserve, what was borrowed and
+ *   is to be returned. It is above own money when `free` is below zero.
+ * - `setAside` — «Отложено»: what the person keeps out of own money, the sum of `accounts.setAside`.
+ * - `free + promised` is own money (`accounts.own`), which a card in its credit limit can take below zero;
+ *   `free + promised + setAside` is the money on the accounts.
+ * - `capital` — «Мои деньги» now: the parts of `GET /capital` (`CapitalDayDto`) and their `total` by the same rule, not
+ *   read from the stored day. `capital.loans` is what is left to repay of every loan taken, and
+ *   `free + promised + setAside − capital.loans = capital.total`: the loans are the whole difference between the
+ *   shelves and «Мои деньги». It is not `state.parts.borrowed`, which holds only the loans the limit reserves now.
+ * Not strict: a newer server may add a field.
+ */
+export const shelvesDto = z.object({
+  free: money,
+  promised: money,
+  setAside: money,
+  capital: z.object({
+    cards: money,
+    fop: money,
+    binance: money,
+    cash: money,
+    setAside: money,
+    creditUsed: money,
+    loans: money,
+    total: money,
+  }),
+});
+export type ShelvesDto = z.infer<typeof shelvesDto>;
+
 export interface TodayDto {
   date: string;
   state: DailyStateDto;
@@ -609,6 +641,11 @@ export interface TodayDto {
    * end it. Nothing the day is computed from depends on it. Absent from an older server: «Сегодня» is shown as before.
    */
   notSetUp?: boolean;
+  /**
+   * Task СБ1: the three shelves and the live «Мои деньги», from the same moment as the rest of the answer. Absent from
+   * an older server: «Сегодня» is shown as before.
+   */
+  shelves?: ShelvesDto;
 }
 
 /**
@@ -631,18 +668,31 @@ export interface PaceDto {
   hint?: { daily: number; lastsUntil: string; untilIncome: number };
 }
 
-/** Own money without the tax reserve and debts, at the start of each day, if every day spends its limit. */
-export interface RunwayDto {
-  /** The last day drawn: the next income's day, or 30 days ahead when no income date is known. */
-  endOn: string;
-  incomeOn: string | null;
+/** One line of the runway: the money at the start of each day of the stretch, in whole hryvnia kopecks. */
+export interface RunwayLineDto {
   /** What is left on `endOn`; negative when the money ends earlier. */
   reserve: number;
   /** The day the money ends: its spending or payment takes the balance below zero. */
   zeroOn: string | null;
   points: { date: string; balance: number }[];
+}
+
+/** Own money without the tax reserve and debts, at the start of each day, if every day spends its limit. */
+export interface RunwayDto extends RunwayLineDto {
+  /** The last day drawn: the next income's day, or 30 days ahead when no income date is known. */
+  endOn: string;
+  incomeOn: string | null;
   /** Unpaid payments inside the stretch, amounts in kopecks converted to hryvnias; an overdue one stands on today. `id` is the one in `upcoming`. */
   events: { id: string; date: string; name: string; amount: number }[];
+  /**
+   * Task СБ3: the same stretch at the usual pace — the average spent a day over the last 7 days, today left out —
+   * instead of the limit: today takes what is left of the usual day after what is already spent, each later day the
+   * whole usual day. Same days and same `events` as the line above; `reserve` is what is left on the income day
+   * (negative when the money ends earlier), `zeroOn` the day it ends. When nothing was spent in those 7 days the line
+   * goes by the limit and equals the line above. Present only when the income date is known (`incomeOn` is set);
+   * absent otherwise, and from an older server. The limit and the line above do not depend on it.
+   */
+  usual?: RunwayLineDto;
 }
 
 // --- limit calendar ---------------------------------------------------------
