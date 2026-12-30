@@ -19,6 +19,7 @@ import {
   shelvesDto,
   type TodayDto,
   transactionsQuery,
+  weekSpendDto,
 } from "./index";
 
 describe("contracts", () => {
@@ -287,5 +288,51 @@ describe("the usual-pace line of the runway (СБ3)", () => {
     const byLimit: RunwayLineDto = run;
     expect(Object.keys(run.usual!).sort()).toEqual(["points", "reserve", "zeroOn"]);
     expect(byLimit.reserve).toBe(600_000);
+  });
+});
+
+describe("the days of this week on «Сегодня» (СБ7а)", () => {
+  const past = [{ date: "2026-12-28", spent: 120_000 }, { date: "2026-12-29", spent: 0 }, { date: "2026-12-30", spent: 45_000 }];
+  const later = [{ date: "2026-12-31" }, { date: "2027-01-01" }, { date: "2027-01-02" }, { date: "2027-01-03" }];
+  const week = { days: [...past, ...later], usualDaily: 80_000 };
+
+  it("is seven days in whole kopecks; a later day has no sum, a person without a history no usual day", () => {
+    expect(weekSpendDto.parse(week)).toEqual(week);
+    expect(weekSpendDto.safeParse({ days: week.days }).success).toBe(true);
+    // A day of refunds is below zero, as its header in «Операции» is above it.
+    expect(weekSpendDto.safeParse({ ...week, days: [{ date: "2026-12-28", spent: -4_000 }, ...week.days.slice(1)] }).success).toBe(true);
+    // A newer server may add a field.
+    expect(weekSpendDto.safeParse({ ...week, later: 1, days: week.days.map((d) => ({ ...d, later: 1 })) }).success).toBe(true);
+    expect(weekSpendDto.safeParse({ ...week, days: week.days.slice(0, 6) }).success).toBe(false);
+    expect(weekSpendDto.safeParse({ ...week, days: [...week.days, { date: "2027-01-04" }] }).success).toBe(false);
+    expect(weekSpendDto.safeParse({ ...week, days: [{ date: "2026-12-28", spent: 1.5 }, ...week.days.slice(1)] }).success).toBe(false);
+    expect(weekSpendDto.safeParse({ ...week, days: [{ date: "28.12.2026", spent: 1 }, ...week.days.slice(1)] }).success).toBe(false);
+    // No sum is an absent field, not a null: neither for a later day nor for the usual day.
+    expect(weekSpendDto.safeParse({ ...week, days: [...past, { date: "2026-12-31", spent: null }, ...later.slice(1)] }).success).toBe(false);
+    expect(weekSpendDto.safeParse({ ...week, usualDaily: null }).success).toBe(false);
+    expect(weekSpendDto.safeParse({ ...week, usualDaily: 0.5 }).success).toBe(false);
+  });
+
+  it("is optional in the answer: an older server's answer without it is still a whole `TodayDto`", () => {
+    // Checked by the type check: this literal stops compiling the day `week` becomes required.
+    const older: TodayDto = {
+      date: "2026-11-02",
+      state: { mode: "normal", daysLeft: 10, free: 0, dailyLimit: 0, leftToday: 0, level: 0, needsIncomeDate: false, bridge: null },
+      usdRate: 0,
+      rateStale: false,
+      accounts: { own: 0, credit: 0, fop: 0, binance: 0, cash: 0 },
+      upcoming: [],
+      questions: [],
+      badCases: [],
+      runOutOn: null,
+      syncedAt: null,
+      syncStale: false,
+      limitVisual: "mercury",
+      goals: [],
+      streak: 0,
+    };
+    expect(older.week).toBeUndefined();
+    const newer: TodayDto = { ...older, week };
+    expect(newer.week?.days).toHaveLength(7);
   });
 });
