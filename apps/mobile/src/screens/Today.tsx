@@ -33,7 +33,9 @@ import { LoadError } from "../components/today/LoadError";
 import { MonthSection } from "../components/today/MonthSection";
 import { PaymentsSection } from "../components/today/PaymentsSection";
 import { PeriodSwitch } from "../components/today/PeriodSwitch";
+import { QuestionsFeed } from "../components/today/QuestionsFeed";
 import { QuestionsSheet, openQuestions } from "../components/today/QuestionsSheet";
+import { useQuestionAnswers } from "../components/today/useQuestionAnswers";
 import { TodayHeader, TodayHeaderProfileOnly } from "../components/today/TodayHeader";
 import { TodayTabs } from "../components/today/TodayTabs";
 import { UntilIncomeCard } from "../components/today/UntilIncomeCard";
@@ -100,6 +102,11 @@ const PAYMENTS_TITLE = "Платежи до дохода";
  * - A screen that can be drawn is never replaced by the skeleton: that is only for «Сегодня» itself having nothing.
  * - Each row opens its section in a sheet; the payments' sheet lists the nearest ones, each one touch from «Оплачено»,
  *   and its «Ещё N» leads on to «Впереди». The capital screen plays no entrance.
+ *
+ * «Для вас» (task СБ6): the open questions stand on the screen as cards (`QuestionsFeed`), the last thing in the
+ * scroll on both screens — under the tabs' panel and the notes, and on the capital screen under its rows and the
+ * notes. With no questions the line «На сегодня всё» stands there. The bell and the «Вопросы» list stay; the phrase of
+ * the day no longer counts the questions. The first launch (below) has no feed.
  *
  * Before the first income (`notSetUp`, task ЯВ20) the screen is the header and `FirstLaunch` alone, whatever else the
  * answer holds; its button opens the form «Новый доход».
@@ -195,6 +202,17 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   useEffect(() => {
     if (listed === 0) closeIfOpen("questions");
   }, [listed]);
+  // The open questions, for the bell, the «Для вас» feed and the «Вопросы» sheet; the calls that answer them live
+  // here, so they outlast the sheet and both places show a card whose answer was not saved (task СБ6).
+  const questions = data ? openQuestions(data, answered) : [];
+  const questionAnswers = useQuestionAnswers({ questions, onHide: hide, onLastAnswered: () => closeIfOpen("questions") });
+  // The card of «Снял наличными?» whose amount form the list opens with: «Да, часть» on the screen's card (СБ6).
+  const [cashPart, setCashPart] = useState<string | null>(null);
+  /** Opens the «Вопросы» list; every opening says anew whether a card's amount form is open in it. */
+  const openList = (partOf?: string) => {
+    setCashPart(partOf ?? null);
+    setSheet("questions");
+  };
   const openSettings = () => setSettingsOpen(true);
   const settings = settingsOpen && (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsOpen(false)}>
@@ -220,12 +238,13 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
   // is not set against the new one. Once the day's limit is the new one the server names none for tomorrow.
   const nextLimit = state.shortageStart?.nextLimit;
   const offlineSince = today.isError ? today.dataUpdatedAt : null;
-  const questions = openQuestions(data, answered);
   const questionsSheet = (
     <QuestionsSheet
       open={sheet === "questions"}
       questions={questions}
       today={data.date}
+      answers={questionAnswers}
+      cashPart={cashPart}
       onHide={hide}
       onClose={closeSheet}
       onLastAnswered={() => closeIfOpen("questions")}
@@ -245,7 +264,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
           contentContainerStyle={[styles.content, { paddingTop: space.sm, paddingBottom: LAYOUT.tabBar + insets.bottom }]}
           refreshControl={<RefreshControl {...pull} />}
         >
-          <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
+          <TodayHeader questions={questions.length} onOpenQuestions={() => openList()} onOpenSettings={openSettings} />
           <FirstLaunch onAddIncome={() => setAddingIncome(true)} />
         </ScrollView>
         {questionsSheet}
@@ -269,6 +288,8 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
     today: data.date,
     needsPlan: state.mode === "bridge" && state.bridge !== null && !state.bridge.confirmed,
     questions: questions.length,
+    // The questions stand on the screen as the «Для вас» feed, so the phrase does not count them (СБ6).
+    feed: true,
     upcoming: data.upcoming,
     loansDue: data.loansDue,
     // Several payments due today are said in one phrase that opens the «Платежи» tab, when there is one.
@@ -297,6 +318,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
     // Several payments due today: their tab, or on the capital screen their sheet.
     else if (action.kind === "payments" && capitalDay) setSheet("payments");
     else if (action.kind === "payments") choose("payments");
+    else if (action.kind === "questions") openList();
     else setSheet(action.kind);
   };
   // From a row's sheet «Оплачено» takes the sheet's place: two sheets are never open at once.
@@ -317,7 +339,7 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
         contentContainerStyle={[styles.content, { paddingTop: space.sm, paddingBottom: LAYOUT.tabBar + insets.bottom }]}
         refreshControl={<RefreshControl {...pull} />}
       >
-        <TodayHeader questions={questions.length} onOpenQuestions={() => setSheet("questions")} onOpenSettings={openSettings} />
+        <TodayHeader questions={questions.length} onOpenQuestions={() => openList()} onOpenSettings={openSettings} />
         <Freshness data={data} offlineSince={offlineSince} now={now()} />
         {capitalDay && span ? (
           <>
@@ -367,6 +389,8 @@ export function Today({ onOpenActivity, onOpenPlan, onOpenInsights, now = () => 
         {notes.map((b) => (
           <BadCaseCard key={b.id} text={b.text} />
         ))}
+        {/* «Для вас» (СБ6): the questions as cards, the last thing on the screen, under the rows, the panel and the notes. */}
+        <QuestionsFeed questions={questions} today={data.date} answers={questionAnswers} onHide={hide} onOpenList={openList} />
       </ScrollView>
 
       {/* The capital screen's sheets (task К3): what the sum is made of, and each row's section as it is. */}

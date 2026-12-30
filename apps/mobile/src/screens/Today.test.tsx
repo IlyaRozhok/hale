@@ -36,6 +36,8 @@ const bridgeState = (bridge: Partial<BridgeStateDto> = {}): DailyStateDto => ({
   bridge: { creditNeeded: 2007000, recommendedDaily: 45000, maxDailyWithinCredit: 56000, shortfall: 0, overPlan: false, confirmed: false, ...bridge },
 });
 const openQuestions = async () => fireEvent.press(await screen.findByRole("button", { name: /^Вопросы: / }));
+/** The open «Вопросы» list. The same questions also stand on the screen as cards of «Для вас» (СБ6). */
+const list = () => within(screen.getAllByTestId("sheet-panel")[0]!);
 const openBridge = async () => fireEvent.press(await screen.findByText(/план до дохода/i));
 /** Chooses a tab under the sum (Н1б): «До дохода», «Платежи» or the month's name. */
 const openTab = async (name: string) => fireEvent.press(await screen.findByRole("tab", { name }));
@@ -166,12 +168,13 @@ describe("Today, normal mode", () => {
       expect(screen.queryByText(/Вчера|позавчера|новый день|дней в лимите/)).toBeNull();
     });
 
-    it("a waiting question is said, and opens the questions", async () => {
+    it("a waiting question is not said under the sum: it stands in «Для вас» (СБ6)", async () => {
       const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
       const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
       await renderWith(<Today onOpenActivity={noop} />, api);
-      await fireEvent.press(await screen.findByText("1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее."));
       expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+      expect(screen.queryByTestId("day-phrase")).toBeNull();
+      expect(screen.queryByText(/ждёт ответа|ждут ответа/)).toBeNull();
     });
 
     it("a payment due tomorrow is not the phrase (ЧЛ6): the «Платежи» section says «завтра», and a tap there opens how it was paid", async () => {
@@ -251,9 +254,9 @@ describe("Today, normal mode", () => {
     });
 
     it("the line is one centred button with a quiet chevron at its end, tall enough to press", async () => {
-      const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
-      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
-      const TEXT = "1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее.";
+      const upcoming = [{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-10-28", kind: "obligation", currency: "UAH" }];
+      await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ upcoming })) }));
+      const TEXT = "Квартплата ждёт с 28 окт. Отметьте, если уже оплачено.";
       const row = await screen.findByTestId("day-phrase");
       expect(row.props.accessibilityRole).toBe("button");
       expect(row.props.accessibilityLabel).toBe(TEXT);
@@ -349,8 +352,9 @@ describe("Today, normal mode", () => {
       at = order();
       expect(at("Ноябрь")).toBeLessThan(at("потрачено"));
       expect(at("3\u00A0200\u00A0₴")).toBeLessThan(at("Заметка о деньгах."));
-      // The note is the last thing on the screen.
-      expect(at("Заметка о деньгах.")).toBe(screen.getAllByText(/./).length - 1);
+      // The note is the last thing of the panel: under it stands only the place of «Для вас» (СБ6).
+      expect(at("Заметка о деньгах.")).toBe(screen.getAllByText(/./).length - 2);
+      expect(at("На сегодня всё")).toBe(screen.getAllByText(/./).length - 1);
     });
 
     it("a payment `upcoming` does not list is shown but opens nothing", async () => {
@@ -443,11 +447,14 @@ describe("Today, normal mode", () => {
       const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
       const state = todayFixture().state;
       const pace = { avgDaily: 460_000, runOutOn: "2026-11-04", incomeOn: "2026-11-07" };
+      const late = { id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-10-28", kind: "obligation", currency: "UAH" };
       const NOTICED = /Кафе и рестораны за неделю|спишутся подписки/;
 
       for (const [name, today, phrase] of [
         ["an ordinary day", todayFixture({ upcoming: [] }), null],
-        ["a day with a question", todayFixture({ upcoming: [], questions }), "1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее."],
+        // A question is a card of «Для вас», not the line under the sum (СБ6).
+        ["a day with a question", todayFixture({ upcoming: [], questions }), null],
+        ["a day with a payment that waits", todayFixture({ upcoming: [late] }), "Квартплата ждёт с 28 окт. Отметьте, если уже оплачено."],
         ["a hard day", todayFixture({ upcoming: [], pace }), null],
         ["an overspent day", todayFixture({ upcoming: [], state: { ...state, leftToday: -12_000, level: 0 } }), null],
       ] as const) {
@@ -664,9 +671,9 @@ describe("Today, normal mode", () => {
       ];
       await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
       const bell = await screen.findByRole("button", { name: "Вопросы: 2" });
-      expect(screen.getByText("2")).toBeTruthy();
+      expect(within(bell).getByText("2")).toBeTruthy();
       await fireEvent.press(bell);
-      expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+      expect(await list().findByText("Пришло на Binance?")).toBeTruthy();
     });
 
     it("with nothing to answer it stays in its place but opens nothing (Я9)", async () => {
@@ -1078,7 +1085,7 @@ describe("Today, normal mode", () => {
       expect(StyleSheet.flatten(b.props.style).minHeight).toBeGreaterThanOrEqual(tokens.touchMin);
     }
     await openQuestions();
-    await screen.findByText("Пришло на Binance?");
+    await list().findByText("Пришло на Binance?");
     const buttons = screen.getAllByRole("button");
     expect(buttons.length).toBeGreaterThan(3);
     for (const b of buttons) {
@@ -1449,21 +1456,21 @@ describe("Today, questions", () => {
     const questions = [{ id: "usdc_arrived", kind: "usdc_arrived" as const, text: "Посмотреть операцию" }];
     await renderWith(<Today onOpenActivity={onOpenActivity} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Посмотреть операцию"));
+    await fireEvent.press(await list().findByText("Посмотреть операцию"));
     expect(onOpenActivity).toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByText("Посмотреть операцию")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Вопросы")).toBeNull());
   });
 
   it("closing the recipient sheet returns to the question list", async () => {
     const questions = [{ id: "recipient_label:0123456789abcdef", kind: "recipient_label" as const, text: "Кто это: Иван?" }];
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Кто это: Иван?"));
-    expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
-    const closes = screen.getAllByRole("button", { name: "Закрыть" });
+    await fireEvent.press(await list().findByText("Кто это: Иван?"));
+    expect(await list().findByText("Что это за перевод?")).toBeTruthy();
+    const closes = list().getAllByRole("button", { name: "Закрыть" });
     await fireEvent.press(closes[closes.length - 1]!);
     await waitFor(() => expect(screen.queryByText("Что это за перевод?")).toBeNull());
-    expect(screen.getByText("Кто это: Иван?")).toBeTruthy();
+    expect(list().getByText("Кто это: Иван?")).toBeTruthy();
   });
 
   const USDC_ARRIVED = { id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?", expectedAmount: 270_000 };
@@ -1472,9 +1479,9 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [USDC_ARRIVED] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+    expect(await list().findByText("Пришло на Binance?")).toBeTruthy();
     expect(screen.queryByText("Да, пришло")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Да, 2\u00A0700\u00A0$" }));
+    await fireEvent.press(list().getByRole("button", { name: "Да, 2\u00A0700\u00A0$" }));
     await waitFor(() => expect(api.confirmIncome).toHaveBeenCalledTimes(1));
     expect(api.confirmIncome.mock.calls[0]).toEqual([12]);
     await waitFor(() => expect(screen.queryByText("Пришло на Binance?")).toBeNull());
@@ -1484,13 +1491,13 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [USDC_ARRIVED] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Пришло другое" }));
-    expect(await screen.findByText("Сколько пришло на Binance?")).toBeTruthy();
-    expect(screen.getByText("Ожидали 2\u00A0700\u00A0$. Если пришло другое — поправьте.")).toBeTruthy();
+    await fireEvent.press(await list().findByRole("button", { name: "Пришло другое" }));
+    expect(await list().findByText("Сколько пришло на Binance?")).toBeTruthy();
+    expect(list().getByText("Ожидали 2\u00A0700\u00A0$. Если пришло другое — поправьте.")).toBeTruthy();
     const field = screen.getByLabelText("Пришло, $");
     expect(field.props.value).toBe("2700");
     await fireEvent.changeText(field, "2600");
-    await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
+    await fireEvent.press(list().getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(api.confirmIncome).toHaveBeenCalledWith(12, 260_000));
     await waitFor(() => expect(screen.queryByText("Сколько пришло на Binance?")).toBeNull());
     await waitFor(() => expect(screen.queryByText("Пришло на Binance?")).toBeNull());
@@ -1500,12 +1507,12 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [USDC_ARRIVED] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Пришло другое" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Пришло другое" }));
     await fireEvent.changeText(await screen.findByLabelText("Пришло, $"), "abc");
-    await fireEvent.press(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Проверьте сумму.")).toBeTruthy();
+    await fireEvent.press(list().getByRole("button", { name: "Сохранить" }));
+    expect(await list().findByText("Проверьте сумму.")).toBeTruthy();
     expect(api.confirmIncome).not.toHaveBeenCalled();
-    expect(screen.getByText("Пришло на Binance?")).toBeTruthy();
+    expect(list().getByText("Пришло на Binance?")).toBeTruthy();
   });
 
   it("with an older server that sends no expected amount, «Да, пришло» alone confirms as before", async () => {
@@ -1514,7 +1521,7 @@ describe("Today, questions", () => {
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
     expect(screen.queryByRole("button", { name: "Пришло другое" })).toBeNull();
-    await fireEvent.press(await screen.findByText("Да, пришло"));
+    await fireEvent.press(await list().findByText("Да, пришло"));
     await waitFor(() => expect(api.confirmIncome).toHaveBeenCalledTimes(1));
     expect(api.confirmIncome.mock.calls[0]).toEqual([12]);
     await waitFor(() => expect(screen.queryByText("Пришло на Binance?")).toBeNull());
@@ -1525,7 +1532,7 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Через неделю"));
+    await fireEvent.press(await list().findByText("Через неделю"));
     await waitFor(() => expect(api.setIncomeDate).toHaveBeenCalledWith(5, "2026-11-09"));
     await waitFor(() => expect(screen.queryByText("Когда ожидается следующий доход?")).toBeNull());
   });
@@ -1536,7 +1543,7 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [USDC_MATCH] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да, вывод с Binance" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Да, вывод с Binance" }));
     await waitFor(() => expect(api.matchUsdc).toHaveBeenCalledWith(12, 34));
     expect(api.dismissUsdcMatch).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(USDC_MATCH.text)).toBeNull());
@@ -1546,7 +1553,7 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [USDC_MATCH] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Нет" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Нет" }));
     await waitFor(() => expect(api.dismissUsdcMatch).toHaveBeenCalledWith(34));
     expect(api.matchUsdc).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(USDC_MATCH.text)).toBeNull());
@@ -1557,7 +1564,7 @@ describe("Today, questions", () => {
     const ok = fakeApi({ today });
     const first = await renderWith(<Today onOpenActivity={noop} />, ok);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да, вывод с Binance" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Да, вывод с Binance" }));
     await waitFor(() => expect(today).toHaveBeenCalledTimes(2));
     await first.unmount();
 
@@ -1569,9 +1576,9 @@ describe("Today, questions", () => {
     });
     await renderWith(<Today onOpenActivity={noop} />, failing);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да, вывод с Binance" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Да, вывод с Binance" }));
     await waitFor(() => expect(failing.matchUsdc).toHaveBeenCalled());
-    expect(await screen.findByText(USDC_MATCH.text)).toBeTruthy();
+    expect(await list().findByText(USDC_MATCH.text)).toBeTruthy();
   });
 
   const PAYMENT_PAID = {
@@ -1585,17 +1592,17 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    expect(await screen.findByText("Это оплата «Аренда» 17\u00A0000\u00A0₴?")).toBeTruthy();
-    expect(screen.getByText("Іван П. · 01.11 · срок платежа 02.11")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Да" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Нет" })).toBeTruthy();
+    expect(await list().findByText("Это оплата «Аренда» 17\u00A0000\u00A0₴?")).toBeTruthy();
+    expect(list().getByText("Іван П. · 01.11 · срок платежа 02.11")).toBeTruthy();
+    expect(list().getByRole("button", { name: "Да" })).toBeTruthy();
+    expect(list().getByRole("button", { name: "Нет" })).toBeTruthy();
   });
 
   it("«Да» links the operation to the payment the way «Оплачено» does, and the card goes away", async () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Да" }));
     await waitFor(() => expect(api.payWith).toHaveBeenCalledWith(7, [91]));
     expect(api.dismissPaymentMatch).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(PAYMENT_PAID.text)).toBeNull());
@@ -1605,7 +1612,7 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Нет" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Нет" }));
     await waitFor(() => expect(api.dismissPaymentMatch).toHaveBeenCalledWith(7, 91));
     expect(api.payWith).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(PAYMENT_PAID.text)).toBeNull());
@@ -1619,7 +1626,7 @@ describe("Today, questions", () => {
     await openQuestions();
     // Loading the screen taps nothing.
     expect(impact).not.toHaveBeenCalled();
-    await fireEvent.press(await screen.findByRole("button", { name: "Нет" }));
+    await fireEvent.press(await list().findByRole("button", { name: "Нет" }));
     await waitFor(() => expect(api.dismissPaymentMatch).toHaveBeenCalledWith(7, 91));
     await waitFor(() => expect(impact).toHaveBeenCalledTimes(1));
     expect(impact).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
@@ -1632,8 +1639,8 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })), payWith });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да" }));
-    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    await fireEvent.press(await list().findByRole("button", { name: "Да" }));
+    expect(await list().findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
     expect(impact).not.toHaveBeenCalled();
   });
 
@@ -1642,10 +1649,10 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions: [PAYMENT_PAID] })), payWith });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByRole("button", { name: "Да" }));
-    expect(await screen.findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
-    expect(screen.getByText(PAYMENT_PAID.text)).toBeTruthy();
-    expect(screen.getByText(PAYMENT_PAID.detail)).toBeTruthy();
+    await fireEvent.press(await list().findByRole("button", { name: "Да" }));
+    expect(await list().findByText("Не удалось сохранить. Попробуйте ещё раз.")).toBeTruthy();
+    expect(list().getByText(PAYMENT_PAID.text)).toBeTruthy();
+    expect(list().getByText(PAYMENT_PAID.detail)).toBeTruthy();
   });
 
   it("a payment question without both ids is the plain card that opens the operations", async () => {
@@ -1653,7 +1660,7 @@ describe("Today, questions", () => {
     const questions = [{ ...PAYMENT_PAID, id: "payment_paid:7" }];
     await renderWith(<Today onOpenActivity={onOpenActivity} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
     await openQuestions();
-    await fireEvent.press(await screen.findByText(PAYMENT_PAID.text));
+    await fireEvent.press(await list().findByText(PAYMENT_PAID.text));
     expect(onOpenActivity).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Да" })).toBeNull();
   });
@@ -1672,14 +1679,14 @@ describe("Today, questions", () => {
     ];
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Иван: 3 перевода, 2\u00A0500\u00A0₴"));
-    expect(await screen.findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
-    const closes = screen.getAllByRole("button", { name: "Закрыть" });
+    await fireEvent.press(await list().findByText("Иван: 3 перевода, 2\u00A0500\u00A0₴"));
+    expect(await list().findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
+    const closes = list().getAllByRole("button", { name: "Закрыть" });
     await fireEvent.press(closes[closes.length - 1]!);
     // The window closes with an animation and covers the questions until it is gone.
     await waitFor(() => expect(screen.queryByText("Что это за перевод?")).toBeNull());
-    await fireEvent.press(await screen.findByText("Кто это: Ольга?"));
-    expect(await screen.findByText("Ольга · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
+    await fireEvent.press(await list().findByText("Кто это: Ольга?"));
+    expect(await list().findByText("Ольга · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
   });
 
   it("a recipient question opens the label sheet for that recipient, and the card goes away once answered", async () => {
@@ -1688,11 +1695,11 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
     await renderWith(<Today onOpenActivity={onOpenActivity} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Кто это: Иван?"));
-    expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
-    expect(await screen.findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Ещё" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Разовая помощь или подарок" }));
+    await fireEvent.press(await list().findByText("Кто это: Иван?"));
+    expect(await list().findByText("Что это за перевод?")).toBeTruthy();
+    expect(await list().findByText("Иван · 5 переводов, 1\u00A0000\u00A0₴")).toBeTruthy();
+    await fireEvent.press(list().getByRole("button", { name: "Ещё" }));
+    await fireEvent.press(list().getByRole("button", { name: "Разовая помощь или подарок" }));
     await waitFor(() => expect(api.labelRecipient).toHaveBeenCalledWith("0123456789abcdef", "one_off"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Вопросы: 1" })).toBeNull());
     expect(onOpenActivity).not.toHaveBeenCalled();
@@ -1705,8 +1712,8 @@ describe("Today, questions", () => {
     const api = fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    expect(await screen.findByText("Вопросы")).toBeTruthy();
-    await fireEvent.press(await screen.findByText("Да, пришло"));
+    expect(await list().findByText("Вопросы")).toBeTruthy();
+    await fireEvent.press(await list().findByText("Да, пришло"));
     await waitFor(() => expect(api.confirmIncome).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText("Вопросы")).toBeNull());
     expect(screen.getByLabelText("Вопросов нет")).toBeTruthy();
@@ -1718,7 +1725,7 @@ describe("Today, questions", () => {
     const client = makeClient();
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today }), client);
     await openQuestions();
-    expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+    expect(await list().findByText("Пришло на Binance?")).toBeTruthy();
     today.mockImplementation(async () => todayFixture());
     await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
     await waitFor(() => expect(screen.queryByText("Вопросы")).toBeNull());
@@ -1732,15 +1739,15 @@ describe("Today, questions", () => {
     const client = makeClient();
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today }), client);
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Кто это: Иван?"));
-    expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
+    await fireEvent.press(await list().findByText("Кто это: Иван?"));
+    expect(await list().findByText("Что это за перевод?")).toBeTruthy();
     today.mockImplementation(async () => todayFixture());
     await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
     await waitFor(() => expect(screen.queryByText("Вопросы")).toBeNull());
     today.mockImplementation(async () => todayFixture({ questions: usdc }));
     await act(async () => void client.refetchQueries({ queryKey: ["today"] }));
     await openQuestions();
-    expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+    expect(await list().findByText("Пришло на Binance?")).toBeTruthy();
     expect(screen.queryByText("Что это за перевод?")).toBeNull();
   });
 
@@ -1754,9 +1761,9 @@ describe("Today, questions", () => {
     });
     await renderWith(<Today onOpenActivity={noop} />, api);
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Да, пришло"));
+    await fireEvent.press(await list().findByText("Да, пришло"));
     await waitFor(() => expect(api.confirmIncome).toHaveBeenCalled());
-    expect(await screen.findByText("Пришло на Binance?")).toBeTruthy();
+    expect(await list().findByText("Пришло на Binance?")).toBeTruthy();
   });
 });
 
@@ -1768,12 +1775,13 @@ describe("Today, decision rows", () => {
     expect(screen.queryByText(/план до дохода/i)).toBeNull();
   });
 
-  it("keeps questions and the plan out of the way until asked for", async () => {
+  it("shows the questions as cards of «Для вас» (СБ6) and keeps the plan out of the way until asked for", async () => {
     const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions, state: bridgeState() })) }));
     expect(await screen.findByRole("button", { name: "Вопросы: 1" })).toBeTruthy();
     expect(screen.getByText("Нужен план до дохода. Это пара минут: выберите сумму на день.")).toBeTruthy();
-    expect(screen.queryByText("Пришло на Binance?")).toBeNull();
+    expect(within(screen.getByTestId("for-you")).getByText("Пришло на Binance?")).toBeTruthy();
+    expect(screen.queryByText("Вопросы")).toBeNull();
     expect(screen.queryByLabelText("Сумма в день")).toBeNull();
   });
 
@@ -1790,9 +1798,9 @@ describe("Today, decision rows", () => {
     ];
     await renderWith(<Today onOpenActivity={noop} />, fakeApi({ today: jest.fn(async () => todayFixture({ questions })) }));
     await openQuestions();
-    await fireEvent.press(await screen.findByText("Кто это: Иван?"));
+    await fireEvent.press(await list().findByText("Кто это: Иван?"));
     expect(await screen.findByText("Что это за перевод?")).toBeTruthy();
-    expect(screen.getByText("Пришло на Binance?")).toBeTruthy();
+    expect(list().getByText("Пришло на Binance?")).toBeTruthy();
   });
 });
 
@@ -2381,9 +2389,10 @@ describe("Today, the limit without a card (ЧЛ3)", () => {
   });
 
   describe("the order of the screen", () => {
-    const PHRASE = "1 вопрос ждёт ответа. Это пять секунд, и лимит станет точнее.";
-    const questions = [{ id: "usdc_arrived:12", kind: "usdc_arrived" as const, text: "Пришло на Binance?" }];
-    const asked = () => fakeApi({ today: jest.fn(async () => todayFixture({ questions })) });
+    // A payment that waits: a question is no longer said under the sum (СБ6).
+    const PHRASE = "Квартплата ждёт с 28 окт. Отметьте, если уже оплачено.";
+    const upcoming = [{ id: "1", name: "Квартплата", amount: 1_700_000, dueOn: "2026-10-28", kind: "obligation", currency: "UAH" }];
+    const asked = () => fakeApi({ today: jest.fn(async () => todayFixture({ upcoming })) });
     const order = () => {
       const texts = screen.getAllByText(/./).map((t) => t.props.children);
       return (t: string) => {
