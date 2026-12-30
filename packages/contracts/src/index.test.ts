@@ -14,6 +14,8 @@ import {
   observationTodayDto,
   scheduledPaymentInput,
   settingsPatch,
+  shelvesDto,
+  type TodayDto,
   transactionsQuery,
 } from "./index";
 
@@ -229,5 +231,40 @@ describe("observations (В7)", () => {
     expect(limitParts.safeParse({ ...parts, daysLeft: 0 }).success).toBe(false);
     expect(limitParts.safeParse({ ...parts, dailyLimit: undefined }).success).toBe(false);
     expect(limitParts.safeParse({ ...parts, capDefault: false }).success).toBe(false);
+  });
+});
+
+describe("the shelves of «Сегодня» (СБ1)", () => {
+  const capital = { cards: 5_400_000, fop: 1_800_000, binance: 900_000, cash: 300_000, setAside: 12_000_000, creditUsed: 0, loans: 1_200_000, total: 19_200_000 };
+  const shelves = { free: 3_140_000, promised: 5_260_000, setAside: 12_000_000, capital };
+
+  it("are whole kopecks, below zero too, and a newer server may add a field", () => {
+    expect(shelvesDto.safeParse(shelves).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, free: -1_500_000, capital: { ...capital, cards: -1_000_000, total: -1 } }).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, later: 1, capital: { ...capital, later: 1 } }).success).toBe(true);
+    expect(shelvesDto.safeParse({ ...shelves, promised: 1.5 }).success).toBe(false);
+    expect(shelvesDto.safeParse({ ...shelves, capital: { ...capital, total: 1.5 } }).success).toBe(false);
+    expect(shelvesDto.safeParse({ free: shelves.free, setAside: shelves.setAside, capital }).success).toBe(false);
+  });
+
+  it("are optional in the answer: an older server's answer without them is still a whole `TodayDto`", () => {
+    // Checked by the type check: this literal stops compiling the day `shelves` becomes required.
+    const older: TodayDto = {
+      date: "2026-11-02",
+      state: { mode: "normal", daysLeft: 10, free: 0, dailyLimit: 0, leftToday: 0, level: 0, needsIncomeDate: false, bridge: null },
+      usdRate: 0,
+      rateStale: false,
+      accounts: { own: 0, credit: 0, fop: 0, binance: 0, cash: 0 },
+      upcoming: [],
+      questions: [],
+      badCases: [],
+      runOutOn: null,
+      syncedAt: null,
+      syncStale: false,
+      limitVisual: "mercury",
+      goals: [],
+      streak: 0,
+    };
+    expect(older.shelves).toBeUndefined();
   });
 });

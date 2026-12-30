@@ -525,6 +525,38 @@ export interface OwnMoneyItemDto {
   countsAsOwn?: boolean;
 }
 
+/**
+ * The three shelves of «Сегодня» and the live «Мои деньги» (task СБ1), in whole hryvnia kopecks, all from the one
+ * moment the answer was assembled at. Draw them as they are; do not add anything up in the app.
+ * - `free` — «Свободно»: the same figure as `state.free`, below zero in the shortage.
+ * - `promised` — «Обещано»: own money less `free` — payments before the income, the tax reserve, what was borrowed and
+ *   is to be returned. It is above own money when `free` is below zero.
+ * - `setAside` — «Отложено»: what the person keeps out of own money, the sum of `accounts.setAside`.
+ * - `free + promised` is own money (`accounts.own`), which a card in its credit limit can take below zero;
+ *   `free + promised + setAside` is the money on the accounts.
+ * - `capital` — «Мои деньги» now: the parts of `GET /capital` (`CapitalDayDto`) and their `total` by the same rule, not
+ *   read from the stored day. `capital.loans` is what is left to repay of every loan taken, and
+ *   `free + promised + setAside − capital.loans = capital.total`: the loans are the whole difference between the
+ *   shelves and «Мои деньги». It is not `state.parts.borrowed`, which holds only the loans the limit reserves now.
+ * Not strict: a newer server may add a field.
+ */
+export const shelvesDto = z.object({
+  free: money,
+  promised: money,
+  setAside: money,
+  capital: z.object({
+    cards: money,
+    fop: money,
+    binance: money,
+    cash: money,
+    setAside: money,
+    creditUsed: money,
+    loans: money,
+    total: money,
+  }),
+});
+export type ShelvesDto = z.infer<typeof shelvesDto>;
+
 export interface TodayDto {
   date: string;
   state: DailyStateDto;
@@ -609,6 +641,11 @@ export interface TodayDto {
    * end it. Nothing the day is computed from depends on it. Absent from an older server: «Сегодня» is shown as before.
    */
   notSetUp?: boolean;
+  /**
+   * Task СБ1: the three shelves and the live «Мои деньги», from the same moment as the rest of the answer. Absent from
+   * an older server: «Сегодня» is shown as before.
+   */
+  shelves?: ShelvesDto;
 }
 
 /**
